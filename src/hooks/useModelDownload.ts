@@ -4,7 +4,7 @@
  * Shared by onboarding (which starts the download, owner decision Q-1) and the
  * sidebar banner (the fallback when the download was skipped or failed).
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIpcListen } from '@/hooks/useIpcListen';
 import { API } from '@/lib/ipc';
@@ -26,8 +26,22 @@ export async function startModelDownload(modelId?: string): Promise<void> {
 export function useModelDownload() {
   const queryClient = useQueryClient();
   const [progress, setProgress] = useState<LlmDownloadProgress | null>(null);
+  const suppressProgressForRef = useRef<string | null>(null);
+  const cancelledDuringStartRef = useRef(false);
+
+  useIpcListen<{ model_id: string }>('llm_download_cancelled', ({ model_id }) => {
+    suppressProgressForRef.current = model_id;
+    cancelledDuringStartRef.current = true;
+    setProgress((prev) => (prev?.model_id === model_id ? null : prev));
+    setTimeout(() => {
+      if (suppressProgressForRef.current === model_id) {
+        suppressProgressForRef.current = null;
+      }
+    }, 300);
+  });
 
   useIpcListen<LlmDownloadProgress>('llm_download_progress', (p) => {
+    if (suppressProgressForRef.current === p.model_id) return;
     const done = p.total_bytes !== null && p.bytes_downloaded >= p.total_bytes;
     setProgress(done ? null : p);
     // The "waiting for the AI" line and banner read llm_state from here.
@@ -35,11 +49,17 @@ export function useModelDownload() {
   });
 
   const start = useCallback(
-    (modelId?: string) =>
-      startModelDownload(modelId).finally(() => {
+    async (modelId?: string): Promise<boolean> => {
+      suppressProgressForRef.current = null;
+      cancelledDuringStartRef.current = false;
+      try {
+        await startModelDownload(modelId);
+        return !cancelledDuringStartRef.current;
+      } finally {
         setProgress(null);
         queryClient.invalidateQueries({ queryKey: queryKeys.reconciliation.llmPending() });
-      }),
+      }
+    },
     [queryClient]
   );
 

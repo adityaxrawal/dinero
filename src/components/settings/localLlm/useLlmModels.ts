@@ -1,7 +1,7 @@
 /**
  * Model catalogue state: available models, download progress, activation.
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { API, type LlmModelInfo, type LlmHardwareInfo } from '@/lib/ipc';
 import { useIpcListen } from '@/hooks/useIpcListen';
 import { toast } from '@/hooks/use-toast';
@@ -46,6 +46,7 @@ export function useLlmModels(onHardware: (hw: LlmHardwareInfo) => number) {
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
   const [cancellingModelId, setCancellingModelId] = useState<string | null>(null);
   const [hwInfo, setHwInfo] = useState<LlmHardwareInfo | null>(null);
+  const cancellingRef = useRef<Set<string>>(new Set());
 
   /** Clears a finished or cancelled download's progress state. */
   const clearDownload = (modelId: string) =>
@@ -84,7 +85,13 @@ export function useLlmModels(onHardware: (hw: LlmHardwareInfo) => number) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useIpcListen<{ model_id: string }>('llm_download_cancelled', ({ model_id }) => {
+    clearDownload(model_id);
+    setCancellingModelId((prev) => (prev === model_id ? null : prev));
+  });
+
   useIpcListen<LlmDownloadProgress>('llm_download_progress', (progress) => {
+    if (cancellingRef.current.has(progress.model_id)) return;
     setDownloads((prev) => ({ ...prev, [progress.model_id]: progress }));
     if (progress.total_bytes && progress.bytes_downloaded >= progress.total_bytes) {
       setTimeout(() => {
@@ -98,6 +105,7 @@ export function useLlmModels(onHardware: (hw: LlmHardwareInfo) => number) {
 
   /** Starts a download after checking RAM suitability. */
   const download = async (modelId: string) => {
+    cancellingRef.current.delete(modelId);
     try {
       setDownloads((prev) => ({
         ...prev,
@@ -114,14 +122,18 @@ export function useLlmModels(onHardware: (hw: LlmHardwareInfo) => number) {
 
   /** Cancels an in-flight download. */
   const cancelDownload = async (modelId: string) => {
+    cancellingRef.current.add(modelId);
     setCancellingModelId(modelId);
     try {
       await API.llm.cancelDownload(modelId);
+      clearDownload(modelId);
     } catch (err) {
+      cancellingRef.current.delete(modelId);
       console.error('Failed to cancel download:', err);
       toast({ variant: 'destructive', ...getErrorToast(err, 'Could not cancel the download.') });
     } finally {
       setCancellingModelId(null);
+      setTimeout(() => cancellingRef.current.delete(modelId), 300);
     }
   };
 

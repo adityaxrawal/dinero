@@ -29,7 +29,11 @@ export default function AiModelBanner() {
   const download = () => {
     setStarting(true);
     start()
-      .then(() => toast({ title: 'AI model ready', description: 'Waiting emails will be read shortly.' }))
+      .then((completed) => {
+        if (completed !== false) {
+          toast({ title: 'AI model ready', description: 'Waiting emails will be read shortly.' });
+        }
+      })
       .catch((err) => toast({ variant: 'destructive', ...getErrorToast(err) }))
       .finally(() => setStarting(false));
   };
