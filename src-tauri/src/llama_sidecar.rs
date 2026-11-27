@@ -2,9 +2,14 @@
 //!
 //! The sidecar is a separate process rather than an in-process library, which
 //! keeps a crash or a runaway allocation inside inference from taking the whole
-//! application down with it. This module owns its full lifecycle: fetching the
-//! release binary, verifying it, starting it, waiting for health, and shutting
-//! it down.
+//! application down with it. This module owns its lifecycle: locating the
+//! bundled binary, starting it, waiting for health, and shutting it down.
+//!
+//! The binary ships with the app (`scripts/fetch-llama-runtime.sh`) and runs from
+//! beside the app's own code. It must never run from the data folder: executing
+//! that unverifiable binary from Application Support made Gatekeeper revoke the
+//! app's open database files, which crashed the app or silently lost every later
+//! write (audit C1, 2026-11-27).
 //!
 //! Two calibration passes exist because published hardware specifications do not
 //! predict real throughput. On startup the sidecar is measured under solo and
@@ -21,8 +26,6 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, Semaphore};
-
-const LLAMA_CPP_RELEASE_TAG: &str = "b10068";
 
 static CURRENT_PARALLEL_SLOTS: AtomicUsize = AtomicUsize::new(1);
 
@@ -58,26 +61,6 @@ const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(500);
 // After a failed start, back off before retrying. Without this a persistently
 // broken sidecar would be respawned in a tight loop.
 const FAILURE_COOLDOWN: Duration = Duration::from_secs(60);
-
-// Per-architecture release asset, pinned by name and SHA-256. The hash is what
-// makes the download trustworthy: the binary is fetched over plain HTTPS from a
-// third party and is then executed, so it is verified before it is ever run.
-#[cfg(target_arch = "aarch64")]
-/// Release asset and its SHA-256 for Apple Silicon.
-fn release_asset() -> (&'static str, &'static str) {
-    (
-        "llama-b10068-bin-macos-arm64.tar.gz",
-        "13aa2d40c76ad1dcb8ebeec5f0d2814bf3b2f84a66935c7d4dc6f7cca8e38d68",
-    )
-}
-#[cfg(not(target_arch = "aarch64"))]
-/// Release asset and its SHA-256 for Intel.
-fn release_asset() -> (&'static str, &'static str) {
-    (
-        "llama-b10068-bin-macos-x64.tar.gz",
-        "73a63a0fdcfd8d0625fe20aa8f2af62e3d6437c6380b46129ca1a9abacbde0d5",
-    )
-}
 
 // Apple Silicon offloads every layer to the GPU via Metal; on Intel there is no
 // usable acceleration path, so inference stays on the CPU.
@@ -141,19 +124,69 @@ pub(crate) fn calibrate_timeout(burst_latency: Duration) -> Duration {
     scaled.clamp(MIN_CALIBRATED_TIMEOUT, MAX_CALIBRATED_TIMEOUT)
 }
 
-/// Root directory for sidecar files.
-fn base_dir(app_dir: &Path) -> PathBuf {
-    app_dir.join("llama_cpp")
+/// Path of the bundled llama.cpp server.
+///
+/// `DINERO_LLAMA_SERVER` wins; otherwise it is found by walking up from this
+/// executable: `src-tauri/binaries/llama` in development (the app runs from
+/// `target/<profile>`, tests one level deeper) and
+/// `Contents/Resources/binaries/llama` in the app bundle.
+fn server_binary_path() -> Result<PathBuf> {
+    if let Some(p) = std::env::var_os("DINERO_LLAMA_SERVER") {
+        return Ok(PathBuf::from(p));
+    }
+    let exe = std::env::current_exe().context("cannot locate the app executable")?;
+    exe.ancestors()
+        .skip(1)
+        .take(6)
+        .flat_map(|dir| {
+            [
+                dir.join("binaries/llama/llama-server"),
+                dir.join("Resources/binaries/llama/llama-server"),
+            ]
+        })
+        .find(|p| p.is_file())
+        .ok_or_else(|| {
+            anyhow!(
+                "bundled llama-server not found near {} — run scripts/fetch-llama-runtime.sh",
+                exe.display()
+            )
+        })
 }
 
-/// Directory the release archive is extracted into.
-fn extracted_dir(app_dir: &Path) -> PathBuf {
-    base_dir(app_dir).join(format!("llama-{LLAMA_CPP_RELEASE_TAG}"))
+/// Where the running server's pid is recorded, so a server orphaned by a
+/// crash can be stopped on the next start (audit M6).
+fn pid_file(app_dir: &Path) -> PathBuf {
+    app_dir.join("llama-server.pid")
 }
 
-/// Path of the llama.cpp server binary.
-fn server_binary_path(app_dir: &Path) -> PathBuf {
-    extracted_dir(app_dir).join("llama-server")
+/// Stops a server left running by a previous app process that died before
+/// `kill_on_drop` could run, and removes the runtime older versions unpacked
+/// into the data folder.
+///
+/// Only a process whose executable is this app's `llama-server` is killed, so a
+/// recycled pid never takes down an unrelated program.
+fn clean_up_previous_runs(app_dir: &Path, binary: &Path) {
+    let _ = std::fs::remove_dir_all(app_dir.join("llama_cpp"));
+    let Some(pid) = std::fs::read_to_string(pid_file(app_dir))
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+    else {
+        return;
+    };
+    let pid = sysinfo::Pid::from_u32(pid);
+    let mut sys = sysinfo::System::new();
+    sys.refresh_process(pid);
+    if let Some(process) = sys.process(pid) {
+        let ours = process.exe().is_some_and(|exe| {
+            exe.file_name() == Some(std::ffi::OsStr::new("llama-server"))
+                && (exe == binary || exe.starts_with(app_dir))
+        });
+        if ours {
+            tracing::warn!(pid = pid.as_u32(), "Stopping a llama-server orphaned by a previous run");
+            process.kill();
+        }
+    }
+    let _ = std::fs::remove_file(pid_file(app_dir));
 }
 
 /// Shared HTTP client for sidecar requests.
@@ -208,95 +241,6 @@ fn server_matches(
     current_model == Some(requested_model) && current_slots == requested_slots
 }
 
-/// Ensures the server binary is present, downloading and verifying if not.
-///
-/// The SHA-256 check is the security-critical part: this binary is fetched from a
-/// third party and then executed, so it is verified before it is ever run.
-async fn ensure_binary(app_dir: &Path) -> Result<PathBuf> {
-    // The binary and its libraries live in a user-writable folder, so they are
-    // never trusted as found (review M17): the downloaded archive is kept,
-    // re-checked against the compiled-in hash before every start, and
-    // re-extracted fresh. Anything planted in the folder is replaced.
-    let binary_path = server_binary_path(app_dir);
-    let base = base_dir(app_dir);
-    tokio::fs::create_dir_all(&base)
-        .await
-        .context("failed to create llama_cpp directory")?;
-
-    let (asset_name, expected_sha256) = release_asset();
-    let tarball_path = base.join(asset_name);
-    if !file_matches_sha256(&tarball_path, expected_sha256).await {
-        let url = format!(
-            "https://github.com/ggml-org/llama.cpp/releases/download/{LLAMA_CPP_RELEASE_TAG}/{asset_name}"
-        );
-        crate::llm_manager::download_file_with_hash(&url, &tarball_path, expected_sha256, None, None)
-            .await
-            .context("failed to download llama.cpp release")?;
-    }
-    let _ = tokio::fs::remove_dir_all(extracted_dir(app_dir)).await;
-
-    let status = Command::new("tar")
-        .arg("-xzf")
-        .arg(&tarball_path)
-        .arg("-C")
-        .arg(&base)
-        .status()
-        .await
-        .context("failed to run tar to extract llama.cpp release")?;
-    if !status.success() {
-        anyhow::bail!("tar extraction of llama.cpp release exited with {status}");
-    }
-
-    let _ = Command::new("xattr")
-        .arg("-dr")
-        .arg("com.apple.quarantine")
-        .arg(extracted_dir(app_dir))
-        .status()
-        .await;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(meta) = std::fs::metadata(&binary_path) {
-            let mut perms = meta.permissions();
-            perms.set_mode(perms.mode() | 0o111);
-            let _ = std::fs::set_permissions(&binary_path, perms);
-        }
-    }
-
-    if !binary_path.exists() {
-        anyhow::bail!(
-            "llama-server binary not found after extraction at {}",
-            binary_path.display()
-        );
-    }
-    Ok(binary_path)
-}
-
-/// Whether a file exists and its SHA-256 equals `expected_hex`.
-async fn file_matches_sha256(path: &Path, expected_hex: &str) -> bool {
-    let path = path.to_path_buf();
-    let expected = expected_hex.to_ascii_lowercase();
-    tokio::task::spawn_blocking(move || {
-        use sha2::{Digest, Sha256};
-        use std::io::Read;
-        let Ok(mut file) = std::fs::File::open(&path) else {
-            return false;
-        };
-        let mut hasher = Sha256::new();
-        let mut buf = vec![0u8; 1 << 20];
-        loop {
-            match file.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => hasher.update(&buf[..n]),
-                Err(_) => return false,
-            }
-        }
-        format!("{:x}", hasher.finalize()) == expected
-    })
-    .await
-    .unwrap_or(false)
-}
 
 /// Per-run secret the sidecar requires on every request (review M17), so
 /// other local processes cannot use the model server on its loopback port.
@@ -336,7 +280,8 @@ fn get_free_port() -> u16 {
 async fn start_server_task(app_dir: PathBuf, model_id: String, slots: usize) {
     let port = get_free_port();
     let outcome: Result<Child> = async {
-        let binary = ensure_binary(&app_dir).await?;
+        let binary = server_binary_path()?;
+        clean_up_previous_runs(&app_dir, &binary);
         let model_path = crate::llm_manager::get_model_path(&app_dir, &model_id)
             .ok_or_else(|| anyhow!("model file not present on disk for {model_id}"))?;
 
@@ -360,6 +305,9 @@ async fn start_server_task(app_dir: PathBuf, model_id: String, slots: usize) {
             .kill_on_drop(true)
             .spawn()
             .context("failed to spawn llama-server")?;
+        if let Some(pid) = child.id() {
+            let _ = std::fs::write(pid_file(&app_dir), pid.to_string());
+        }
 
         let deadline = Instant::now() + SERVER_STARTUP_TIMEOUT;
         loop {
@@ -845,20 +793,37 @@ mod tests {
         assert_eq!(*order.lock().unwrap(), ["interactive", "background"]);
     }
 
-    /// Review M17: the archive is re-checked before every start.
-    #[tokio::test]
-    async fn archive_hash_check_rejects_tampered_or_missing_files() {
-        use sha2::{Digest, Sha256};
-        let dir = std::env::temp_dir().join(format!("dinero_hash_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let f = dir.join("asset.tar.gz");
-        std::fs::write(&f, b"genuine").unwrap();
-        let good = format!("{:x}", Sha256::digest(b"genuine"));
-        assert!(super::file_matches_sha256(&f, &good).await);
-        assert!(super::file_matches_sha256(&f, &good.to_uppercase()).await);
-        std::fs::write(&f, b"tampered").unwrap();
-        assert!(!super::file_matches_sha256(&f, &good).await);
-        assert!(!super::file_matches_sha256(&dir.join("missing"), &good).await);
+    /// Audit C1: the server is found beside the app's code, never in the data
+    /// folder. Tests run from target/<profile>/deps, so this walks the same
+    /// path the app does.
+    #[test]
+    fn server_binary_resolves_beside_the_app_not_in_the_data_folder() {
+        if std::env::var_os("DINERO_LLAMA_SERVER").is_some() {
+            return;
+        }
+        let Ok(path) = super::server_binary_path() else {
+            // Not fetched in this checkout (scripts/fetch-llama-runtime.sh).
+            return;
+        };
+        assert!(path.ends_with("binaries/llama/llama-server"), "{}", path.display());
+        assert!(!path.to_string_lossy().contains("Application Support"));
+    }
+
+    /// Audit M6: a recorded pid that is not this app's llama-server is never
+    /// killed, and stale state is cleared.
+    #[test]
+    fn previous_run_cleanup_leaves_unrelated_processes_alone() {
+        let dir = std::env::temp_dir().join(format!("dinero_pid_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("llama_cpp")).unwrap();
+        let mut sleeper = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        std::fs::write(super::pid_file(&dir), sleeper.id().to_string()).unwrap();
+
+        super::clean_up_previous_runs(&dir, std::path::Path::new("/nonexistent/llama-server"));
+
+        assert!(sleeper.try_wait().unwrap().is_none(), "an unrelated process was killed");
+        assert!(!super::pid_file(&dir).exists());
+        assert!(!dir.join("llama_cpp").exists(), "legacy runtime folder not removed");
+        let _ = sleeper.kill();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

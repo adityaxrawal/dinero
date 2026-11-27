@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "cargo build --bin pdf_sidecar --manifest-path src-tauri/Cargo.toml && vite",
-    "build": "tsc && vite build",
+    "dev": "scripts/fetch-llama-runtime.sh && cargo build --bin pdf_sidecar --manifest-path src-tauri/Cargo.toml && vite",
+    "build": "scripts/fetch-llama-runtime.sh && tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
     "clean": "rm -rf src-tauri/target dist node_modules/.vite",

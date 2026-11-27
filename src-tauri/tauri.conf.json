@@ -54,7 +54,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["binaries/*", "libpdfium.dylib"],
+    "resources": ["binaries/*", "binaries/llama/*", "libpdfium.dylib"],
     "macOS": {
       "entitlements": "Entitlements.plist",
       "exceptionDomain": "api.dinero-app.com",
