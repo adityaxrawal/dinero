@@ -33,11 +33,49 @@ pub async fn llm_download_model(
         .find(|m| m.id == model_id)
         .ok_or_else(|| crate::error::AppError::Validation("Model not found".to_string()))?;
 
-    let cancel_token = registry.register(&model_id);
+    let cancel_token = match registry.register(&model_id) {
+        llm_manager::DownloadRegistration::Started(token) => token,
+        llm_manager::DownloadRegistration::InProgress(mut rx) => {
+            let outcome = rx
+                .wait_for(|res| res.is_some())
+                .await
+                .map_err(|e| crate::error::AppError::Internal(e.to_string()))?;
+            return match outcome.as_ref() {
+                Some(Ok(())) | None => Ok(()),
+                Some(Err(msg)) => Err(crate::error::AppError::Network(msg.clone())),
+            };
+        }
+    };
+
+    struct FinishGuard<'a> {
+        registry: &'a llm_manager::DownloadRegistry,
+        model_id: String,
+        finished: bool,
+    }
+    impl Drop for FinishGuard<'_> {
+        fn drop(&mut self) {
+            if !self.finished {
+                self.registry
+                    .finish(&self.model_id, Err("Download interrupted".to_string()));
+            }
+        }
+    }
+
+    let mut guard = FinishGuard {
+        registry: registry.inner(),
+        model_id: model_id.clone(),
+        finished: false,
+    };
+
     let result = llm_manager::download_model(&app_dir, &model_info, Some(&app), Some(cancel_token))
         .await
         .map_err(|e| crate::error::AppError::Network(e.to_string()));
-    registry.unregister(&model_id);
+
+    guard.finished = true;
+    registry.finish(
+        &model_id,
+        result.as_ref().map(|_| ()).map_err(|e| e.to_string()),
+    );
     result
 }
 
@@ -47,10 +85,23 @@ pub async fn llm_download_model(
 /// Cancellation matters here because a partially written multi-gigabyte file must
 /// not be left behind or mistaken for a usable model.
 pub async fn llm_cancel_download(
+    app: tauri::AppHandle,
     registry: State<'_, llm_manager::DownloadRegistry>,
     model_id: String,
 ) -> Result<(), crate::error::AppError> {
-    registry.cancel(&model_id);
+    if let Some(mut rx) = registry.cancel(&model_id) {
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            rx.wait_for(|res| res.is_some()),
+        )
+        .await;
+    } else {
+        let _ = crate::ipc::events::emit_event(
+            &app,
+            crate::ipc::events::AppEvent::LlmDownloadCancelled,
+            llm_manager::LlmDownloadCancelled { model_id },
+        );
+    }
     Ok(())
 }
 
