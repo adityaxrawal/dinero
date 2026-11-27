@@ -28,6 +28,11 @@ pub struct LlmDownloadProgress {
     pub bytes_per_sec: f64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct LlmDownloadCancelled {
+    pub model_id: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LlmModelInfo {
     pub id: String,
@@ -150,6 +155,21 @@ pub fn delete_model(app_dir: &Path, model_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Removes partial download artifacts and notifies listeners of cancellation.
+async fn cleanup_cancelled_download(dest_path: &Path, progress: Option<(&AppHandle, &str)>) {
+    fs::remove_file(dest_path).await.ok();
+    fs::remove_file(verified_marker_path(dest_path)).await.ok();
+    if let Some((app, model_id)) = progress {
+        let _ = crate::ipc::events::emit_event(
+            app,
+            crate::ipc::events::AppEvent::LlmDownloadCancelled,
+            LlmDownloadCancelled {
+                model_id: model_id.to_string(),
+            },
+        );
+    }
+}
+
 /// Downloads a file, streaming to disk and verifying its hash.
 ///
 /// Streamed rather than buffered because these are multi-gigabyte files that
@@ -164,6 +184,12 @@ pub(crate) async fn download_file_with_hash(
 ) -> Result<()> {
     const PROGRESS_EMIT_INTERVAL_BYTES: u64 = 1_000_000;
     const EMA_ALPHA: f64 = 0.3;
+
+    let is_cancelled = || cancel_token.as_ref().is_some_and(CancellationToken::is_cancelled);
+    if is_cancelled() {
+        cleanup_cancelled_download(dest_path, progress).await;
+        return Ok(());
+    }
 
     // Connect and per-read timeouts, not a total one: a multi-gigabyte file
     // may take a long time, but a transfer that stops sending data must fail
@@ -182,7 +208,17 @@ pub(crate) async fn download_file_with_hash(
     if resume_from > 0 {
         request = request.header(reqwest::header::RANGE, format!("bytes={resume_from}-"));
     }
-    let res = request.send().await;
+    let res = match cancel_token.as_ref() {
+        Some(token) => tokio::select! {
+            biased;
+            _ = token.cancelled() => {
+                cleanup_cancelled_download(dest_path, progress).await;
+                return Ok(());
+            }
+            res = request.send() => res,
+        },
+        None => request.send().await,
+    };
     crate::network_client::log_unpooled_request(
         "llm_download",
         "GET",
@@ -192,6 +228,11 @@ pub(crate) async fn download_file_with_hash(
     )
     .await;
     let mut res = res?.error_for_status()?;
+
+    if is_cancelled() {
+        cleanup_cancelled_download(dest_path, progress).await;
+        return Ok(());
+    }
 
     let resuming = resume_from > 0 && res.status() == reqwest::StatusCode::PARTIAL_CONTENT;
     if resume_from > 0 && !resuming {
@@ -213,7 +254,18 @@ pub(crate) async fn download_file_with_hash(
         let mut existing = File::open(dest_path).await?;
         let mut buf = vec![0u8; 1024 * 1024];
         loop {
-            let n = existing.read(&mut buf).await?;
+            let n = match cancel_token.as_ref() {
+                Some(token) => tokio::select! {
+                    biased;
+                    _ = token.cancelled() => {
+                        drop(existing);
+                        cleanup_cancelled_download(dest_path, progress).await;
+                        return Ok(());
+                    }
+                    n = existing.read(&mut buf) => n?,
+                },
+                None => existing.read(&mut buf).await?,
+            };
             if n == 0 {
                 break;
             }
@@ -232,8 +284,27 @@ pub(crate) async fn download_file_with_hash(
     let mut ema_rate: f64 = 0.0;
     let mut cancelled = false;
 
-    while let Some(item) = res.chunk().await? {
-        if cancel_token.as_ref().is_some_and(|t| t.is_cancelled()) {
+    loop {
+        let next_chunk = match cancel_token.as_ref() {
+            Some(token) => tokio::select! {
+                biased;
+                _ = token.cancelled() => {
+                    cancelled = true;
+                    break;
+                }
+                chunk = res.chunk() => chunk?,
+            },
+            None => res.chunk().await?,
+        };
+
+        let Some(item) = next_chunk else {
+            if is_cancelled() {
+                cancelled = true;
+            }
+            break;
+        };
+
+        if is_cancelled() {
             cancelled = true;
             break;
         }
@@ -272,8 +343,7 @@ pub(crate) async fn download_file_with_hash(
 
     if cancelled {
         drop(file);
-        fs::remove_file(dest_path).await.ok();
-        fs::remove_file(verified_marker_path(dest_path)).await.ok();
+        cleanup_cancelled_download(dest_path, progress).await;
         return Ok(());
     }
 
@@ -319,30 +389,70 @@ fn verified_marker_path(dest_path: &Path) -> PathBuf {
     PathBuf::from(marker)
 }
 
+struct ActiveDownload {
+    token: CancellationToken,
+    done_tx: tokio::sync::watch::Sender<Option<Result<(), String>>>,
+}
+
+pub enum DownloadRegistration {
+    /// This caller owns the download and must call `finish` when done.
+    Started(CancellationToken),
+    /// Another task is already downloading this model; await its outcome.
+    InProgress(tokio::sync::watch::Receiver<Option<Result<(), String>>>),
+}
+
 #[derive(Default)]
-pub struct DownloadRegistry(std::sync::Mutex<std::collections::HashMap<String, CancellationToken>>);
+pub struct DownloadRegistry(std::sync::Mutex<std::collections::HashMap<String, ActiveDownload>>);
 
 impl DownloadRegistry {
-    /// Registers a cancellation token for an in-flight download.
-    pub fn register(&self, model_id: &str) -> CancellationToken {
-        let token = CancellationToken::new();
-        self.0
+    /// Registers a cancellation token for an in-flight download, or returns a
+    /// completion receiver if one is already active for `model_id`.
+    pub fn register(&self, model_id: &str) -> DownloadRegistration {
+        let mut map = self
+            .0
             .lock()
-            .unwrap()
-            .insert(model_id.to_string(), token.clone());
-        token
-    }
-
-    /// Cancels a download in progress.
-    pub fn cancel(&self, model_id: &str) {
-        if let Some(token) = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(model_id) {
-            token.cancel();
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(existing) = map.get(model_id) {
+            return DownloadRegistration::InProgress(existing.done_tx.subscribe());
         }
+        let token = CancellationToken::new();
+        let (done_tx, _) = tokio::sync::watch::channel(None);
+        map.insert(
+            model_id.to_string(),
+            ActiveDownload {
+                token: token.clone(),
+                done_tx,
+            },
+        );
+        DownloadRegistration::Started(token)
     }
 
-    /// Removes a download's token once it has finished.
-    pub fn unregister(&self, model_id: &str) {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(model_id);
+    /// Cancels a download in progress and returns a receiver that resolves once
+    /// the download task has cleaned up.
+    pub fn cancel(
+        &self,
+        model_id: &str,
+    ) -> Option<tokio::sync::watch::Receiver<Option<Result<(), String>>>> {
+        let map = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        map.get(model_id).map(|entry| {
+            entry.token.cancel();
+            entry.done_tx.subscribe()
+        })
+    }
+
+    /// Marks an in-flight download finished and notifies any waiters.
+    pub fn finish(&self, model_id: &str, outcome: Result<(), String>) {
+        if let Some(entry) = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(model_id)
+        {
+            let _ = entry.done_tx.send(Some(outcome));
+        }
     }
 }
 
@@ -604,6 +714,84 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn cancelling_mid_transfer_aborts_immediately_and_removes_partial_file() {
+        use tokio::io::AsyncWriteExt;
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let _server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut req_buf).await;
+            let header = "HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n";
+            socket.write_all(header.as_bytes()).await.unwrap();
+            socket.write_all(&[7u8; 4096]).await.unwrap();
+            socket.flush().await.unwrap();
+            // Keep the socket open without sending any more bytes to verify cancel
+            // interrupts a stalled stream instead of waiting for read_timeout.
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        });
+
+        let dir = std::env::temp_dir().join(format!("dinero_cancel_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("model.gguf");
+
+        let registry = DownloadRegistry::default();
+        let DownloadRegistration::Started(token) = registry.register("gemma4_e4b") else {
+            panic!("expected fresh download registration");
+        };
+
+        let cancel_handle = tokio::spawn({
+            let dest = dest.clone();
+            async move {
+                // Wait until the partial file has received the initial bytes.
+                for _ in 0..100 {
+                    if std::fs::metadata(&dest).map(|m| m.len() > 0).unwrap_or(false) {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                registry.cancel("gemma4_e4b")
+            }
+        });
+
+        let url = format!("http://{}/model.gguf", addr);
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            download_file_with_hash(&url, &dest, "unused", None, Some(token)),
+        )
+        .await
+        .expect("cancel must abort stalled download immediately, not wait for read_timeout");
+
+        assert!(result.is_ok());
+        assert!(!dest.exists(), "cancelled download must remove partial file");
+        assert!(cancel_handle.await.unwrap().is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn duplicate_register_returns_in_progress_and_finish_notifies_waiters() {
+        let registry = DownloadRegistry::default();
+        let DownloadRegistration::Started(token) = registry.register("gemma4_e4b") else {
+            panic!("first registration should own download");
+        };
+        let DownloadRegistration::InProgress(mut waiter) = registry.register("gemma4_e4b") else {
+            panic!("duplicate registration should attach to existing download");
+        };
+        let mut cancel_rx = registry.cancel("gemma4_e4b").expect("active download should cancel");
+        assert!(token.is_cancelled());
+        assert!(waiter.borrow().is_none());
+
+        registry.finish("gemma4_e4b", Ok(()));
+        assert_eq!(*waiter.borrow_and_update(), Some(Ok(())));
+        assert_eq!(*cancel_rx.borrow_and_update(), Some(Ok(())));
+        assert!(registry.cancel("gemma4_e4b").is_none());
     }
 }
 
