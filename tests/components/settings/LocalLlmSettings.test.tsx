@@ -22,10 +22,10 @@ vi.mock('@/lib/ipc', () => ({
   },
 }));
 
-let ipcListenHandler: ((payload: unknown) => void) | null = null;
+const ipcListenHandlers: Record<string, (payload: unknown) => void> = {};
 vi.mock('@/hooks/useIpcListen', () => ({
-  useIpcListen: (_event: string, handler: (payload: unknown) => void) => {
-    ipcListenHandler = handler;
+  useIpcListen: (event: string, handler: (payload: unknown) => void) => {
+    ipcListenHandlers[event] = handler;
   },
 }));
 
@@ -59,7 +59,7 @@ const MODELS: LlmModelInfo[] = [
 describe('LocalLlmSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    ipcListenHandler = null;
+    for (const k of Object.keys(ipcListenHandlers)) delete ipcListenHandlers[k];
     localStorage.clear();
     // Default hardware info for tests that don't care about it — the four
     // pre-existing tests below just need the load Promise.all to resolve.
@@ -151,13 +151,13 @@ describe('LocalLlmSettings', () => {
     render(<LocalLlmSettings />);
 
     await waitFor(() => expect(screen.getByText('Gemma 4 E4B')).toBeInTheDocument());
-    expect(ipcListenHandler).not.toBeNull();
+    expect(ipcListenHandlers['llm_download_progress']).toBeDefined();
 
     const downloadButtons = screen.getAllByRole('button', { name: /download/i });
     fireEvent.click(downloadButtons[0]);
 
     // Simulate a Rust-side llm_download_progress event via the captured handler.
-    ipcListenHandler!({
+    ipcListenHandlers['llm_download_progress']!({
       model_id: 'gemma4_e4b',
       bytes_downloaded: 1_048_576 * 500, // 500 MiB
       total_bytes: 1_048_576 * 5000, // 5000 MiB
@@ -203,6 +203,40 @@ describe('LocalLlmSettings', () => {
     });
     await waitFor(() => {
       expect(screen.queryByTitle('Cancel download')).toBeNull();
+    });
+  });
+
+  it('cancels a download started outside Settings (e.g. onboarding or prior mount)', async () => {
+    vi.mocked(API.llm.getAvailableModels).mockResolvedValue(MODELS);
+    vi.mocked(API.llm.getDownloadedModels).mockResolvedValue([]);
+    vi.mocked(API.llm.getActiveModel).mockResolvedValue('');
+    vi.mocked(API.llm.cancelDownload).mockResolvedValue(undefined);
+
+    render(<LocalLlmSettings />);
+    await waitFor(() => expect(screen.getByText('Gemma 4 E4B')).toBeInTheDocument());
+
+    // Simulate an in-flight download that was started before LocalLlmSettings mounted.
+    ipcListenHandlers['llm_download_progress']!({
+      model_id: 'gemma4_e4b',
+      bytes_downloaded: 1_352_914_698,
+      total_bytes: 4_982_162_063,
+      bytes_per_sec: 28.9 * 1_048_576,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTitle('Cancel download')).toBeInTheDocument();
+      expect(screen.getByText('27%')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTitle('Cancel download'));
+
+    await waitFor(() => {
+      expect(API.llm.cancelDownload).toHaveBeenCalledWith('gemma4_e4b');
+    });
+    // UI must clear immediately instead of staying stuck on Downloading... 27%.
+    await waitFor(() => {
+      expect(screen.queryByTitle('Cancel download')).toBeNull();
+      expect(screen.queryByText('Downloading...')).toBeNull();
     });
   });
 
