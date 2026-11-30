@@ -652,7 +652,11 @@ pub async fn start_oauth_flow_async(
         .url();
 
     let url_string = auth_url.to_string();
-    tracing::info!("Opening browser for OAuth: {}", url_string);
+    // The query carries `state` and the PKCE challenge: keep it out of the logs (audit M2).
+    let mut shown = auth_url.clone();
+    shown.set_query(None);
+    tracing::info!("Opening browser for OAuth");
+    tracing::debug!("OAuth authorization endpoint: {}", shown);
     tracing::info!(
         "Listening on http://127.0.0.1:{} for OAuth callback...",
         redirect_port

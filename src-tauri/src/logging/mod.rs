@@ -112,6 +112,7 @@ pub fn prune_old_logs(log_dir: &Path) {
 pub fn redact(text: &str) -> String {
     // Compiled once (audit C-7): this runs on every log line.
     static PATTERNS: std::sync::OnceLock<[(Regex, &str); 7]> = std::sync::OnceLock::new();
+    static NUMBERS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let patterns = PATTERNS.get_or_init(|| {
         [
             (Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").unwrap(), "[REDACTED_EMAIL]"),
@@ -125,16 +126,42 @@ pub fn redact(text: &str) -> String {
                 Regex::new(r"(?i)(?:₹|\bRs\.?|\bINR)\s?[\d,]+(?:\.\d{1,2})?").unwrap(),
                 "[REDACTED_AMOUNT]",
             ),
-            (Regex::new(r"\d{6,}").unwrap(), "[REDACTED_NUMBER]"),
-            (Regex::new(r"(?i)(bearer|token|password|secret)\s*[:=]\s*\S+").unwrap(), "$1: [REDACTED]"),
+            // Structured fields as `{:#?}` prints them, across lines (audit M2).
+            (
+                Regex::new(r"(amount_minor|balance_after):\s*Some\(\s*-?\d+").unwrap(),
+                "$1: Some([REDACTED_AMOUNT]",
+            ),
+            (
+                Regex::new(r#"(masked_identifier|upi_vpa):\s*Some\(\s*"[^"]*""#).unwrap(),
+                "$1: Some(\"[REDACTED]\"",
+            ),
         ]
     });
+    let secrets = SECRETS.get_or_init(|| {
+        Regex::new(r"(?i)(bearer|token|password|secret)\s*[:=]\s*\S+").unwrap()
+    });
+    // A run of digits is a number to hide, unless it sits inside a Gmail
+    // message id (16 hex digits) or a UUID: those are not personal and must
+    // stay whole to trace one email across the logs (audit M1).
+    let numbers = NUMBERS.get_or_init(|| Regex::new(r"\b[0-9a-fA-F-]{16,36}\b|\d{6,}").unwrap());
     let mut out = text.to_string();
     for (re, replacement) in patterns {
         out = re.replace_all(&out, *replacement).into_owned();
     }
-    out
+    out = numbers
+        .replace_all(&out, |caps: &regex::Captures| {
+            let tok = &caps[0];
+            let uuid = tok.len() == 36 && tok.matches('-').count() == 4;
+            let hex_id = tok.len() >= 16
+                && !tok.contains('-')
+                && tok.chars().any(|c| c.is_ascii_alphabetic());
+            if uuid || hex_id { tok.to_string() } else { "[REDACTED_NUMBER]".to_string() }
+        })
+        .into_owned();
+    secrets.replace_all(&out, "$1: [REDACTED]").into_owned()
 }
+
+static SECRETS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
 
 #[derive(Clone)]
 pub struct RedactingWriter<W: Write> {
@@ -323,6 +350,30 @@ mod tests {
         assert!(redacted.contains("[REDACTED_EMAIL]"));
         assert!(redacted.contains("[REDACTED_CARD]"));
         assert!(redacted.contains("[REDACTED_AMOUNT]"));
+    }
+
+    /// Audit M1: Gmail message ids and UUIDs survive redaction; numbers do not.
+    #[test]
+    fn redact_keeps_message_ids_and_uuids_but_not_numbers() {
+        let out = redact("msg_id='1a2129f7a0c871cc' id=3f2b8a1c-5d4e-4f6a-9b7c-1d2e3f4a5b6c ref 123456789012");
+        assert!(out.contains("1a2129f7a0c871cc"), "{out}");
+        assert!(out.contains("3f2b8a1c-5d4e-4f6a-9b7c-1d2e3f4a5b6c"), "{out}");
+        assert!(!out.contains("123456789012") && out.contains("[REDACTED_NUMBER]"), "{out}");
+        assert!(!redact("account 12345678901234567890").contains("12345678901234567890"));
+        // A message id that happens to contain a long digit run is still kept whole.
+        assert_eq!(redact("17b1234567c98b9d"), "17b1234567c98b9d");
+        // A dashed digit run is a phone number, not an id.
+        assert!(!redact("call 022-6160-6160-1234").contains("6160"), "dashed numbers are redacted");
+    }
+
+    /// Audit M2: structured fields printed by `{:#?}` are redacted.
+    #[test]
+    fn redact_hides_structured_extraction_fields() {
+        let dump = "ExtractionResult {\n    amount_minor: Some(\n        13100,\n    ),\n    masked_identifier: Some(\n        \"1234\",\n    ),\n    upi_vpa: Some(\"a@ybl\"),\n    balance_after: Some(500000),\n}";
+        let out = redact(dump);
+        for leaked in ["13100", "\"1234\"", "500000"] {
+            assert!(!out.contains(leaked), "{leaked} leaked: {out}");
+        }
     }
 
     #[test]

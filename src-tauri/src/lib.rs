@@ -86,7 +86,13 @@ pub fn run() {
 
     tracing_subscriber::registry()
         .with(env_filter)
-        .with(tracing_subscriber::fmt::layer().with_ansi(true))
+        // The terminal is redacted like the files: it showed full email bodies,
+        // card digits and amounts (audit M2).
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(true)
+                .with_writer(|| crate::logging::RedactingWriter::new(std::io::stdout())),
+        )
         .with(
             tracing_subscriber::fmt::layer()
                 .with_writer(categorized_writers)
