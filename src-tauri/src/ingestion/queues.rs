@@ -794,6 +794,32 @@ fn layer6_retry_delay(attempts: i64) -> std::time::Duration {
     })
 }
 
+/// Pauses between attempts to write a model answer that has already been
+/// produced: the first try plus one retry per entry.
+const LAYER6_APPLY_BACKOFF: &[std::time::Duration] = &[
+    std::time::Duration::from_millis(500),
+    std::time::Duration::from_secs(2),
+    std::time::Duration::from_secs(5),
+];
+
+/// Runs `op`, and on failure again after each pause in `backoff`; returns the
+/// last error if every attempt fails.
+async fn retry_write<T, F, Fut>(backoff: &[std::time::Duration], mut op: F) -> anyhow::Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = anyhow::Result<T>>,
+{
+    let mut result = op().await;
+    for pause in backoff {
+        if result.is_ok() {
+            break;
+        }
+        tokio::time::sleep(*pause).await;
+        result = op().await;
+    }
+    result
+}
+
 /// Processes one LLM extraction job.
 ///
 /// The durable row survives until the outcome is committed: extraction runs for a
@@ -833,13 +859,18 @@ async fn process_layer6_job(
             enriched.channel = crate::extraction::ladder::detect_channel(&enriched, &job.body_text);
 
             let confirmed = enriched.clone();
-            match apply_layer6_success(
-                pool,
-                &job.observation_id,
-                &job.unassigned_id,
-                enriched,
-                job.internal_date_seconds,
-            )
+            // The model has answered; a failed write must not throw that away
+            // and re-run it on the next retry (audit H1), so the write alone
+            // is retried here. Applying twice is a no-op.
+            match retry_write(LAYER6_APPLY_BACKOFF, || {
+                apply_layer6_success(
+                    pool,
+                    &job.observation_id,
+                    &job.unassigned_id,
+                    enriched.clone(),
+                    job.internal_date_seconds,
+                )
+            })
             .await
             {
                 Ok(did_book) => {
@@ -3404,6 +3435,32 @@ mod layer6_attempt_policy_tests {
         assert_eq!((attempts, dead), (0, false), "no attempt is used without a model");
         assert_eq!(reason, "pending_llm_enrichment");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Audit H1: a failed write of an answer the model already produced is
+    /// retried on its own, so the model is not run again for it.
+    #[tokio::test]
+    async fn retry_write_retries_only_the_write_until_it_succeeds() {
+        let calls = std::sync::atomic::AtomicU32::new(0);
+        let pause = [std::time::Duration::ZERO; 3];
+        let out = retry_write(&pause, || async {
+            if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
+                anyhow::bail!("database is locked")
+            }
+            Ok(7)
+        })
+        .await;
+        assert_eq!(out.unwrap(), 7);
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+
+        let calls = std::sync::atomic::AtomicU32::new(0);
+        let out: anyhow::Result<()> = retry_write(&pause, || async {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            anyhow::bail!("gone")
+        })
+        .await;
+        assert!(out.is_err());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 4, "first try + one per pause");
     }
 
     /// Owner decision 2026-11-25: retries wait 1 minute, then 5, then 15
