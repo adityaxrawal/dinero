@@ -931,6 +931,9 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
     let mut join_set: JoinSet<(String, anyhow::Result<Option<ProcessResult>>)> = JoinSet::new();
 
     let mut was_cancelled = false;
+    // Set when the database itself became unusable and could not be recovered
+    // (audit C2): the scan stops and reports failure instead of "completed".
+    let mut storage_lost = false;
     let mut batch_count = 0;
     // Statement attachment downloads in flight at once (follow-up to C1).
     let attachment_slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_ATTACHMENT_FETCHES));
@@ -1179,6 +1182,11 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
                     }
                     Err(e) => failure = Some(e.to_string()),
                 }
+                if failure.as_deref().is_some_and(crate::db::health::is_fatal_text)
+                    && crate::db::health::recover(&pool).await.is_err()
+                {
+                    storage_lost = true;
+                }
                 match failure {
                     // A retried message that now went through: its failure
                     // row is cleared only after its job is saved.
@@ -1239,6 +1247,11 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
             if let Err(e) = scan_batcher.lock().await.flush(&pool).await {
                 tracing::warn!("scan_batcher flush failed (best-effort): {}", e);
             }
+            // A checkpoint is also the scan's heartbeat: per-row writes are
+            // best-effort, so storage loss would otherwise go unnoticed.
+            if crate::db::health::recover(&pool).await.is_err() {
+                storage_lost = true;
+            }
 
             let key = account_id.clone();
             let (p, r, t, s, m, n, e, pe, sr) = (
@@ -1290,6 +1303,11 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
                     error_message: None,
                 },
             );
+        }
+
+        if storage_lost {
+            tracing::error!("Database unusable and recovery failed — stopping the scan");
+            break;
         }
 
         wait_while_paused(&account_id).await;
@@ -1410,7 +1428,7 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
                 }
             }
         }
-    } else {
+    } else if !storage_lost {
         let final_cp = ProcessingCheckpointRow {
             id: Uuid::new_v4().to_string(),
             job_type: "historical_scan".to_string(),
@@ -1443,23 +1461,17 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
         errors: state.errors,
         pending_enrichment: state.pending_enrichment,
         sent_to_review: state.sent_to_review,
-        error_message: None,
+        error_message: storage_lost.then(|| crate::db::health::STORAGE_LOST_MESSAGE.to_string()),
     };
-    let outcome = if was_cancelled {
-        crate::db::activity_log::SCAN_CANCELLED
+    let (outcome, event) = if was_cancelled {
+        (crate::db::activity_log::SCAN_CANCELLED, crate::ipc::events::AppEvent::ScanCancelled)
+    } else if storage_lost {
+        (crate::db::activity_log::SCAN_FAILED, crate::ipc::events::AppEvent::ScanFailed)
     } else {
-        crate::db::activity_log::SCAN_COMPLETED
+        (crate::db::activity_log::SCAN_COMPLETED, crate::ipc::events::AppEvent::ScanCompleted)
     };
     record_scan_activity(&pool, outcome, &final_payload).await;
-    let _ = crate::ipc::events::emit_event(
-        &app,
-        if was_cancelled {
-            crate::ipc::events::AppEvent::ScanCancelled
-        } else {
-            crate::ipc::events::AppEvent::ScanCompleted
-        },
-        final_payload,
-    );
+    let _ = crate::ipc::events::emit_event(&app, event, final_payload);
 
     #[cfg(debug_assertions)]
     {
@@ -1972,6 +1984,60 @@ mod tests {
             serde_json::from_str(&cp.checkpoint_state_json).unwrap();
         assert_eq!(final_state.processed_count, 7);
 
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    /// Audit C2: when the database becomes unusable mid-scan the scan stops
+    /// and reports failure, instead of finishing as "completed" with nothing
+    /// saved.
+    #[tokio::test]
+    async fn scan_reports_failure_when_the_database_is_lost() {
+        use tauri::Listener;
+        let app = mock_builder()
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap()
+            .handle()
+            .clone();
+        app.manage(test_queue_handles());
+        let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let pool = init_db(temp_dir.join("test_scan.db")).await.expect("DB init failed");
+
+        let events = Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
+        for name in ["scan_failed", "scan_completed"] {
+            let events = Arc::clone(&events);
+            app.listen(name, move |e| {
+                events.lock().unwrap().push((name.to_string(), e.payload().to_string()));
+            });
+        }
+
+        let state = ScanCheckpointState {
+            start_date: "2023-01-01".into(),
+            end_date: "2023-01-31".into(),
+            all_message_ids: (0..7).map(|i| format!("msg_{i}")).collect(),
+            processed_count: 0,
+            transactions_found: 0,
+            statements_found: 0,
+            mandate_events_found: 0,
+            non_financial: 0,
+            errors: 0,
+            pending_enrichment: 0,
+            sent_to_review: 0,
+            retry_of_failed: false,
+            resume_from: None,
+            started_at: None,
+        };
+        let gmail = mock_gmail(200).await;
+        let client = GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
+
+        // Every connection request now fails, as it does once storage is gone.
+        pool.close();
+        let _ = run_scan_batches(app, pool, "acc_lost".into(), state, client).await;
+
+        let events = events.lock().unwrap();
+        assert!(events.iter().all(|(n, _)| n != "scan_completed"), "reported success: {events:?}");
+        let failed = events.iter().find(|(n, _)| n == "scan_failed").expect("no scan_failed event");
+        assert!(failed.1.contains("lost access to its database"), "{}", failed.1);
         let _ = fs::remove_dir_all(&temp_dir);
     }
 

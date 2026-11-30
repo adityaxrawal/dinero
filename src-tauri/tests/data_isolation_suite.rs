@@ -60,16 +60,19 @@ fn test_only_allowed_outbound_channels_exist() {
         if !content.contains("reqwest::Client::new()") && !content.contains("Client::builder()") {
             continue;
         }
-        // llama_sidecar.rs builds two bare clients: one that only ever
-        // addresses 127.0.0.1 (its own local subprocess, `health`/`completion`
-        // -- never leaves the device) and one that downloads the llama.cpp
-        // release tarball from github.com (a real, legitimate, but currently
-        // NetworkClient-bypassing channel -- see the `network_client.rs`
-        // doc comment this same task corrected).
+        // llama_sidecar.rs ships its llama-server binary with the app
+        // (scripts/fetch-llama-runtime.sh, build time) and only ever addresses
+        // 127.0.0.1, its own local subprocess. It has no outbound channel, so
+        // any non-loopback URL appearing here is a new, undocumented channel.
         if filename == "llama_sidecar.rs" {
+            let external: Vec<&str> = content
+                .lines()
+                .filter(|l| l.contains("http://") || l.contains("https://"))
+                .filter(|l| !l.contains("127.0.0.1"))
+                .collect();
             assert!(
-                content.contains("github.com"),
-                "llama_sidecar.rs's release download must come from the documented github.com channel"
+                external.is_empty(),
+                "llama_sidecar.rs must only talk to 127.0.0.1, found: {external:?}"
             );
             continue;
         }

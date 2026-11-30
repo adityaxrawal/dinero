@@ -30,6 +30,7 @@ pub mod feedback_log;
 #[cfg(test)]
 mod feedback_log_tests;
 pub mod field_rules;
+pub mod health;
 #[cfg(test)]
 mod field_rules_tests;
 pub mod ignored_messages;
