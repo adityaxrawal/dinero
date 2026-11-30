@@ -1169,8 +1169,12 @@ export const API = {
   },
   // The outbound-request audit log backing the privacy disclosure screen.
   network: {
-    getActivityList: <T = JsonRow>() =>
-      invokeCommand<{ entries: T[] }>('settings_get_network_activity').then((r) => r.entries),
+    // Pages are 1-based and capped at 200 by the backend; the privacy screen
+    // shows the most recent page of the audit log.
+    getActivityList: <T = JsonRow>(page = 1, pageSize = 200) =>
+      invokeCommand<{ entries: T[] }>('settings_get_network_activity', { page, pageSize }).then(
+        (r) => r.entries
+      ),
   },
   // Rules the app inferred from user corrections, listable and revertible.
   learnedRules: {

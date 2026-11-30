@@ -46,7 +46,19 @@ async function migrateLegacyRamOverride(): Promise<void> {
  * Failures are logged and swallowed rather than propagated: the local LLM is an
  * optional enhancement, and an app that cannot configure it must still start.
  */
-export async function syncLlmState(): Promise<void> {
+export function syncLlmState(): Promise<void> {
+  // StrictMode mounts App's effect twice in development; the second call
+  // shares the first one's run instead of repeating every startup command
+  // (audit L3). Cleared on completion, so a later call runs afresh.
+  inFlight ??= runSync().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+let inFlight: Promise<void> | null = null;
+
+async function runSync(): Promise<void> {
   try {
     await migrateLegacyRamOverride();
 

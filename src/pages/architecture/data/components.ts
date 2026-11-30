@@ -588,7 +588,7 @@ const EXTRACTION_AND_STATEMENTS: ComponentDef[] = [
     kind: 'service',
     purpose: 'Manage local GGUF model downloads and the llama-server lifecycle.',
     description:
-      'llm_manager.rs performs resumable, hash-verified GGUF downloads from Hugging Face and maintains the model catalogue; llama_sidecar.rs spawns/monitors the pinned llama.cpp release (b10068) as a loopback-bound llama-server process.',
+      'llm_manager.rs performs resumable, hash-verified GGUF downloads from Hugging Face and maintains the model catalogue; llama_sidecar.rs spawns/monitors the llama.cpp release (b10068) shipped with the app (found beside the executable, never downloaded or unpacked into the data folder) as a loopback-bound llama-server process.',
     responsibilities: [
       'Resumable GGUF download with SHA-256 verification (15 s connect / 60 s read timeouts; logged to network_activity_log)',
       'Model catalogue + parallel-slot context sizing (3072 × slots)',
@@ -598,7 +598,7 @@ const EXTRACTION_AND_STATEMENTS: ComponentDef[] = [
     inputs: ['Model catalogue selection'],
     outputs: ['Running llama-server endpoint'],
     sources: ['src-tauri/src/llm_manager.rs', 'src-tauri/src/llama_sidecar.rs'],
-    apiSurface: ['ensure_binary', 'getAvailableModels'],
+    apiSurface: ['server_binary_path', 'getAvailableModels'],
     facts: [
       'Not in-process Candle — candle-transformers has no loader for the shipped architectures',
       '4 integration points: Layer 6 extraction, statement row_llm, merchant cleanup, rule learning',

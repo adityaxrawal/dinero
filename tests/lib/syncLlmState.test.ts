@@ -52,6 +52,13 @@ const toastAction = () =>
     .props;
 
 describe('syncLlmState', () => {
+  it('shares one run between overlapping calls, as StrictMode makes at startup (L3)', async () => {
+    asMock(API.llm.getHardwareInfo).mockResolvedValue(hw());
+    await Promise.all([syncLlmState(), syncLlmState()]);
+    expect(API.llm.getHardwareInfo).toHaveBeenCalledTimes(1);
+    expect(API.llm.setParallelSlots).toHaveBeenCalledTimes(1);
+  });
+
   it('activates the hardware recommendation on a first run', async () => {
     asMock(API.llm.getHardwareInfo).mockResolvedValue(hw());
     await syncLlmState();
