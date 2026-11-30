@@ -691,6 +691,12 @@ impl MessageProcessor {
                                 Some(format!("Internal Transfer (A/c {dest_account})"));
                         }
 
+                        // A card-bill payment names the card's product as its
+                        // "merchant"; label it for what it is (audit H5).
+                        if crate::extraction::ladder::is_card_bill_payment(body_text) {
+                            obs.merchant_label = Some("Credit card payment".to_string());
+                        }
+
                         Self::clean_merchant(&mut obs, body_text);
 
                         let confident = crate::extraction::ladder::meets_confidence_floor(obs.confidence_score);

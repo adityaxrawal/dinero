@@ -2930,3 +2930,29 @@ fn prose_masked_and_footer_text_are_not_merchants_or_vpas() {
     );
     assert_eq!(signals.upi_vpa, None, "footer address taken as the UPI ID");
 }
+
+/// Audit H5/M5: moves between the user's own funds are not spending or income.
+#[test]
+fn card_bill_payments_and_pot_moves_are_internal_transfers() {
+    let obs = ExtractionResult::default();
+    for body in [
+        "Dear Customer, Payment of Rs. 6,283.37 was received on your FIRST Millennia Credit Card ending with XX3620 on 29 Nov 2025.",
+        "Thank you for your Payment of Rs 8,970.00 towards your IndusInd Bank Credit Card ending 7480. Your payment is credited to your Credit Card account on 01/11/2026.",
+        "Hey Asha You've added money to your Pot. Pot Name Home trip Amount Added 3000.0",
+        "Hey Asha You've taken money out of your Pot. Pot Name Donation Amount withdrawn 1403.0",
+    ] {
+        assert_eq!(detect_channel(&obs, body).as_deref(), Some("internal_transfer"), "{body}");
+    }
+    assert!(is_card_bill_payment("Payment received for IDFC FIRST Credit Card"));
+    // Spending on a card is not a bill payment.
+    for body in [
+        "Rs 480.20 spent on your SBI Credit Card ending 7603 at INNOVATIVERETAILCONCEPT on 10/01/26.",
+        "Rs 500 paid to Zomato via UPI on 25/05/2023.",
+    ] {
+        assert_ne!(detect_channel(&obs, body).as_deref(), Some("internal_transfer"), "{body}");
+        assert!(!is_card_bill_payment(body));
+    }
+    // UPI rides on the bank account; the rail lives in `channel`.
+    assert_eq!(instrument_type_for_txn_type("upi").as_deref(), Some("bank_account"));
+}
+

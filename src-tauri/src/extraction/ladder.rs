@@ -767,6 +767,22 @@ pub(crate) fn apply_instrument_signals(obs: &mut ExtractionResult, bank_name: &s
 
 static INTERNAL_TRANSFER_RE: OnceLock<Regex> = OnceLock::new();
 static POT_MOVE_RE: OnceLock<Regex> = OnceLock::new();
+static CARD_BILL_PAYMENT_RE: OnceLock<Regex> = OnceLock::new();
+
+/// A payment towards the user's own credit-card bill ("Payment of Rs 6,283 was
+/// received on your ... Credit Card", "Thank you for your Payment of ...
+/// towards your ... Credit Card"). It settles a balance already counted when
+/// the card was spent on, so it is a transfer, not income (audit H5).
+pub(crate) fn is_card_bill_payment(body: &str) -> bool {
+    CARD_BILL_PAYMENT_RE
+        .get_or_init(|| {
+            Regex::new(
+                r"(?is)\bpayment\s+of\s+\S{0,4}\s*[\d,.]+\s+(?:was\s+|is\s+)?(?:received|credited)\s+(?:on|towards|to)\s+your\b.{0,60}?credit\s+card|\bpayment\s+received\s+for\s+.{0,40}?credit\s+card|\bthank\s+you\s+for\s+your\s+payment\s+of\s+.{0,40}?towards\s+your\b.{0,40}?credit\s+card",
+            )
+            .unwrap()
+        })
+        .is_match(body)
+}
 static PAYEE_PAYER_VPA_RE: OnceLock<Regex> = OnceLock::new();
 
 /// Money moved between the user's own funds, which is not spending or income
@@ -776,7 +792,7 @@ fn moves_money_between_own_funds(body: &str) -> bool {
     let pot = POT_MOVE_RE.get_or_init(|| {
         Regex::new(r"(?i)(?:added\s+money\s+to|taken\s+money\s+out\s+of)\s+your\s+pot").unwrap()
     });
-    if pot.is_match(body) {
+    if pot.is_match(body) || is_card_bill_payment(body) {
         return true;
     }
     let vpas = PAYEE_PAYER_VPA_RE.get_or_init(|| {
@@ -1017,7 +1033,9 @@ fn instrument_type_for_txn_type(txn_type: &str) -> Option<String> {
     let mapped = match txn_type {
         "credit_card" => "credit_card",
         "debit_card" => "debit_card",
-        "upi" => "UPI",
+        // The rail is the transaction's channel (set from the text); the
+        // instrument is the account the money moved through (audit H5).
+        "upi" => "bank_account",
         "atm" => "ATM",
         "wallet" => "wallet",
         "account_balance" | "net_banking" => "bank_account",
