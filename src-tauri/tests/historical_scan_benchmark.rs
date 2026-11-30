@@ -361,9 +361,9 @@ async fn test_checkpoint_resume_after_interruption() {
     // The real proof of resume, not just a plausible-looking final count:
     // only the (TOTAL - ALREADY_PROCESSED) messages after the interruption
     // point should ever have been fetched from Gmail -- each well-formed
-    // message is hit twice (metadata fetch, then full fetch once Gate 1
-    // passes), per `MessageProcessor::process_message`.
-    let expected_fetches = (TOTAL - ALREADY_PROCESSED) * 2;
+    // message is hit once (a single `format=full` fetch, audit L4), per
+    // `MessageProcessor::process_message`.
+    let expected_fetches = TOTAL - ALREADY_PROCESSED;
     assert_eq!(
         hits.load(Ordering::SeqCst),
         expected_fetches,
@@ -455,11 +455,10 @@ async fn test_quota_pause_and_resume_behavior() {
     assert_eq!(cp.status, "completed");
     let final_state: ScanCheckpointState = serde_json::from_str(&cp.checkpoint_state_json).unwrap();
     assert_eq!(final_state.processed_count, TOTAL);
-    // Each well-formed message is hit twice (metadata, then full) -- see the
-    // resume test's identical note.
+    // Each well-formed message is hit once -- see the resume test's note.
     assert_eq!(
         hits.load(Ordering::SeqCst),
-        TOTAL * 2,
+        TOTAL,
         "all messages must be fetched once resumed"
     );
 
@@ -555,15 +554,15 @@ async fn test_cancel_mid_flight_stops_before_processing_all_messages() {
          checkpoint must be deleted, not left behind as resumable state"
     );
 
-    // Every well-formed message is fetched twice (metadata, then full) --
-    // see test_checkpoint_resume_after_interruption's identical note. If
+    // Every well-formed message is fetched once -- see
+    // test_checkpoint_resume_after_interruption's note. If
     // cancellation actually stopped the fetch loop, total hits must land far
     // short of processing the full 300-message corpus.
     let final_hits = hits.load(Ordering::SeqCst);
     assert!(
-        final_hits < TOTAL * 2,
+        final_hits < TOTAL,
         "cancellation did not stop the scan early: {final_hits} fetches happened, \
-         which is the full {TOTAL}-message corpus (x2 for metadata+full) -- \
+         which is the full {TOTAL}-message corpus -- \
          the scan ran to completion instead of stopping"
     );
 }

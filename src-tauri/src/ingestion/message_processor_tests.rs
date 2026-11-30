@@ -364,19 +364,18 @@ fn merchant_raw_must_be_a_span_of_the_message() {
 }
 
 
-/// Doc 30 TASK-GMAIL-002: proves the metadata-first cost saving directly —
-/// when Gate 1 rejects based on the metadata-only fetch, no full-body
-/// (`format=full`) request is ever made. `full_mock.expect(0)` fails the
-/// test if `process_message` fetched the body anyway.
+/// Audit L4: a message costs exactly one Gmail request. Gate 1 rejects from the
+/// headers of the single `format=full` response, and `metadata_mock.assert`
+/// (one hit) fails if a second request is made.
 #[tokio::test]
-async fn test_metadata_fetch_before_full_fetch() {
+async fn test_one_fetch_per_message_when_gate1_rejects() {
     let mut server = mockito::Server::new_async().await;
 
     let metadata_mock = server
         .mock("GET", "/gmail/v1/users/me/messages/msg1")
         .match_query(mockito::Matcher::UrlEncoded(
             "format".into(),
-            "metadata".into(),
+            "full".into(),
         ))
         .with_status(200)
         .with_header("content-type", "application/json")
@@ -397,12 +396,6 @@ async fn test_metadata_fetch_before_full_fetch() {
         .create_async()
         .await;
 
-    let full_mock = server
-        .mock("GET", "/gmail/v1/users/me/messages/msg1")
-        .match_query(mockito::Matcher::UrlEncoded("format".into(), "full".into()))
-        .expect(0)
-        .create_async()
-        .await;
 
     let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
@@ -420,16 +413,13 @@ async fn test_metadata_fetch_before_full_fetch() {
     );
 
     metadata_mock.assert_async().await;
-    full_mock.assert_async().await;
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
 
-/// Spec optimization #2: Gate 2a classifies off the metadata-only Subject +
-/// snippet *before* any `format=full` fetch. A verified sender ("HDFC
-/// Bank") sending an unambiguous non-transactional subject must never
-/// trigger the full-body fetch at all -- `full_mock.expect(0)` fails the
-/// test otherwise.
+/// Gate 2a classifies off the Subject and snippet before the body is read. A
+/// verified sender ("HDFC Bank") sending an unambiguous non-transactional
+/// subject is rejected after the single fetch, with no second request.
 #[tokio::test]
 async fn test_gate2a_rejects_marketing_subject_without_full_fetch() {
     let mut server = mockito::Server::new_async().await;
@@ -438,7 +428,7 @@ async fn test_gate2a_rejects_marketing_subject_without_full_fetch() {
         .mock("GET", "/gmail/v1/users/me/messages/msg1")
         .match_query(mockito::Matcher::UrlEncoded(
             "format".into(),
-            "metadata".into(),
+            "full".into(),
         ))
         .with_status(200)
         .with_header("content-type", "application/json")
@@ -460,12 +450,6 @@ async fn test_gate2a_rejects_marketing_subject_without_full_fetch() {
         .create_async()
         .await;
 
-    let full_mock = server
-        .mock("GET", "/gmail/v1/users/me/messages/msg1")
-        .match_query(mockito::Matcher::UrlEncoded("format".into(), "full".into()))
-        .expect(0)
-        .create_async()
-        .await;
 
     let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
@@ -483,7 +467,6 @@ async fn test_gate2a_rejects_marketing_subject_without_full_fetch() {
     );
 
     metadata_mock.assert_async().await;
-    full_mock.assert_async().await;
 
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
@@ -499,7 +482,7 @@ async fn test_gate2a_noise_routes_to_ignored_table() {
         .mock("GET", "/gmail/v1/users/me/messages/msg1")
         .match_query(mockito::Matcher::UrlEncoded(
             "format".into(),
-            "metadata".into(),
+            "full".into(),
         ))
         .with_status(200)
         .with_header("content-type", "application/json")
@@ -521,12 +504,6 @@ async fn test_gate2a_noise_routes_to_ignored_table() {
         .create_async()
         .await;
 
-    let full_mock = server
-        .mock("GET", "/gmail/v1/users/me/messages/msg1")
-        .match_query(mockito::Matcher::UrlEncoded("format".into(), "full".into()))
-        .expect(0)
-        .create_async()
-        .await;
 
     let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
@@ -539,7 +516,6 @@ async fn test_gate2a_noise_routes_to_ignored_table() {
         .await
         .unwrap();
     assert!(result.is_none());
-    full_mock.assert_async().await;
 
     let conn = pool.get().await.unwrap();
     let ignored = conn

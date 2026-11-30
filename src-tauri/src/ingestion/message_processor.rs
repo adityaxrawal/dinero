@@ -204,13 +204,14 @@ impl MessageProcessor {
         }
 
         trace.info(format!(
-            "  ↳ 📥 Fetching Metadata (Gate 1) for Email ID: {}",
+            "  ↳ 📥 Fetching message (Gate 1 reads its headers) for Email ID: {}",
             message_id
         ));
 
-        let metadata_msg = client
-            .fetch_message(message_id, FetchFormat::Metadata)
-            .await?;
+        // One `format=full` request per message. Headers and snippet are enough
+        // for Gates 1 and 2a, but a separate metadata request first cost a second
+        // round trip for every message that passed (audit L4).
+        let metadata_msg = client.fetch_message(message_id, FetchFormat::Full).await?;
 
         let sender_domain = Self::extract_sender_domain(&metadata_msg);
 
@@ -400,11 +401,11 @@ impl MessageProcessor {
         }
 
         trace.info(format!(
-            "  ↳ ✅ Gate 2a Passed: Content class is {:?}. Fetching full email body...",
+            "  ↳ ✅ Gate 2a Passed: Content class is {:?}. Reading the email body...",
             fast_class
         ));
 
-        let full_msg = client.fetch_message(message_id, FetchFormat::Full).await?;
+        let full_msg = metadata_msg;
 
         let mut subject = String::new();
         let mut sender = String::new();
