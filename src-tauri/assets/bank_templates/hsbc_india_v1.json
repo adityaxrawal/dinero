@@ -3,6 +3,17 @@
   "version": 1,
   "patterns": [
     {
+      "name": "credit_card_used_for_transaction_at",
+      "regex": "(?is)Credit\\s+Card\\s+(?:[Xx*\\s\\-]*(\\d{4})\\s+)?was\\s+used\\s+for\\s+a\\s+transaction\\s+of\\s+(?:INR|Rs\\.?|₹)\\s*([\\d,][\\d,​‌‍﻿]*(?:\\.\\d{1,2})?)\\s+at\\s+([^\\n]{1,60}?)\\s+on\\s+(\\d{1,2}[-/]\\d{1,2}[-/]\\d{2,4}|\\d{1,2}-[A-Za-z]{3}-\\d{2,4})",
+      "currency": "INR",
+      "direction": "debit",
+      "amount_group": 2,
+      "last4_group": 1,
+      "merchant_group": 3,
+      "date_group": 4,
+      "txn_type": "credit_card"
+    },
+    {
       "name": "credit_card_spend",
       "regex": "(?i)(?:INR|Rs\\.?|₹)\\s*([\\d,][\\d,​‌‍﻿]*(?:\\.\\d{1,2})?)\\s+(?:has\\s+been\\s+|was\\s+|is\\s+)?(?:spent|charged|debited)\\s+(?:on|from|via)\\s+(?:your\\s+)?(?:(?:HSBC\\s+India|HSBC)\\s+)?Credit\\s+Card\\s+(?:no\\.?\\s*|ending\\s+|ending\\s+with\\s+|xx)?[Xx*\\s\\-]*(\\d{4})\\s+(?:at|towards|for)\\s+([A-Za-z0-9][A-Za-z0-9 &._'\\-*/@]{1,48}?)\\s+on\\s+((?:\\d{1,2}[-/\\s][A-Za-z0-9]{2,9}[-/,\\s]\\s*\\d{2,4})|(?:(?:[A-Za-z]{3,9},\\s*)?[A-Za-z]{3,9}\\s+\\d{1,2},\\s*\\d{4}))",
       "amount_group": 1,
