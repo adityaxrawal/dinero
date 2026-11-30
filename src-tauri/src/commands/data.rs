@@ -980,58 +980,44 @@ pub async fn perform_account_deletion(
             );
         }
 
-        if let Ok(conn) = pool.get().await {
-            let _ = conn
-                .interact({
-                    let app_dir_clone = app_dir.to_path_buf();
-                    move |c| {
-                        if let Ok(mut stmt) = c.prepare("SELECT * FROM connected_accounts") {
-                            let rows: Result<
-                                Vec<crate::db::connected_accounts::ConnectedAccountsRow>,
-                                _,
-                            > = stmt
-                                .query_map([], |row| {
-                                    Ok(crate::db::connected_accounts::ConnectedAccountsRow {
-                                        id: row.get(0)?,
-                                        profile_id: row.get(1)?,
-                                        email_address: row.get(2)?,
-                                        account_status: row.get(3)?,
-                                        last_history_id: row.get(4)?,
-                                        created_at: row.get(5)?,
-                                        updated_at: row.get(6)?,
-                                    })
-                                })
-                                .and_then(|mapped| mapped.collect());
-
-                            if let Ok(accounts) = rows {
-                                if !accounts.is_empty() {
-                                    let backup_path =
-                                        app_dir_clone.join("gmail_accounts_backup.json");
-                                    if let Ok(json) = serde_json::to_string(&accounts) {
-                                        let _ = std::fs::write(backup_path, json);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                })
-                .await;
-        }
+        // Revoke at Google and delete the stored tokens. Nothing about the
+        // connected mailboxes is kept: a deletion leaves no account behind.
+        crate::ingestion::oauth::revoke_gmail_access(pool).await;
     }
 
     crate::db::crypto::delete_base_key();
     crate::statements::password::delete_aes_key();
-
-    delete_finance_db_and_all_backups(app_dir);
-
-    tracing::info!("account_deletion_completed: local wipe finished");
 
     if let Some(pool) = pool {
         pool.close();
     }
     crate::llama_sidecar::shutdown().await;
 
+    wipe_app_data_dir(app_dir);
+
+    tracing::info!("account_deletion_completed: local wipe finished");
+
     Ok(())
+}
+
+/// Removes everything in the app data directory (database, backups, statements,
+/// logs, scan logs, downloaded models, markers), so the next launch is a first
+/// launch. The directory itself stays.
+pub fn wipe_app_data_dir(app_dir: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(app_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let removed = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if let Err(e) = removed {
+            tracing::warn!("Could not remove {} during data deletion: {}", path.display(), e);
+        }
+    }
 }
 
 /// Deletes the database and every backup copy of it.
@@ -1124,11 +1110,22 @@ mod delete_account_tests {
 
         let db_path = app_dir.join("finance.db");
         std::fs::write(&db_path, b"db_data").unwrap();
+        std::fs::write(app_dir.join("gmail_accounts_backup.json"), b"[]").unwrap();
+        std::fs::write(app_dir.join("email_scan_selected.log"), b"subject").unwrap();
+        std::fs::create_dir_all(app_dir.join("models")).unwrap();
+        std::fs::write(app_dir.join("models").join("m.gguf"), b"model").unwrap();
+        std::fs::create_dir_all(app_dir.join("logs")).unwrap();
+        std::fs::write(app_dir.join("logs").join("a.md"), b"log").unwrap();
 
         let result = perform_account_deletion(&app_dir, None).await;
         assert!(result.is_ok());
 
         assert!(!db_path.exists());
+        assert_eq!(
+            std::fs::read_dir(&app_dir).unwrap().count(),
+            0,
+            "a deletion leaves nothing in the app data directory"
+        );
         let _ = std::fs::remove_dir_all(&app_dir);
     }
 }

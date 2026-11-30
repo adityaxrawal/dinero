@@ -160,6 +160,8 @@ export default function DeleteAccountSection() {
     if (resetConfirmText !== RESET_CONFIRM_PHRASE) return;
     setIsResetting(true);
     try {
+      // The app restarts inside the command, so browser-side settings are cleared first.
+      localStorage.clear();
       await API.db.deleteAccount();
       window.location.reload();
     } catch (e) {
