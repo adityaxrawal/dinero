@@ -391,13 +391,41 @@ impl LlmEngine {
         fallback_event_time: Option<i64>,
     ) -> RawOutputOutcome {
         match self.parse_json_to_result(raw, fallback_event_time) {
-            Ok(parsed) if Self::validate_against_source(&parsed, body_text) => {
+            Ok(mut parsed) if Self::validate_against_source(&parsed, body_text) => {
+                parsed.confidence_score = Some(Self::grounded_confidence(&parsed));
                 RawOutputOutcome::Accepted(Box::new(parsed))
             }
             Ok(_) => RawOutputOutcome::FailedValidation,
             Err(RawOutputOutcome::NotATransaction) => RawOutputOutcome::NotATransaction,
             Err(_) => RawOutputOutcome::UnparseableJson,
         }
+    }
+
+    /// Confidence computed by the app from what the model actually produced.
+    ///
+    /// The model's own number was 0.95 on every call, so it carried no signal
+    /// (audit M3). By the time this runs `validate_against_source` has shown
+    /// that every value the model returned is in the email, so the score
+    /// reflects completeness: which of the fields a booking needs, and the
+    /// account digits that attribute it, were found.
+    pub fn grounded_confidence(result: &ExtractionResult) -> f64 {
+        let mut score = 0.4;
+        if result.amount_minor.is_some() {
+            score += 0.15;
+        }
+        if result.merchant_raw.as_deref().is_some_and(|m| !m.is_empty()) {
+            score += 0.20;
+        }
+        if result.direction.is_some() {
+            score += 0.10;
+        }
+        if result.instrument_type.is_some() {
+            score += 0.10;
+        }
+        if result.masked_identifier.is_some() {
+            score += 0.05;
+        }
+        score
     }
 
     /// Verifies every extracted value actually appears in the source message.
@@ -609,6 +637,27 @@ impl LlmEngine {
 mod tests {
     use super::*;
     
+
+    /// Audit M3: the score comes from the fields found, not the model's number.
+    #[test]
+    fn accepted_output_is_scored_by_fields_found_not_by_the_models_confidence() {
+        let engine = LlmEngine::new(&std::path::PathBuf::from("dummy"), "dummy");
+        let body = "Rs 450.00 spent on your credit card ending 1234 at Instamart on 26-Nov-26";
+        let full = r#"{"is_transaction": true, "amount": 450.0, "currency": "INR", "direction": "debit",
+            "merchant": "Instamart", "instrument_type": "credit_card", "account_last_digits": "1234",
+            "datetime": "26 Nov 2026", "confidence": 0.95}"#;
+        let sparse = r#"{"is_transaction": true, "amount": 450.0, "currency": "INR", "direction": "debit",
+            "merchant": "Instamart", "instrument_type": null, "account_last_digits": null,
+            "datetime": "26 Nov 2026", "confidence": 0.95}"#;
+        let score = |raw: &str| match engine.classify_raw_output(raw, body, None) {
+            RawOutputOutcome::Accepted(r) => r.confidence_score.unwrap(),
+            _ => panic!("expected accepted"),
+        };
+        let (full, sparse) = (score(full), score(sparse));
+        assert!(full > sparse, "same model confidence, different completeness: {full} vs {sparse}");
+        assert!((full - 1.0).abs() < 1e-9, "{full}");
+        assert!(sparse < 0.95, "{sparse}");
+    }
 
     #[test]
     fn test_llm_output_parses_self_reported_confidence() {

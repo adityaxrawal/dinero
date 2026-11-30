@@ -34,10 +34,51 @@ pub fn strip_noise_tokens(merchant_raw: &str) -> String {
     let no_trailing_digits = trailing_digits_re.replace(before_star, "");
 
     let whitespace_re = WHITESPACE_RE.get_or_init(|| Regex::new(r"\s+").unwrap());
-    whitespace_re
+    let collapsed = whitespace_re
         .replace_all(no_trailing_digits.trim(), " ")
         .trim()
-        .to_string()
+        .to_string();
+    known_descriptor_name(&strip_gateway_suffix(&collapsed))
+}
+
+static GATEWAY_SUFFIX_RE: OnceLock<Regex> = OnceLock::new();
+
+/// Drops a gateway or legal-form suffix glued onto a descriptor: card networks
+/// print `ZOMATOCYBS` (CyberSource) and `AMAZONPAYINDIAPRIVATET` (Private
+/// Limited, cut at the field width). Only a suffix on a descriptor with no
+/// spaces is touched, so a real name such as "Cyber Cafe" is left alone.
+fn strip_gateway_suffix(cleaned: &str) -> String {
+    if cleaned.contains(' ') {
+        return cleaned.to_string();
+    }
+    let re = GATEWAY_SUFFIX_RE.get_or_init(|| {
+        Regex::new(r"(?:CYBS|PRIVATET|PRIVATE|PVTLTD|PVT|LTD)$").unwrap()
+    });
+    let stripped = re.replace(cleaned, "");
+    // Never reduce a descriptor to nothing or to a stub.
+    if stripped.len() >= 4 { stripped.into_owned() } else { cleaned.to_string() }
+}
+
+/// Display names for descriptors Indian card networks print without spaces,
+/// longest key first so `AMAZONPAYINDIA` wins over `AMAZONPAY` and `AMAZON`.
+const KNOWN_DESCRIPTORS: &[(&str, &str)] = &[
+    ("AMAZONPAYINDIA", "AMAZON PAY INDIA"),
+    ("AMAZONPAY", "AMAZON PAY"),
+    ("AMAZONIN", "AMAZON"),
+    ("APPLESERVICES", "APPLE SERVICES"),
+    ("ZEPTOMARKETPLACE", "ZEPTO"),
+    ("ZOMATO", "ZOMATO"),
+    ("SWIGGY", "SWIGGY"),
+];
+
+fn known_descriptor_name(cleaned: &str) -> String {
+    if cleaned.contains(' ') {
+        return cleaned.to_string();
+    }
+    KNOWN_DESCRIPTORS
+        .iter()
+        .find(|(key, _)| cleaned.starts_with(key))
+        .map_or_else(|| cleaned.to_string(), |(_, name)| (*name).to_string())
 }
 
 /// ponytail: naive stopword-fraction heuristic, not real NLP/NER. It now
@@ -77,6 +118,7 @@ pub fn is_plausible_merchant_name(cleaned: &str) -> bool {
 
 const PAYMENT_AGGREGATORS: &[&str] = &[
     "PAYU",
+    "PYU",
     "PAYTM",
     "PPSL",
     "RAZ",
@@ -476,3 +518,27 @@ mod star_prefix_tests {
         assert_eq!(strip_noise_tokens("AMAZON*MARKETPLACE"), "AMAZON");
     }
 }
+
+#[cfg(test)]
+mod descriptor_tests {
+    use super::*;
+
+    /// Audit M4: the raw card-network descriptors seen in the 2026-11-27 scan.
+    #[test]
+    fn card_network_descriptors_become_display_names() {
+        for (raw, want) in [
+            ("AMAZONIN", "AMAZON"),
+            ("AMAZONPAYINDIAPRIVATET", "AMAZON PAY INDIA"),
+            ("ZOMATOCYBS", "ZOMATO"),
+            ("ZEPTOMARKETPLACEP", "ZEPTO"),
+            ("APPLESERVICES", "APPLE SERVICES"),
+            ("PYU*CHEQ DIGITAL PRIVATE", "CHEQ DIGITAL PRIVATE"),
+        ] {
+            assert_eq!(strip_noise_tokens(raw), want, "{raw}");
+        }
+        // Names with spaces, and ones that merely contain a suffix, are untouched.
+        assert_eq!(strip_noise_tokens("Cyber Cafe"), "CYBER CAFE");
+        assert_eq!(strip_noise_tokens("CYBS"), "CYBS", "never reduced to nothing");
+    }
+}
+
