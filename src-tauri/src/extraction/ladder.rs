@@ -464,6 +464,22 @@ fn generic_currency_amount_regexes() -> (&'static Regex, &'static Regex) {
 /// Filters the bank's own name and generic banking vocabulary. Without this, the
 /// most common "merchant" in a user's ledger would be their own bank, since its
 /// name appears in every alert it sends.
+static GENERIC_JUNK_MERCHANT_RE: OnceLock<Regex> = OnceLock::new();
+static GENERIC_ACCOUNT_LEAD_RE: OnceLock<Regex> = OnceLock::new();
+
+/// Drops a "your account from" lead-in that a lazy label capture swallowed
+/// ("credited to your account from Amazon Refund" -> "Amazon Refund").
+fn strip_account_lead(candidate: &str) -> &str {
+    let re = GENERIC_ACCOUNT_LEAD_RE.get_or_init(|| {
+        Regex::new(r"(?i)^(?:your|my)\s+(?:\w+\s+){0,3}?(?:account|a/c|card)\s+(?:from|at|to|towards)\s+")
+            .unwrap()
+    });
+    match re.find(candidate) {
+        Some(m) => &candidate[m.end()..],
+        None => candidate,
+    }
+}
+
 fn is_invalid_merchant(candidate: &str, bank_name: &str) -> bool {
     let re = GENERIC_SELF_REFERENTIAL_MERCHANT_RE
         .get_or_init(|| Regex::new(r"(?i)^(?:your|my|the)\b.*\baccount$|^account$").unwrap());
@@ -476,6 +492,19 @@ fn is_invalid_merchant(candidate: &str, bank_name: &str) -> bool {
     }
 
     if !candidate.chars().any(|c| c.is_alphabetic()) {
+        return true;
+    }
+
+    // Audit H3: captures from the bank's own prose ("confirm that your HSBC
+    // Credit", "support you in every step of the w") and masked strings
+    // ("VPA ******d") are not payees.
+    if candidate.contains("***") {
+        return true;
+    }
+    let junk_re = GENERIC_JUNK_MERCHANT_RE.get_or_init(|| {
+        Regex::new(r"(?i)^(?:your|my|our|that|we|us|you|this)\b|\b(?:you|your)\b").unwrap()
+    });
+    if junk_re.is_match(candidate.trim()) {
         return true;
     }
 
@@ -498,6 +527,22 @@ fn is_invalid_merchant(candidate: &str, bank_name: &str) -> bool {
 
 static VPA_MERCHANT_FALLBACK_RE: OnceLock<Regex> = OnceLock::new();
 
+/// Whether `s` looks like a UPI address (`name@handle`).
+///
+/// UPI handles (`ybl`, `okaxis`, `paytm`, ...) never contain a dot, which is
+/// what separates them from the e-mail addresses in a bank's footer
+/// (`unsubscribe@hsbc.co.in`, audit H3). A masked name is not an address.
+pub(crate) fn is_upi_vpa(s: &str) -> bool {
+    let mut parts = s.split('@');
+    let (Some(name), Some(handle), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    !name.is_empty()
+        && !name.contains('*')
+        && handle.len() >= 2
+        && handle.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 /// Derives a merchant name from a UPI VPA when nothing better was found.
 ///
 /// A VPA's handle frequently identifies the payee, which is often the only clue
@@ -508,6 +553,7 @@ fn vpa_merchant_fallback(body: &str) -> Option<String> {
     re.captures(body)
         .and_then(|caps| caps.get(1))
         .map(|m| m.as_str().to_lowercase().trim_end_matches('.').to_string())
+        .filter(|v| is_upi_vpa(v))
 }
 
 static INSTR_CARD_LAST4_RE: OnceLock<Regex> = OnceLock::new();
@@ -665,12 +711,7 @@ pub fn extract_instrument_signals(bank_name: &str, body: &str) -> InstrumentSign
 
     let mut detected_user_vpa: Option<String> = None;
     for cand in user_vpa_candidates {
-        if !cand.ends_with("@gmail.com")
-            && !cand.ends_with("@yahoo.com")
-            && !cand.ends_with("@outlook.com")
-            && !cand.ends_with("@hotmail.com")
-            && !cp_vpas.contains(&cand)
-        {
+        if is_upi_vpa(&cand) && !cp_vpas.contains(&cand) {
             detected_user_vpa = Some(cand);
             break;
         }
@@ -1190,7 +1231,7 @@ impl ExtractionLayer for GenericRegexLayer {
             let mut merchant_value: Option<String> = None;
             for caps in merchant_re_strict.captures_iter(body) {
                 if let Some(m) = caps.get(1) {
-                    let val = m.as_str().trim();
+                    let val = strip_account_lead(m.as_str().trim());
                     if !val.is_empty() && !is_invalid_merchant(val, bank_name) {
                         merchant_value = Some(val.to_string());
                         merchant_matched_strict = true;
@@ -1201,7 +1242,7 @@ impl ExtractionLayer for GenericRegexLayer {
             if merchant_value.is_none() {
                 for caps in merchant_re.captures_iter(body) {
                     if let Some(m) = caps.get(1) {
-                        let val = m.as_str().trim();
+                        let val = strip_account_lead(m.as_str().trim());
                         if !val.is_empty() && !is_invalid_merchant(val, bank_name) {
                             merchant_value = Some(val.to_string());
                             break;

@@ -1664,6 +1664,8 @@
         let credit_body = "Rs 500 credited to your account from Amazon Refund on 01-Jan-24.";
         let credit_result = layer.extract(&pool, "Any Bank", credit_body).await.unwrap();
         assert_eq!(credit_result.direction, Some("credit".to_string()));
+        // The lead-in "your account from" is not part of the merchant (audit H3).
+        assert_eq!(credit_result.merchant_raw.as_deref(), Some("Amazon Refund"));
     }
 
     #[tokio::test]
@@ -2896,4 +2898,35 @@ fn one_confidence_floor_for_every_layer() {
     assert!(meets_confidence_floor(Some(0.75)));
     assert!(!meets_confidence_floor(Some(0.7)));
     assert!(!meets_confidence_floor(Some(0.4)), "cross-check downgrades go to review");
+}
+
+/// Audit H3: junk captured from a bank's prose, a masked VPA, or a footer
+/// address must not become a merchant or the account's UPI address.
+#[test]
+fn prose_masked_and_footer_text_are_not_merchants_or_vpas() {
+    for junk in [
+        "confirm that your HSBC Credit",
+        "support you in every step of the w",
+        "your HDFC Bank account ending in 4",
+        "your IndusInd Bank Credit",
+        "your slice account XX1234",
+        "VPA ******d",
+        "we are happy",
+    ] {
+        assert!(is_invalid_merchant(junk, "HSBC India"), "{junk:?} must be rejected");
+    }
+    for real in ["PYU*CHEQ DIGITAL PRIVATE", "Ikas corporate solutions", "Instamart", "UPI_RELIANCE BP MOBILI"] {
+        assert!(!is_invalid_merchant(real, "HSBC India"), "{real:?} must be kept");
+    }
+
+    assert!(is_upi_vpa("asha@okaxis") && is_upi_vpa("9876543210@ybl"));
+    assert!(!is_upi_vpa("unsubscribe@hsbc.co.in"), "e-mail address, not a VPA");
+    assert!(!is_upi_vpa("******d@okaxis") && !is_upi_vpa("no-at-sign"));
+
+    let signals = extract_instrument_signals(
+        "HSBC India",
+        "Dear Customer, Rs 100 was debited from your account ending 1234. To stop e-mails from your \
+         VPA unsubscribe@hsbc.co.in click here.",
+    );
+    assert_eq!(signals.upi_vpa, None, "footer address taken as the UPI ID");
 }
