@@ -22,7 +22,12 @@ fn contains_number(text: &str, number: &str) -> bool {
     let bytes = text.as_bytes();
     text.match_indices(number).any(|(i, _)| {
         let end = i + number.len();
-        let before_ok = i == 0 || !(bytes[i - 1].is_ascii_digit() || bytes[i - 1] == b'.');
+        // A '.' before the match is a decimal point only when a digit precedes
+        // it ("1.50" holds no "50"); after letters it is the "Rs." prefix, and
+        // "Rs.89.00" does hold 89.00 (scan verification 2026-12-01).
+        let before_ok = i == 0
+            || !(bytes[i - 1].is_ascii_digit()
+                || (bytes[i - 1] == b'.' && i >= 2 && bytes[i - 2].is_ascii_digit()));
         let after_ok = match bytes.get(end) {
             None => true,
             Some(b) if b.is_ascii_digit() => false,
@@ -878,6 +883,55 @@ mod tests {
             r#"{{"amount": 500.00, "currency": "INR", "direction": "debit", "merchant": "Swiggy", "datetime": "{slightly_ahead_dt}"}}"#
         ))
         .is_ok());
+    }
+}
+
+#[cfg(test)]
+mod scan_verification_2026_12_01_tests {
+    use super::*;
+
+    fn engine() -> LlmEngine {
+        LlmEngine::new(&std::path::PathBuf::from("dummy"), "dummy")
+    }
+
+    fn accepted(raw: &str, body: &str) -> ExtractionResult {
+        match engine().classify_raw_output(raw, body, None) {
+            RawOutputOutcome::Accepted(r) => *r,
+            other => panic!("expected Accepted, got {other:?}"),
+        }
+    }
+
+    // "Rs.89.00": the '.' of "Rs." is a currency prefix, not a decimal point,
+    // so the amount is present. Seven complete emails went to review over this.
+    #[test]
+    fn amounts_written_after_rs_dot_are_grounded() {
+        let sbi = "Dear Cardholder, Transaction of Rs.89.00 at YOUTUBEGOOGLE against E-mandate (SiHub ID - Yaces0jCmy) registered by you at merchant has been debited to your SBI Credit Card ending 7603 on 09-09-26.";
+        let r = accepted(
+            r#"{"is_transaction": true, "amount": 89.00, "currency": "INR", "direction": "debit", "merchant": "YOUTUBEGOOGLE", "datetime": "09-09-26", "reference_id": "Yaces0jCmy", "instrument_type": "credit_card", "account_last_digits": "7603", "confidence": 0.95}"#,
+            sbi,
+        );
+        assert_eq!(r.amount_minor, Some(8900));
+
+        let hdfc = "Rs.12528.00 has been debited from account 4691 to account *6969 on 21-11-26.";
+        assert!(LlmEngine::validate_against_source(
+            &ExtractionResult {
+                amount_minor: Some(1252800),
+                ..Default::default()
+            },
+            hdfc
+        ));
+    }
+
+    #[test]
+    fn a_number_inside_a_decimal_is_still_not_grounded() {
+        // ₹50 must not be "found" in "Rs. 1.50".
+        assert!(!LlmEngine::validate_against_source(
+            &ExtractionResult {
+                amount_minor: Some(5000),
+                ..Default::default()
+            },
+            "Charged Rs. 1.50 as fee"
+        ));
     }
 }
 
