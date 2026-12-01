@@ -49,6 +49,12 @@ pub struct TransactionObservationsRow {
     pub emi_installment_number: Option<i32>,
     pub emi_original_amount_minor: Option<i64>,
     pub channel: Option<String>,
+    #[serde(default)]
+    pub counterparty_kind: Option<String>,
+    #[serde(default)]
+    pub counterparty_vpa: Option<String>,
+    #[serde(default)]
+    pub counterparty_account: Option<String>,
     pub is_deleted: bool,
     pub created_at: Option<NaiveDateTime>,
     pub updated_at: Option<NaiveDateTime>,
@@ -68,10 +74,10 @@ pub fn insert_observation(conn: &Connection, obs: &TransactionObservationsRow) -
             original_amount_minor, original_currency, exchange_rate, balance_after_transaction, timezone_at_ingestion,
             fingerprint, extraction_method, confidence_score, raw_payload_json, parser_version,
             emi_total_installments, emi_installment_number, emi_original_amount_minor, channel, is_deleted, created_at, updated_at,
-            rfc822_message_id
+            rfc822_message_id, counterparty_kind, counterparty_vpa, counterparty_account
         ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
-            ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37
+            ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40
         )",
         params![
             obs.id, obs.canonical_transaction_id, obs.source_pipeline, obs.source_record_id, obs.source_message_id, obs.source_thread_id,
@@ -80,7 +86,7 @@ pub fn insert_observation(conn: &Connection, obs: &TransactionObservationsRow) -
             obs.original_amount_minor, obs.original_currency, obs.exchange_rate, obs.balance_after_transaction, obs.timezone_at_ingestion,
             obs.fingerprint, obs.extraction_method, obs.confidence_score, obs.raw_payload_json, obs.parser_version,
             obs.emi_total_installments, obs.emi_installment_number, obs.emi_original_amount_minor, obs.channel, obs.is_deleted, obs.created_at, obs.updated_at,
-            obs.rfc822_message_id,
+            obs.rfc822_message_id, obs.counterparty_kind, obs.counterparty_vpa, obs.counterparty_account,
         ],
     )?;
     Ok(())
@@ -181,7 +187,8 @@ pub fn update_observation(conn: &Connection, obs: &TransactionObservationsRow) -
             event_time = ?14, event_time_confidence = ?15, posting_date = ?16, merchant_raw = ?17, merchant_normalized = ?18, reference_id = ?19,
             original_amount_minor = ?20, original_currency = ?21, exchange_rate = ?22, balance_after_transaction = ?23, timezone_at_ingestion = ?24,
             fingerprint = ?25, extraction_method = ?26, confidence_score = ?27, raw_payload_json = ?28, parser_version = ?29,
-            emi_total_installments = ?30, emi_installment_number = ?31, emi_original_amount_minor = ?32, channel = ?33, is_deleted = ?34
+            emi_total_installments = ?30, emi_installment_number = ?31, emi_original_amount_minor = ?32, channel = ?33, is_deleted = ?34,
+            counterparty_kind = ?35, counterparty_vpa = ?36, counterparty_account = ?37
         WHERE id = ?1 AND is_deleted = 0",
         params![
             obs.id, obs.canonical_transaction_id, obs.source_pipeline, obs.source_record_id, obs.source_message_id, obs.source_thread_id,
@@ -190,6 +197,7 @@ pub fn update_observation(conn: &Connection, obs: &TransactionObservationsRow) -
             obs.original_amount_minor, obs.original_currency, obs.exchange_rate, obs.balance_after_transaction, obs.timezone_at_ingestion,
             obs.fingerprint, obs.extraction_method, obs.confidence_score, obs.raw_payload_json, obs.parser_version,
             obs.emi_total_installments, obs.emi_installment_number, obs.emi_original_amount_minor, obs.channel, obs.is_deleted,
+            obs.counterparty_kind, obs.counterparty_vpa, obs.counterparty_account,
         ],
     )?;
 
@@ -254,6 +262,9 @@ pub fn row_to_observation(row: &Row) -> rusqlite::Result<TransactionObservations
         emi_installment_number: row.get("emi_installment_number")?,
         emi_original_amount_minor: row.get("emi_original_amount_minor")?,
         channel: row.get("channel")?,
+        counterparty_kind: row.get("counterparty_kind")?,
+        counterparty_vpa: row.get("counterparty_vpa")?,
+        counterparty_account: row.get("counterparty_account")?,
         is_deleted: row.get("is_deleted")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
@@ -357,11 +368,35 @@ mod tests {
             emi_installment_number: None,
             emi_original_amount_minor: None,
             channel: None,
+            counterparty_kind: None,
+            counterparty_vpa: None,
+            counterparty_account: None,
             is_deleted: false,
             created_at: None,
             updated_at: None,
             rfc822_message_id: None,
         }
+    }
+
+    /// Plan F3: counterparty fields survive insert, update and read.
+    #[test]
+    fn counterparty_fields_round_trip() {
+        let conn = setup_db();
+        let id = Uuid::new_v4().to_string();
+        let mut row = make_row(&id, "gmail_transaction", "msg_cp");
+        row.counterparty_kind = Some("person".to_string());
+        row.counterparty_vpa = Some("chaiwala@okaxis".to_string());
+        row.counterparty_account = Some("XX5544".to_string());
+        insert_observation(&conn, &row).unwrap();
+        let fetched = get_observation(&conn, &id).unwrap().unwrap();
+        assert_eq!(fetched.counterparty_kind.as_deref(), Some("person"));
+        assert_eq!(fetched.counterparty_vpa.as_deref(), Some("chaiwala@okaxis"));
+        assert_eq!(fetched.counterparty_account.as_deref(), Some("XX5544"));
+
+        row.counterparty_kind = Some("own_account".to_string());
+        update_observation(&conn, &row).unwrap();
+        let fetched = get_observation(&conn, &id).unwrap().unwrap();
+        assert_eq!(fetched.counterparty_kind.as_deref(), Some("own_account"));
     }
 
     #[test]

@@ -75,6 +75,9 @@ fn base_obs(id: &str, amount_minor: i64, direction: &str, event_time: &str) -> I
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     }
 }
 

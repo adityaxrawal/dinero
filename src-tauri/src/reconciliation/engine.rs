@@ -40,6 +40,12 @@ pub struct IncomingObservation {
     pub event_time_confidence: Option<String>,
     #[serde(default)]
     pub channel: Option<String>,
+    #[serde(default)]
+    pub counterparty_kind: Option<String>,
+    #[serde(default)]
+    pub counterparty_vpa: Option<String>,
+    #[serde(default)]
+    pub counterparty_account: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -226,6 +232,9 @@ pub fn ingest_observation(
                 confidence_score: row.confidence_score,
                 event_time_confidence: row.event_time_confidence.clone(),
                 channel: row.channel.clone(),
+                counterparty_kind: row.counterparty_kind.clone(),
+                counterparty_vpa: row.counterparty_vpa.clone(),
+                counterparty_account: row.counterparty_account.clone(),
             };
 
             // Reconciliation runs inside a savepoint. If it fails -- most
@@ -354,6 +363,9 @@ pub fn complete_observation(
             confidence_score: row.confidence_score,
             event_time_confidence: row.event_time_confidence.clone(),
             channel: row.channel.clone(),
+            counterparty_kind: row.counterparty_kind.clone(),
+            counterparty_vpa: row.counterparty_vpa.clone(),
+            counterparty_account: row.counterparty_account.clone(),
         };
         let decision = fetch_candidates(conn, &incoming)
             .and_then(|candidates| reconcile(conn, &incoming, candidates))?;

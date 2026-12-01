@@ -66,6 +66,9 @@ fn test_exact_match_success() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     // Empty candidate set: proves the fingerprint pre-filter resolves this
@@ -99,6 +102,9 @@ fn test_prefilter_miss_falls_through_to_scoring() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let cand = CanonicalCandidate {
@@ -143,6 +149,9 @@ fn test_clear_winner_single_viable_candidate_auto_matches() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let cand = CanonicalCandidate {
@@ -188,6 +197,9 @@ fn test_clear_winner_margin_exceeds_15_percent_auto_matches() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     // Strong candidate: exact reference ID + exact merchant + close time.
@@ -243,6 +255,9 @@ fn test_ambiguity_margin_within_15_percent_routes_ambiguous() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     // Two near-identical candidates -- same merchant, same amount, close
@@ -298,6 +313,9 @@ fn test_below_viability_floor_routes_new_canonical() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     // Same instrument/amount/direction (required just to be a windowed
@@ -351,6 +369,9 @@ fn test_new_canonical_created_when_no_match() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let decision = reconcile(&conn, &obs, vec![]).unwrap();
@@ -379,6 +400,9 @@ fn test_ambiguous_cluster_created_for_same_amount_same_day() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let cand1 = CanonicalCandidate {
@@ -441,6 +465,9 @@ fn test_new_canonical_created_from_single_observation() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let decision = reconcile(&conn, &obs, vec![]).unwrap();
@@ -500,6 +527,9 @@ fn test_ambiguous_decision_creates_no_canonical_row() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let cand1 = CanonicalCandidate {
@@ -591,6 +621,9 @@ fn test_statement_overwrites_email_sourced_fields() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let cand2 = CanonicalCandidate {
@@ -687,6 +720,9 @@ fn test_email_only_fills_null_fields_when_statement_present() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let cand = CanonicalCandidate {
@@ -770,6 +806,9 @@ fn test_email_vs_email_uses_confidence_score() {
         confidence_score: Some(0.55),
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
     let cand = CanonicalCandidate {
         id: "tx_3".to_string(),
@@ -819,6 +858,9 @@ fn test_email_vs_email_uses_confidence_score() {
         confidence_score: Some(0.95),
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
     reconcile(&conn, &obs_much_higher, vec![cand]).unwrap();
 
@@ -897,6 +939,9 @@ fn test_email_vs_email_compares_against_last_winner_not_oldest() {
         confidence_score: Some(0.9),
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
     reconcile(&conn, &obs2, vec![cand.clone()]).unwrap();
 
@@ -937,6 +982,9 @@ fn test_email_vs_email_compares_against_last_winner_not_oldest() {
         confidence_score: Some(0.92),
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
     reconcile(&conn, &obs3, vec![cand]).unwrap();
 
@@ -993,6 +1041,9 @@ fn test_precedence_overwrite_logged_to_audit() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
     let cand = CanonicalCandidate {
         id: "tx_4".to_string(),
@@ -1159,6 +1210,9 @@ fn test_original_ambiguous_decision_row_never_modified() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
     let cand1 = CanonicalCandidate {
         id: "cand_1".to_string(),
@@ -1552,6 +1606,9 @@ fn test_unparseable_event_time_is_rejected_not_defaulted_to_epoch() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     // NULL event_time upstream -> empty string here.
@@ -1612,6 +1669,9 @@ fn test_manual_entry_triggers_realtime_reconciliation() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     // Fetch candidates
@@ -1649,6 +1709,9 @@ fn test_refund_linked_to_original_debit() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs_debit).unwrap();
@@ -1680,6 +1743,9 @@ fn test_refund_linked_to_original_debit() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs_credit).unwrap();
@@ -1731,6 +1797,9 @@ fn test_reversal_detected_within_hours() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs_debit).unwrap();
@@ -1762,6 +1831,9 @@ fn test_reversal_detected_within_hours() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs_credit).unwrap();
@@ -1820,6 +1892,9 @@ fn test_merchant_alias_resolves_normalized_name() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -1862,6 +1937,9 @@ fn test_category_assigned_from_merchant_entity() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -1901,6 +1979,9 @@ fn test_missing_category_does_not_block_canonical_write() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -1945,6 +2026,9 @@ fn test_alert_not_fired_when_under_threshold() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -2000,6 +2084,9 @@ fn test_global_spend_limit_alert() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -2063,6 +2150,9 @@ fn test_category_spend_limit_alert() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -2124,6 +2214,9 @@ fn test_merchant_spike_alert() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -2199,6 +2292,9 @@ fn test_anomaly_detection_logic() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -2297,6 +2393,9 @@ fn test_global_spend_limit_80_percent() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -2355,6 +2454,9 @@ fn test_category_budget_100_percent() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -2419,6 +2521,9 @@ fn test_threshold_fires_once_per_month() {
             confidence_score: None,
             event_time_confidence: None,
             channel: None,
+            counterparty_kind: None,
+            counterparty_vpa: None,
+            counterparty_account: None,
         };
         let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
         crate::reconciliation::engine::reconcile(&conn, &obs, candidates).unwrap();
@@ -2481,6 +2586,9 @@ fn test_backfill_scan_fires_all_crossed_thresholds_in_sequence() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
     crate::reconciliation::engine::reconcile(&conn, &obs, candidates).unwrap();
@@ -2586,6 +2694,9 @@ fn test_category_level_and_overall_limit_both_supported() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
     crate::reconciliation::engine::reconcile(&conn, &obs, candidates).unwrap();
@@ -2727,6 +2838,9 @@ fn test_manual_transaction_creation() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -2846,6 +2960,9 @@ fn test_manual_transactions_handled_by_deduplication() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
@@ -3054,6 +3171,9 @@ fn p1_obs(id: &str, pipeline: &str, t: &str, reference_id: Option<&str>) -> Inco
         confidence_score: Some(0.95),
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     }
 }
 
@@ -3529,4 +3649,42 @@ fn cluster_resolution_keeps_the_audit_hash_chain_intact() {
     };
     assert_eq!(actions, vec!["cluster_deferred", "cluster_resolved"]);
     assert!(crate::db::audit_log::verify_chain(&conn).unwrap());
+}
+
+/// Plan F3: the booked transaction carries the observation's counterparty.
+#[test]
+fn a_new_canonical_transaction_keeps_the_counterparty() {
+    let conn = setup_test_db();
+    let obs = IncomingObservation {
+        id: "obs_1".to_string(),
+        instrument_id: "inst_1".to_string(),
+        amount_minor: 45000,
+        currency: "INR".to_string(),
+        direction: "debit".to_string(),
+        event_time: "2026-09-12 10:00:00".to_string(),
+        reference_id: None,
+        merchant_raw: Some("RAMESH KUMAR".to_string()),
+        source_pipeline: "gmail_transaction".to_string(),
+        source_record_id: "msg_1".to_string(),
+        emi_total_installments: None,
+        emi_original_amount_minor: None,
+        fingerprint: None,
+        confidence_score: None,
+        event_time_confidence: None,
+        channel: Some("upi".to_string()),
+        counterparty_kind: Some("person".to_string()),
+        counterparty_vpa: Some("chaiwala@okaxis".to_string()),
+        counterparty_account: None,
+    };
+    crate::reconciliation::canonical::create_canonical_transaction(&conn, &obs).unwrap();
+    let (kind, vpa): (Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT t.counterparty_kind, t.counterparty_vpa FROM transactions t
+             JOIN transaction_observations o ON o.canonical_transaction_id = t.id WHERE o.id = 'obs_1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(kind.as_deref(), Some("person"));
+    assert_eq!(vpa.as_deref(), Some("chaiwala@okaxis"));
 }

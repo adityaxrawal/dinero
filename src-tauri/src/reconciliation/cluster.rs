@@ -188,6 +188,9 @@ pub fn resolve_cluster(
                     confidence_score: None,
                     event_time_confidence: obs_row.event_time_confidence,
                     channel: obs_row.channel,
+                    counterparty_kind: obs_row.counterparty_kind,
+                    counterparty_vpa: obs_row.counterparty_vpa,
+                    counterparty_account: obs_row.counterparty_account,
                 };
                 crate::reconciliation::canonical::create_canonical_transaction(
                     conn,

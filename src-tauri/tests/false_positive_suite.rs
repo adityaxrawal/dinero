@@ -285,6 +285,9 @@ async fn process_record(pool: &deadpool_sqlite::Pool, rec: &GoldenRecord) -> Pip
                 confidence_score: row.confidence_score,
                 event_time_confidence: row.event_time_confidence.clone(),
                 channel: None,
+                counterparty_kind: None,
+                counterparty_vpa: None,
+                counterparty_account: None,
             };
 
             reconcile_in_transaction(c, &incoming)

@@ -1040,6 +1040,9 @@ async fn commit_claimed_draft<R: tauri::Runtime>(
                             emi_installment_number: None,
                             emi_original_amount_minor: obs.emi_original_amount_minor,
                             channel: None,
+                            counterparty_kind: None,
+                            counterparty_vpa: None,
+                            counterparty_account: None,
                             is_deleted: false,
                             created_at: None,
                             updated_at: None,
@@ -2507,6 +2510,9 @@ pub(crate) async fn create_manual_transaction<R: tauri::Runtime>(
         confidence_score: Some(1.0),
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
 
     let decision = conn
@@ -2547,6 +2553,9 @@ pub(crate) async fn create_manual_transaction<R: tauri::Runtime>(
                 emi_installment_number: None,
                 emi_original_amount_minor: None,
                 channel: None,
+                counterparty_kind: None,
+                counterparty_vpa: None,
+                counterparty_account: None,
                 is_deleted: false,
                 created_at: None,
                 updated_at: None,

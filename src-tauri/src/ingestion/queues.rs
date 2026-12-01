@@ -1197,6 +1197,11 @@ pub(crate) async fn apply_layer6_success(
         // the detected channel, and dropping it here left every LLM-enriched
         // observation with a NULL channel and handed reconciliation a null too.
         row.channel = enriched.channel.or(row.channel.take());
+        row.counterparty_kind = enriched.counterparty_kind.or(row.counterparty_kind.take());
+        row.counterparty_vpa = enriched.counterparty_vpa.or(row.counterparty_vpa.take());
+        row.counterparty_account = enriched
+            .counterparty_account
+            .or(row.counterparty_account.take());
 
         let is_self_transfer = row.channel.as_deref() == Some("internal_transfer");
         if is_self_transfer {
@@ -2540,6 +2545,9 @@ mod layer6_tests {
             emi_installment_number: None,
             emi_original_amount_minor: None,
             channel: None,
+            counterparty_kind: None,
+            counterparty_vpa: None,
+            counterparty_account: None,
             is_deleted: false,
             created_at: Some(chrono::Utc::now().naive_utc()),
             updated_at: Some(chrono::Utc::now().naive_utc()),
@@ -2749,6 +2757,9 @@ mod layer6_tests {
             emi_installment_number: None,
             emi_original_amount_minor: None,
             channel: None,
+            counterparty_kind: None,
+            counterparty_vpa: None,
+            counterparty_account: None,
             is_deleted: false,
             created_at: Some(chrono::Utc::now().naive_utc()),
             updated_at: Some(chrono::Utc::now().naive_utc()),
@@ -2980,6 +2991,9 @@ mod layer6_tests {
             emi_installment_number: None,
             emi_original_amount_minor: None,
             channel: None,
+            counterparty_kind: None,
+            counterparty_vpa: None,
+            counterparty_account: None,
             is_deleted: false,
             created_at: Some(chrono::Utc::now().naive_utc()),
             updated_at: Some(chrono::Utc::now().naive_utc()),

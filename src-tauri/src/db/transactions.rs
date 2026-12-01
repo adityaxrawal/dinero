@@ -50,6 +50,9 @@ pub struct TransactionsRow {
     pub emi_group_id: Option<String>,
     pub category_id: Option<String>,
     pub channel: Option<String>,
+    pub counterparty_kind: Option<String>,
+    pub counterparty_vpa: Option<String>,
+    pub counterparty_account: Option<String>,
     pub is_deleted: bool,
     pub created_at: Option<NaiveDateTime>,
     pub updated_at: Option<NaiveDateTime>,
@@ -66,10 +69,10 @@ pub fn insert_transaction(conn: &Connection, tx: &TransactionsRow) -> Result<()>
             reference_id, location, original_amount_minor, original_currency, exchange_rate,
             balance_after_transaction, status, match_confidence, source_mix, alert_fired,
             parent_transaction_id, transaction_subtype, emi_group_id, category_id, channel, is_deleted,
-            created_at, updated_at, notes
+            created_at, updated_at, notes, counterparty_kind, counterparty_vpa, counterparty_account
          ) VALUES (
             ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
-            ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, COALESCE(?32, CURRENT_TIMESTAMP), COALESCE(?33, CURRENT_TIMESTAMP), ?34
+            ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, COALESCE(?32, CURRENT_TIMESTAMP), COALESCE(?33, CURRENT_TIMESTAMP), ?34, ?35, ?36, ?37
          )",
         params![
             tx.id, tx.unique_event_id, tx.instrument_id, tx.instrument_type, tx.direction,
@@ -78,7 +81,8 @@ pub fn insert_transaction(conn: &Connection, tx: &TransactionsRow) -> Result<()>
             tx.merchant_entity_id, tx.reference_id, tx.location, tx.original_amount_minor, tx.original_currency,
             tx.exchange_rate, tx.balance_after_transaction, tx.status, tx.match_confidence, tx.source_mix,
             tx.alert_fired, tx.parent_transaction_id, tx.transaction_subtype, tx.emi_group_id, tx.category_id,
-            tx.channel, tx.is_deleted, tx.created_at, tx.updated_at, tx.notes
+            tx.channel, tx.is_deleted, tx.created_at, tx.updated_at, tx.notes,
+            tx.counterparty_kind, tx.counterparty_vpa, tx.counterparty_account
         ],
     )?;
     Ok(())
@@ -98,7 +102,8 @@ pub fn update_transaction(conn: &Connection, tx: &TransactionsRow) -> Result<()>
             reference_id = ?16, location = ?17, original_amount_minor = ?18, original_currency = ?19,
             exchange_rate = ?20, balance_after_transaction = ?21, status = ?22, match_confidence = ?23,
             source_mix = ?24, alert_fired = ?25, parent_transaction_id = ?26, transaction_subtype = ?27,
-            emi_group_id = ?28, category_id = ?29, channel = ?30, is_deleted = ?31, notes = ?32
+            emi_group_id = ?28, category_id = ?29, channel = ?30, is_deleted = ?31, notes = ?32,
+            counterparty_kind = ?33, counterparty_vpa = ?34, counterparty_account = ?35
          WHERE id = ?1",
         params![
             tx.id, tx.unique_event_id, tx.instrument_id, tx.instrument_type, tx.direction,
@@ -107,7 +112,8 @@ pub fn update_transaction(conn: &Connection, tx: &TransactionsRow) -> Result<()>
             tx.merchant_entity_id, tx.reference_id, tx.location, tx.original_amount_minor, tx.original_currency,
             tx.exchange_rate, tx.balance_after_transaction, tx.status, tx.match_confidence, tx.source_mix,
             tx.alert_fired, tx.parent_transaction_id, tx.transaction_subtype, tx.emi_group_id, tx.category_id,
-            tx.channel, tx.is_deleted, tx.notes
+            tx.channel, tx.is_deleted, tx.notes,
+            tx.counterparty_kind, tx.counterparty_vpa, tx.counterparty_account
         ],
     )?;
     if count == 0 {
@@ -343,6 +349,9 @@ fn row_to_transaction(row: &Row) -> rusqlite::Result<TransactionsRow> {
         emi_group_id: row.get("emi_group_id")?,
         category_id: row.get("category_id")?,
         channel: row.get("channel")?,
+        counterparty_kind: row.get("counterparty_kind")?,
+        counterparty_vpa: row.get("counterparty_vpa")?,
+        counterparty_account: row.get("counterparty_account")?,
         is_deleted: row.get("is_deleted")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,

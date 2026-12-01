@@ -286,6 +286,9 @@ async fn test_statement_overrides_email_where_both_exist() {
         confidence_score: None,
         event_time_confidence: None,
         channel: None,
+        counterparty_kind: None,
+        counterparty_vpa: None,
+        counterparty_account: None,
     };
     conn.interact(|c| {
         c.execute(
