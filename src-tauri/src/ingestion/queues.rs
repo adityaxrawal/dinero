@@ -897,6 +897,12 @@ async fn process_layer6_job(
                 &job.body_text,
             );
             enriched.channel = crate::extraction::ladder::detect_channel(&enriched, &job.body_text);
+            // The model's merchant gets the same junk filter as the scan's
+            // ("beneficiary" was booked as one, U-13), before the kind is read.
+            crate::ingestion::message_processor::MessageProcessor::clean_merchant(
+                &mut enriched,
+                &job.body_text,
+            );
             crate::extraction::counterparty::annotate(&mut enriched, &job.body_text);
 
             let confirmed = enriched.clone();

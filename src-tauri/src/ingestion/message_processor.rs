@@ -908,6 +908,9 @@ impl MessageProcessor {
                     );
                 }
                 obs.merchant_raw = None;
+                // The kind was read with the rejected name; read it again.
+                obs.counterparty_kind = None;
+                crate::extraction::counterparty::annotate(obs, body_text);
             }
         }
     }

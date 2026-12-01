@@ -211,6 +211,16 @@ pub const NEVER_ALONE_MERCHANT_WORDS: &[&str] = &[
     "via",
     "using",
     "towards",
+    // U-13, each seen as a whole "merchant" in real mail (2026-12-01 scan):
+    // SBI "registered by you at merchant platform", the LLM's merchant on an
+    // HDFC "Credited to beneficiary A/c" email, IndusInd "EMI conversion is
+    // subject to eligibility"; and the plan's bank boilerplate.
+    "platform",
+    "beneficiary",
+    "eligibility",
+    "merchant",
+    "payee",
+    "support",
 ];
 
 /// Whether a merchant candidate is nothing but filler words.

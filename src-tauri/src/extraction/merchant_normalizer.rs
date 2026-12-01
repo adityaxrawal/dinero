@@ -282,6 +282,25 @@ mod tests {
         assert!(is_plausible_merchant_name("Swiggy"));
     }
 
+    /// U-13: words the 2026-12-01 scan booked as a merchant on their own.
+    /// Names that merely contain one stay ("Platform 9 Cafe").
+    #[test]
+    fn boilerplate_words_seen_as_merchants_are_rejected_alone_only() {
+        for junk in [
+            "platform",
+            "Beneficiary",
+            "eligibility",
+            "merchant",
+            "payee",
+            "support",
+        ] {
+            assert!(!is_plausible_merchant_name(junk), "{junk}");
+        }
+        for real in ["Platform 9 Cafe", "Beneficiary Foods", "Payee Point Stores"] {
+            assert!(is_plausible_merchant_name(real), "{real}");
+        }
+    }
+
     use super::*;
 
     fn dummy_pool() -> Pool {
