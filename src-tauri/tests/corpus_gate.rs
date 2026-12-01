@@ -62,6 +62,13 @@ struct Expect {
     /// The user's own account / card: the identifier must end with these.
     #[serde(default)]
     account_last4: Option<String>,
+    /// merchant | person | own_account | bank | government | employer. The
+    /// pipeline answering `unknown` is "not established", not wrong.
+    #[serde(default)]
+    counterparty_kind: Option<String>,
+    /// upi | imps | neft | rtgs | upi_credit_card | pos | atm ...
+    #[serde(default)]
+    rail: Option<String>,
 }
 
 #[derive(Debug)]
@@ -371,6 +378,17 @@ fn field_errors(e: &Expect, r: &ExtractionResult) -> Vec<String> {
             errs.push(format!("merchant {:?} != {want:?}", r.merchant_raw));
         }
     }
+    if let Some(want) = &e.counterparty_kind {
+        let got = r.counterparty_kind.as_deref().unwrap_or("unknown");
+        if got != "unknown" && got != want {
+            errs.push(format!("counterparty_kind {got} != {want}"));
+        }
+    }
+    if let Some(want) = &e.rail {
+        if r.channel.as_deref() != Some(want.as_str()) {
+            errs.push(format!("rail {:?} != {want}", r.channel));
+        }
+    }
     if let Some(want) = &e.account_last4 {
         if !r
             .masked_identifier
@@ -396,6 +414,9 @@ struct Counts {
     /// Any other outcome different from the label (never a loss or a booking).
     #[serde(default)]
     misrouted: usize,
+    /// Booked, labelled with a counterparty kind, but left `unknown`.
+    #[serde(default)]
+    kind_unknown: usize,
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -449,6 +470,11 @@ async fn corpus_meets_the_hard_gates() {
                     silent_loss.push(format!("{label}: expected {want}, skipped ({why})"))
                 }
                 (Got::Booked(r), "booked") => {
+                    if f.expect.counterparty_kind.is_some()
+                        && r.counterparty_kind.as_deref().unwrap_or("unknown") == "unknown"
+                    {
+                        c.kind_unknown += 1;
+                    }
                     let errs = field_errors(&f.expect, r);
                     if !errs.is_empty() {
                         false_booking.push(format!("{label}: {}", errs.join("; ")));
@@ -493,8 +519,8 @@ async fn corpus_meets_the_hard_gates() {
     println!("\n=== corpus report ===");
     for (k, c) in &counts {
         println!(
-            "{k:<28} runs={:<5} booked->review={:<4} misrouted={:<4} to_ai={}",
-            c.runs, c.review_fallback, c.misrouted, c.ai
+            "{k:<28} runs={:<5} booked->review={:<4} misrouted={:<4} to_ai={:<4} kind_unknown={}",
+            c.runs, c.review_fallback, c.misrouted, c.ai, c.kind_unknown
         );
     }
     if std::env::var_os("CORPUS_VERBOSE").is_some() {
@@ -537,7 +563,8 @@ async fn corpus_meets_the_hard_gates() {
             if c.runs == b.runs
                 && (c.review_fallback > b.review_fallback
                     || c.ai > b.ai
-                    || c.misrouted > b.misrouted)
+                    || c.misrouted > b.misrouted
+                    || c.kind_unknown > b.kind_unknown)
             {
                 regressions.push(format!("{k}: {c:?} is worse than baseline {b:?}"));
             }

@@ -3,12 +3,14 @@
     "runs": 44,
     "review_fallback": 20,
     "ai": 30,
-    "misrouted": 0
+    "misrouted": 0,
+    "kind_unknown": 0
   },
   "synthetic/mutated": {
     "runs": 372,
     "review_fallback": 175,
     "ai": 262,
-    "misrouted": 0
+    "misrouted": 0,
+    "kind_unknown": 0
   }
 }
