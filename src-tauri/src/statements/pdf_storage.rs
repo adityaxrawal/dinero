@@ -175,7 +175,11 @@ pub async fn cleanup_expired_pdfs(app_data_dir: &Path, pool: &deadpool_sqlite::P
         .map_err(|e| anyhow::anyhow!("SQL error: {}", e))?;
     for id in &committed_ids {
         if let Err(e) = delete_pdf(app_data_dir, id) {
-            tracing::warn!("Failed to delete committed statement PDF for draft_id='{}': {}", id, e);
+            tracing::warn!(
+                "Failed to delete committed statement PDF for draft_id='{}': {}",
+                id,
+                e
+            );
         }
     }
 
@@ -216,9 +220,18 @@ mod tests {
 
         cleanup_expired_pdfs(&dir, &pool).await.unwrap();
 
-        assert!(read_pdf(&dir, "old").unwrap().is_none(), "committed > 30 days ago: purged");
-        assert!(read_pdf(&dir, "new").unwrap().is_some(), "committed < 30 days ago: kept");
-        assert!(read_pdf(&dir, "pending").unwrap().is_some(), "not committed: kept");
+        assert!(
+            read_pdf(&dir, "old").unwrap().is_none(),
+            "committed > 30 days ago: purged"
+        );
+        assert!(
+            read_pdf(&dir, "new").unwrap().is_some(),
+            "committed < 30 days ago: kept"
+        );
+        assert!(
+            read_pdf(&dir, "pending").unwrap().is_some(),
+            "not committed: kept"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

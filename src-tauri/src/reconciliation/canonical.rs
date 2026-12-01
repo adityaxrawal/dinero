@@ -326,8 +326,12 @@ fn maybe_overwrite_from_higher_confidence_email(
             action: Some("canonical_field_overwritten_by_higher_confidence_email".to_string()),
             resource_type: Some("transaction".to_string()),
             resource_id: Some(canonical_id.to_string()),
-            before_json: Some(serde_json::json!({ "reference_id": before_ref, "merchant_display_name": before_merchant })),
-            after_json: Some(serde_json::json!({ "reference_id": obs.reference_id, "merchant_display_name": obs.merchant_raw })),
+            before_json: Some(
+                serde_json::json!({ "reference_id": before_ref, "merchant_display_name": before_merchant }),
+            ),
+            after_json: Some(
+                serde_json::json!({ "reference_id": obs.reference_id, "merchant_display_name": obs.merchant_raw }),
+            ),
             created_at: chrono::Utc::now(),
         },
     )?;

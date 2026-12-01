@@ -1327,7 +1327,13 @@ fn test_resolve_treat_as_separate_creates_multiple_canonicals() {
     let new_id = ids.iter().find(|id| *id != "cand_1").unwrap();
     assert_ne!(new_id, "cand_1");
 
-    let decision: String = conn.query_row("SELECT decision FROM match_decisions WHERE observation_id = 'obs_1'", [], |r| r.get(0)).unwrap();
+    let decision: String = conn
+        .query_row(
+            "SELECT decision FROM match_decisions WHERE observation_id = 'obs_1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(decision, "rejected_match");
 }
 
@@ -1378,16 +1384,31 @@ fn test_cluster_resolution_reject() {
     // Rejecting the suggested match must still record the incoming payment as
     // its own transaction (audit F10-1).
     let linked: Option<String> = conn
-        .query_row("SELECT canonical_transaction_id FROM transaction_observations WHERE id = 'obs_1'", [], |r| r.get(0))
+        .query_row(
+            "SELECT canonical_transaction_id FROM transaction_observations WHERE id = 'obs_1'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
-    let canonical = linked.expect("reject_candidate must create a canonical for the incoming observation");
+    let canonical =
+        linked.expect("reject_candidate must create a canonical for the incoming observation");
     assert_ne!(canonical, "cand_1");
     let exists: i64 = conn
-        .query_row("SELECT COUNT(*) FROM transactions WHERE id = ?1", [&canonical], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM transactions WHERE id = ?1",
+            [&canonical],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(exists, 1);
 
-    let decision: String = conn.query_row("SELECT decision FROM match_decisions WHERE observation_id = 'obs_1'", [], |r| r.get(0)).unwrap();
+    let decision: String = conn
+        .query_row(
+            "SELECT decision FROM match_decisions WHERE observation_id = 'obs_1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(decision, "rejected_match");
 }
 
@@ -2989,10 +3010,19 @@ fn observation_without_event_time_goes_to_review_not_lost() {
         fingerprint: Some("fp_no_time".into()),
         ..Default::default()
     };
-    let (_, decision) = crate::reconciliation::engine::ingest_observation(&conn, &row, "gate3_failed:missing_instrument").unwrap();
+    let (_, decision) = crate::reconciliation::engine::ingest_observation(
+        &conn,
+        &row,
+        "gate3_failed:missing_instrument",
+    )
+    .unwrap();
     assert!(decision.is_none());
     let kept: i64 = conn
-        .query_row("SELECT COUNT(*) FROM transaction_observations WHERE id = 'obs_no_time'", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM transaction_observations WHERE id = 'obs_no_time'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(kept, 1);
     let reason: String = conn
@@ -3039,7 +3069,8 @@ fn p1_ingest(conn: &Connection, obs: &IncomingObservation) -> DecisionType {
 }
 
 fn txn_count(conn: &Connection) -> i64 {
-    conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0)).unwrap()
+    conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0))
+        .unwrap()
 }
 
 /// Review P1: two separate purchases, same card, merchant, amount and day,
@@ -3069,8 +3100,19 @@ fn p1_identical_statement_rows_stay_separate() {
 #[test]
 fn p1_same_source_different_reference_ids_stay_separate() {
     let conn = setup_test_db();
-    p1_ingest(&conn, &p1_obs("obs_a", "gmail_transaction", "2026-11-10 09:00:00", Some("UTR1")));
-    p1_ingest(&conn, &p1_obs("obs_b", "gmail_transaction", "2026-11-10 09:05:00", None));
+    p1_ingest(
+        &conn,
+        &p1_obs(
+            "obs_a",
+            "gmail_transaction",
+            "2026-11-10 09:00:00",
+            Some("UTR1"),
+        ),
+    );
+    p1_ingest(
+        &conn,
+        &p1_obs("obs_b", "gmail_transaction", "2026-11-10 09:05:00", None),
+    );
     assert_eq!(txn_count(&conn), 2);
 }
 
@@ -3078,9 +3120,31 @@ fn p1_same_source_different_reference_ids_stay_separate() {
 #[test]
 fn p1_same_source_equal_reference_ids_merge() {
     let conn = setup_test_db();
-    p1_ingest(&conn, &p1_obs("obs_a", "gmail_transaction", "2026-11-10 09:00:00", Some("UTR42")));
-    let d = p1_ingest(&conn, &p1_obs("obs_b", "gmail_transaction", "2026-11-10 09:01:00", Some("UTR42")));
-    assert!(matches!(d, DecisionType::AutoMatchedScored | DecisionType::AutoMatchedExact), "{d:?}");
+    p1_ingest(
+        &conn,
+        &p1_obs(
+            "obs_a",
+            "gmail_transaction",
+            "2026-11-10 09:00:00",
+            Some("UTR42"),
+        ),
+    );
+    let d = p1_ingest(
+        &conn,
+        &p1_obs(
+            "obs_b",
+            "gmail_transaction",
+            "2026-11-10 09:01:00",
+            Some("UTR42"),
+        ),
+    );
+    assert!(
+        matches!(
+            d,
+            DecisionType::AutoMatchedScored | DecisionType::AutoMatchedExact
+        ),
+        "{d:?}"
+    );
     assert_eq!(txn_count(&conn), 1);
 }
 
@@ -3088,8 +3152,14 @@ fn p1_same_source_equal_reference_ids_merge() {
 #[test]
 fn p1_cross_source_pair_still_merges() {
     let conn = setup_test_db();
-    p1_ingest(&conn, &p1_obs("obs_a", "gmail_transaction", "2026-11-10 09:00:00", None));
-    let d = p1_ingest(&conn, &p1_obs("row_1", "statement_pdf", "2026-11-10 00:00:00", None));
+    p1_ingest(
+        &conn,
+        &p1_obs("obs_a", "gmail_transaction", "2026-11-10 09:00:00", None),
+    );
+    let d = p1_ingest(
+        &conn,
+        &p1_obs("row_1", "statement_pdf", "2026-11-10 00:00:00", None),
+    );
     assert_eq!(d, DecisionType::AutoMatchedScored);
     assert_eq!(txn_count(&conn), 1);
 }
@@ -3110,7 +3180,8 @@ fn observation_without_instrument_always_gets_a_review_entry() {
         ..Default::default()
     };
     let (_, decision) =
-        crate::reconciliation::engine::ingest_observation(&conn, &row, "instrument_archived").unwrap();
+        crate::reconciliation::engine::ingest_observation(&conn, &row, "instrument_archived")
+            .unwrap();
     assert!(decision.is_none());
     let reason: String = conn
         .query_row(
@@ -3122,7 +3193,9 @@ fn observation_without_instrument_always_gets_a_review_entry() {
     assert_eq!(reason, "instrument_archived");
 }
 
-fn held_observation(conn: &rusqlite::Connection) -> crate::db::transaction_observations::TransactionObservationsRow {
+fn held_observation(
+    conn: &rusqlite::Connection,
+) -> crate::db::transaction_observations::TransactionObservationsRow {
     conn.execute("PRAGMA foreign_keys = OFF", []).unwrap();
     let row = crate::db::transaction_observations::TransactionObservationsRow {
         id: "obs_held".into(),
@@ -3151,7 +3224,8 @@ fn complete_observation_books_and_settles_together() {
     let mut row = held_observation(&conn);
     row.instrument_id = Some("inst_1".into());
     row.merchant_raw = Some("CAFE".into());
-    row.event_time = chrono::NaiveDateTime::parse_from_str("2026-06-01 10:00:00", "%Y-%m-%d %H:%M:%S").ok();
+    row.event_time =
+        chrono::NaiveDateTime::parse_from_str("2026-06-01 10:00:00", "%Y-%m-%d %H:%M:%S").ok();
 
     let decision =
         crate::reconciliation::engine::complete_observation(&conn, &row, "u_held", None).unwrap();
@@ -3179,7 +3253,9 @@ fn complete_observation_failure_leaves_nothing_half_applied() {
     row.event_time = None; // breaks the candidate lookup
     conn.execute_batch("DROP TABLE transactions").unwrap();
 
-    assert!(crate::reconciliation::engine::complete_observation(&conn, &row, "u_held", None).is_err());
+    assert!(
+        crate::reconciliation::engine::complete_observation(&conn, &row, "u_held", None).is_err()
+    );
     let (merchant, status): (Option<String>, String) = conn
         .query_row(
             "SELECT o.merchant_raw, u.status FROM transaction_observations o
@@ -3192,7 +3268,11 @@ fn complete_observation_failure_leaves_nothing_half_applied() {
     assert_eq!(status, "open");
 }
 
-fn inbox_copy(id: &str, gmail_id: &str, message_id: &str) -> crate::db::transaction_observations::TransactionObservationsRow {
+fn inbox_copy(
+    id: &str,
+    gmail_id: &str,
+    message_id: &str,
+) -> crate::db::transaction_observations::TransactionObservationsRow {
     crate::db::transaction_observations::TransactionObservationsRow {
         id: id.into(),
         source_pipeline: Some("gmail_transaction".into()),
@@ -3202,7 +3282,11 @@ fn inbox_copy(id: &str, gmail_id: &str, message_id: &str) -> crate::db::transact
         amount_minor: Some(25000),
         currency: Some("INR".into()),
         merchant_raw: Some("STARBUCKS".into()),
-        event_time: chrono::NaiveDateTime::parse_from_str("2026-11-10 09:00:00", "%Y-%m-%d %H:%M:%S").ok(),
+        event_time: chrono::NaiveDateTime::parse_from_str(
+            "2026-11-10 09:00:00",
+            "%Y-%m-%d %H:%M:%S",
+        )
+        .ok(),
         confidence_score: Some(0.95),
         rfc822_message_id: Some(message_id.into()),
         ..Default::default()
@@ -3217,15 +3301,27 @@ fn same_email_in_two_inboxes_books_once() {
     let conn = crate::db::test_helpers::setup_test_db();
     conn.execute("PRAGMA foreign_keys = OFF", []).unwrap();
     let missing = crate::db::unassigned_transactions::MISSING_INSTRUMENT;
-    crate::reconciliation::engine::ingest_observation(&conn, &inbox_copy("obs_a", "gmail_a", "<alert-1@hdfcbank.net>"), missing)
-        .unwrap();
-    let (_, second) =
-        crate::reconciliation::engine::ingest_observation(&conn, &inbox_copy("obs_b", "gmail_b", "<alert-1@hdfcbank.net>"), missing)
-            .unwrap();
-    assert!(second.is_none(), "the second copy must not be reconciled: {second:?}");
+    crate::reconciliation::engine::ingest_observation(
+        &conn,
+        &inbox_copy("obs_a", "gmail_a", "<alert-1@hdfcbank.net>"),
+        missing,
+    )
+    .unwrap();
+    let (_, second) = crate::reconciliation::engine::ingest_observation(
+        &conn,
+        &inbox_copy("obs_b", "gmail_b", "<alert-1@hdfcbank.net>"),
+        missing,
+    )
+    .unwrap();
+    assert!(
+        second.is_none(),
+        "the second copy must not be reconciled: {second:?}"
+    );
     assert_eq!(txn_count(&conn), 1);
     let observations: i64 = conn
-        .query_row("SELECT COUNT(*) FROM transaction_observations", [], |r| r.get(0))
+        .query_row("SELECT COUNT(*) FROM transaction_observations", [], |r| {
+            r.get(0)
+        })
         .unwrap();
     assert_eq!(observations, 1);
 }
@@ -3237,10 +3333,18 @@ fn different_emails_with_identical_fields_stay_separate() {
     let conn = crate::db::test_helpers::setup_test_db();
     conn.execute("PRAGMA foreign_keys = OFF", []).unwrap();
     let missing = crate::db::unassigned_transactions::MISSING_INSTRUMENT;
-    crate::reconciliation::engine::ingest_observation(&conn, &inbox_copy("obs_a", "gmail_a", "<alert-1@hdfcbank.net>"), missing)
-        .unwrap();
-    crate::reconciliation::engine::ingest_observation(&conn, &inbox_copy("obs_b", "gmail_b", "<alert-2@hdfcbank.net>"), missing)
-        .unwrap();
+    crate::reconciliation::engine::ingest_observation(
+        &conn,
+        &inbox_copy("obs_a", "gmail_a", "<alert-1@hdfcbank.net>"),
+        missing,
+    )
+    .unwrap();
+    crate::reconciliation::engine::ingest_observation(
+        &conn,
+        &inbox_copy("obs_b", "gmail_b", "<alert-2@hdfcbank.net>"),
+        missing,
+    )
+    .unwrap();
     assert_eq!(txn_count(&conn), 2);
 }
 
@@ -3271,8 +3375,10 @@ fn cluster_with_candidate(conn: &rusqlite::Connection) -> String {
         }],
     )
     .unwrap();
-    conn.query_row("SELECT id FROM reconciliation_clusters LIMIT 1", [], |r| r.get(0))
-        .unwrap()
+    conn.query_row("SELECT id FROM reconciliation_clusters LIMIT 1", [], |r| {
+        r.get(0)
+    })
+    .unwrap()
 }
 
 fn obs_1_link(conn: &rusqlite::Connection) -> Option<String> {
@@ -3290,13 +3396,22 @@ fn obs_1_link(conn: &rusqlite::Connection) -> Option<String> {
 fn test_unmerge_after_confirm_match_unlinks_and_keeps_candidate() {
     let conn = setup_test_db();
     let cluster_id = cluster_with_candidate(&conn);
-    crate::reconciliation::cluster::resolve_cluster(&conn, &cluster_id, "obs_1", "confirm_match", Some("cand_1")).unwrap();
+    crate::reconciliation::cluster::resolve_cluster(
+        &conn,
+        &cluster_id,
+        "obs_1",
+        "confirm_match",
+        Some("cand_1"),
+    )
+    .unwrap();
     assert_eq!(obs_1_link(&conn).as_deref(), Some("cand_1"));
 
     let outcome = crate::reconciliation::cluster::unmerge_cluster(&conn, &cluster_id).unwrap();
     assert_eq!(
         outcome,
-        crate::reconciliation::cluster::UnmergeOutcome::Reopened { deleted_transaction: None }
+        crate::reconciliation::cluster::UnmergeOutcome::Reopened {
+            deleted_transaction: None
+        }
     );
     assert_eq!(obs_1_link(&conn), None);
     let (status, cand_deleted): (String, bool) = conn
@@ -3308,7 +3423,10 @@ fn test_unmerge_after_confirm_match_unlinks_and_keeps_candidate() {
         )
         .unwrap();
     assert_eq!(status, "open");
-    assert!(!cand_deleted, "the confirmed candidate is a real transaction and must survive");
+    assert!(
+        !cand_deleted,
+        "the confirmed candidate is a real transaction and must survive"
+    );
 
     // Nothing left to undo.
     assert_eq!(
@@ -3323,7 +3441,14 @@ fn test_unmerge_after_confirm_match_unlinks_and_keeps_candidate() {
 fn test_unmerge_after_keep_separate_removes_the_created_transaction() {
     let conn = setup_test_db();
     let cluster_id = cluster_with_candidate(&conn);
-    crate::reconciliation::cluster::resolve_cluster(&conn, &cluster_id, "obs_1", "keep_separate", None).unwrap();
+    crate::reconciliation::cluster::resolve_cluster(
+        &conn,
+        &cluster_id,
+        "obs_1",
+        "keep_separate",
+        None,
+    )
+    .unwrap();
     let created = obs_1_link(&conn).expect("keep_separate creates a canonical");
 
     let outcome = crate::reconciliation::cluster::unmerge_cluster(&conn, &cluster_id).unwrap();
@@ -3335,7 +3460,11 @@ fn test_unmerge_after_keep_separate_removes_the_created_transaction() {
     );
     assert_eq!(obs_1_link(&conn), None);
     let deleted: bool = conn
-        .query_row("SELECT is_deleted FROM transactions WHERE id = ?1", [&created], |r| r.get(0))
+        .query_row(
+            "SELECT is_deleted FROM transactions WHERE id = ?1",
+            [&created],
+            |r| r.get(0),
+        )
         .unwrap();
     assert!(deleted);
 }
@@ -3371,17 +3500,32 @@ fn cluster_resolution_keeps_the_audit_hash_chain_intact() {
     conn.execute("UPDATE transaction_observations SET amount_minor = 1000, currency = 'INR', direction = 'debit', event_time = '2026-06-10 12:00:00' WHERE id = 'obs_1'", []).unwrap();
 
     let deferred = new_cluster();
-    crate::reconciliation::cluster::resolve_cluster(&conn, &deferred, "obs_1", "mark_unresolved", None)
-        .unwrap();
+    crate::reconciliation::cluster::resolve_cluster(
+        &conn,
+        &deferred,
+        "obs_1",
+        "mark_unresolved",
+        None,
+    )
+    .unwrap();
     let rejected = new_cluster();
-    crate::reconciliation::cluster::resolve_cluster(&conn, &rejected, "obs_1", "reject_candidate", None)
-        .unwrap();
+    crate::reconciliation::cluster::resolve_cluster(
+        &conn,
+        &rejected,
+        "obs_1",
+        "reject_candidate",
+        None,
+    )
+    .unwrap();
 
     let actions: Vec<String> = {
         let mut stmt = conn
             .prepare("SELECT action FROM audit_log WHERE resource_type = 'reconciliation_cluster' ORDER BY rowid")
             .unwrap();
-        stmt.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
     };
     assert_eq!(actions, vec!["cluster_deferred", "cluster_resolved"]);
     assert!(crate::db::audit_log::verify_chain(&conn).unwrap());

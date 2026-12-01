@@ -105,7 +105,9 @@ pub fn restrict_profile_permissions(app_dir: &std::path::Path) {
 #[cfg(debug_assertions)]
 pub fn dev_secrets_dir() -> std::path::PathBuf {
     let path = dev_base_key_path();
-    path.parent().map(|p| p.to_path_buf()).unwrap_or_else(std::env::temp_dir)
+    path.parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(std::env::temp_dir)
 }
 
 /// Directory that replaces the real profile for the dev key, if any.
@@ -507,7 +509,8 @@ mod hardware_migration_tests {
         let old_key = derive_database_key_with_hw_uuid(&base_key, "old-mac-uuid").unwrap();
         {
             let conn = rusqlite::Connection::open(&db_path).unwrap();
-            conn.execute_batch(&format!("PRAGMA key = '{}';", old_key)).unwrap();
+            conn.execute_batch(&format!("PRAGMA key = '{}';", old_key))
+                .unwrap();
             conn.execute_batch(
                 "PRAGMA cipher_page_size = 4096; PRAGMA kdf_iter = 256000;
                  PRAGMA cipher_hmac_algorithm = HMAC_SHA512; PRAGMA journal_mode = WAL;
@@ -570,7 +573,10 @@ mod hardware_migration_tests {
             "test key path must be isolated, got {}",
             path.display()
         );
-        assert!(path.starts_with(std::env::temp_dir()) || std::env::var_os("DINERO_DEV_KEY_DIR").is_some());
+        assert!(
+            path.starts_with(std::env::temp_dir())
+                || std::env::var_os("DINERO_DEV_KEY_DIR").is_some()
+        );
     }
 
     #[test]

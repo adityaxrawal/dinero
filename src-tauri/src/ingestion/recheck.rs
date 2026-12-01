@@ -102,7 +102,10 @@ pub async fn recheck_entry(
     )
     .await?;
     if let Some(mut obs) = extracted {
-        crate::ingestion::message_processor::MessageProcessor::clean_merchant(&mut obs, &entry.body);
+        crate::ingestion::message_processor::MessageProcessor::clean_merchant(
+            &mut obs,
+            &entry.body,
+        );
         // Books only if complete, confident and from a trusted sender;
         // otherwise it fills the entry's gaps and keeps it in review.
         let booked = crate::ingestion::queues::apply_layer6_success(
@@ -145,9 +148,8 @@ pub async fn recheck_all(pool: &Pool, ai: &AiHandle<'_>) -> Result<RecheckSummar
             Ok(RecheckOutcome::QueuedForAi) => summary.queued_for_ai += 1,
             Ok(RecheckOutcome::NoAiAvailable) => summary.no_ai_available += 1,
             // Resolved, dismissed or already queued meanwhile: nothing to do.
-            Ok(RecheckOutcome::AlreadyQueued) | Err(RecheckError::NotOpen | RecheckError::NoEmail) => {
-                summary.skipped += 1
-            }
+            Ok(RecheckOutcome::AlreadyQueued)
+            | Err(RecheckError::NotOpen | RecheckError::NoEmail) => summary.skipped += 1,
             Err(e @ RecheckError::Internal(_)) => {
                 tracing::warn!("Re-check failed for unassigned_id='{}': {}", id, e);
                 summary.skipped += 1;
@@ -167,7 +169,15 @@ pub async fn recheck_with_rules(
 ) -> Result<RecheckSummary, RecheckError> {
     // Not ready: entries the rules can't complete stay as they are.
     let (tx, _rx) = mpsc::channel(1);
-    recheck_all(pool, &AiHandle { ready: false, app_dir, tx: &tx }).await
+    recheck_all(
+        pool,
+        &AiHandle {
+            ready: false,
+            app_dir,
+            tx: &tx,
+        },
+    )
+    .await
 }
 
 /// Sends one entry to the local AI ahead of the background queue (current-
@@ -253,11 +263,23 @@ pub async fn preview_entry(
     let mut found = extracted.unwrap_or_default();
     crate::ingestion::message_processor::MessageProcessor::clean_merchant(&mut found, &entry.body);
 
-    let (obs_id, issuer, kind) =
-        (entry.observation_id.clone(), found.issuer_name.clone(), found.instrument_type.clone());
+    let (obs_id, issuer, kind) = (
+        entry.observation_id.clone(),
+        found.issuer_name.clone(),
+        found.instrument_type.clone(),
+    );
     let need_rule = found.masked_identifier.is_none();
-    let conn = pool.get().await.map_err(|e| RecheckError::Internal(e.to_string()))?;
-    type Existing = (Option<i64>, Option<String>, Option<String>, Option<String>, Option<String>);
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| RecheckError::Internal(e.to_string()))?;
+    type Existing = (
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
     let (existing, rule): (Option<Existing>, Option<String>) = conn
         .interact(move |c| -> rusqlite::Result<_> {
             let existing = c
@@ -269,7 +291,9 @@ pub async fn preview_entry(
                 )
                 .optional()?;
             let rule = match (need_rule, issuer, kind) {
-                (true, Some(i), Some(k)) => crate::db::instrument_rules::lookup(c, &i, &k).ok().flatten(),
+                (true, Some(i), Some(k)) => crate::db::instrument_rules::lookup(c, &i, &k)
+                    .ok()
+                    .flatten(),
                 _ => None,
             };
             Ok((existing, rule))
@@ -288,8 +312,8 @@ pub async fn preview_entry(
     let has_card = e_instrument.is_some()
         || (found.issuer_name.is_some() && found.masked_identifier.is_some())
         || card_from_rule;
-    let confident = found.confidence_score.unwrap_or(0.0)
-        >= crate::extraction::ladder::MIN_LEDGER_CONFIDENCE;
+    let confident =
+        found.confidence_score.unwrap_or(0.0) >= crate::extraction::ladder::MIN_LEDGER_CONFIDENCE;
 
     // Same order of blame as the real booking check.
     let missing = if amount_minor.unwrap_or(0) <= 0 {
@@ -330,7 +354,13 @@ fn extracted_layer(found: &crate::extraction::ladder::ExtractionResult) -> Optio
 }
 
 /// status, live AI job, observation id, raw payload, event time.
-type EntryRow = (String, bool, String, Option<String>, Option<chrono::NaiveDateTime>);
+type EntryRow = (
+    String,
+    bool,
+    String,
+    Option<String>,
+    Option<chrono::NaiveDateTime>,
+);
 
 enum Loaded {
     Entry(Entry),
@@ -341,7 +371,10 @@ enum Loaded {
 
 async fn load_entry(pool: &Pool, unassigned_id: &str) -> Result<Loaded, RecheckError> {
     let id = unassigned_id.to_string();
-    let conn = pool.get().await.map_err(|e| RecheckError::Internal(e.to_string()))?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| RecheckError::Internal(e.to_string()))?;
     conn.interact(move |c| -> Result<Loaded, RecheckError> {
         let row: Option<EntryRow> = c
             .query_row(
@@ -376,7 +409,11 @@ async fn load_entry(pool: &Pool, unassigned_id: &str) -> Result<Loaded, RecheckE
             event_time_seconds: event_time.and_then(ist_naive_to_unix),
             review_only: payload["review_only"] == serde_json::Value::Bool(true),
         };
-        Ok(if live_job { Loaded::Queued(entry) } else { Loaded::Entry(entry) })
+        Ok(if live_job {
+            Loaded::Queued(entry)
+        } else {
+            Loaded::Entry(entry)
+        })
     })
     .await
     .map_err(|e| RecheckError::Internal(e.to_string()))?
@@ -412,7 +449,10 @@ async fn queue_for_ai(
         internal_date_seconds: entry.event_time_seconds,
     };
     let persisted = job.clone();
-    let conn = pool.get().await.map_err(|e| RecheckError::Internal(e.to_string()))?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| RecheckError::Internal(e.to_string()))?;
     let outcome = conn
         .interact(move |c| -> Result<Option<RecheckOutcome>, RecheckError> {
             // IMMEDIATE: takes the write lock before the check, so two racing
@@ -470,9 +510,11 @@ mod tests {
     use super::*;
     use crate::ingestion::message_processor::{MessageProcessor, ReviewRoute};
 
-    const COMPLETE: &str = "Rs. 2590.00 has been debited from your HDFC Bank Credit Card ending 0364 \
+    const COMPLETE: &str =
+        "Rs. 2590.00 has been debited from your HDFC Bank Credit Card ending 0364 \
         towards RAZ*SWIGGY on 24 May, 2026 at 19:34:18 .";
-    const NO_CARD: &str = "Rs. 2590.00 has been debited towards RAZ*SWIGGY on 24 May, 2026 at 19:34:18 .";
+    const NO_CARD: &str =
+        "Rs. 2590.00 has been debited towards RAZ*SWIGGY on 24 May, 2026 at 19:34:18 .";
 
     struct Fixture {
         dir: std::path::PathBuf,
@@ -491,7 +533,11 @@ mod tests {
         }
 
         fn ai(&self, ready: bool) -> AiHandle<'_> {
-            AiHandle { ready, app_dir: Some(&self.dir), tx: &self.tx }
+            AiHandle {
+                ready,
+                app_dir: Some(&self.dir),
+                tx: &self.tx,
+            }
         }
 
         /// Files an empty review entry holding `body`, as the scan would.
@@ -571,7 +617,11 @@ mod tests {
         assert_eq!(p.amount_minor, Some(259000));
         assert_eq!(p.card_last4.as_deref(), Some("0364"));
         assert!(p.layer.is_some());
-        assert_eq!(f.status_reason(&id).await.0, "open", "a preview never books");
+        assert_eq!(
+            f.status_reason(&id).await.0,
+            "open",
+            "a preview never books"
+        );
 
         let id = f.entry(NO_CARD, ReviewRoute::Review).await;
         let p = preview_entry(&f.pool, Some(&f.dir), &id).await.unwrap();
@@ -580,7 +630,10 @@ mod tests {
 
         let id = f.entry(COMPLETE, ReviewRoute::ReviewOnlySender).await;
         let p = preview_entry(&f.pool, Some(&f.dir), &id).await.unwrap();
-        assert_eq!(p.missing.as_deref(), Some("From a sender you haven't trusted"));
+        assert_eq!(
+            p.missing.as_deref(),
+            Some("From a sender you haven't trusted")
+        );
     }
 
     /// After a new rule: the rules alone book what they can; nothing goes
@@ -603,21 +656,39 @@ mod tests {
     async fn ask_ai_now_queues_and_re_offers_a_queued_entry() {
         let mut f = Fixture::new().await;
         let id = f.entry(NO_CARD, ReviewRoute::Review).await;
-        assert_eq!(ask_ai_now(&f.pool, &f.ai(true), &id).await.unwrap(), RecheckOutcome::QueuedForAi);
+        assert_eq!(
+            ask_ai_now(&f.pool, &f.ai(true), &id).await.unwrap(),
+            RecheckOutcome::QueuedForAi
+        );
         assert_eq!(f.rx.try_recv().unwrap().unassigned_id, id);
-        assert_eq!(ask_ai_now(&f.pool, &f.ai(true), &id).await.unwrap(), RecheckOutcome::QueuedForAi);
+        assert_eq!(
+            ask_ai_now(&f.pool, &f.ai(true), &id).await.unwrap(),
+            RecheckOutcome::QueuedForAi
+        );
         assert_eq!(f.rx.try_recv().unwrap().unassigned_id, id);
-        assert_eq!(ask_ai_now(&f.pool, &f.ai(false), &id).await.unwrap(), RecheckOutcome::NoAiAvailable);
+        assert_eq!(
+            ask_ai_now(&f.pool, &f.ai(false), &id).await.unwrap(),
+            RecheckOutcome::NoAiAvailable
+        );
     }
 
     #[tokio::test]
     async fn an_incomplete_entry_goes_to_the_ai_hidden_and_a_second_click_is_refused() {
         let mut f = Fixture::new().await;
         let id = f.entry(NO_CARD, ReviewRoute::Review).await;
-        assert_eq!(recheck_entry(&f.pool, &f.ai(true), &id).await.unwrap(), RecheckOutcome::QueuedForAi);
+        assert_eq!(
+            recheck_entry(&f.pool, &f.ai(true), &id).await.unwrap(),
+            RecheckOutcome::QueuedForAi
+        );
         assert_eq!(f.rx.try_recv().unwrap().unassigned_id, id);
-        assert_eq!(f.status_reason(&id).await, ("open".into(), "pending_llm_enrichment".into()));
-        assert!(!f.visible().await.contains(&id), "hidden while the AI reads it");
+        assert_eq!(
+            f.status_reason(&id).await,
+            ("open".into(), "pending_llm_enrichment".into())
+        );
+        assert!(
+            !f.visible().await.contains(&id),
+            "hidden while the AI reads it"
+        );
 
         assert_eq!(
             recheck_entry(&f.pool, &f.ai(true), &id).await.unwrap(),
@@ -631,7 +702,10 @@ mod tests {
     async fn without_a_model_an_incomplete_entry_stays_in_review() {
         let f = Fixture::new().await;
         let id = f.entry(NO_CARD, ReviewRoute::Review).await;
-        assert_eq!(recheck_entry(&f.pool, &f.ai(false), &id).await.unwrap(), RecheckOutcome::NoAiAvailable);
+        assert_eq!(
+            recheck_entry(&f.pool, &f.ai(false), &id).await.unwrap(),
+            RecheckOutcome::NoAiAvailable
+        );
         assert!(f.visible().await.contains(&id));
     }
 
@@ -641,8 +715,14 @@ mod tests {
     async fn a_review_only_sender_is_prefilled_but_never_booked() {
         let f = Fixture::new().await;
         let id = f.entry(COMPLETE, ReviewRoute::ReviewOnlySender).await;
-        assert_eq!(recheck_entry(&f.pool, &f.ai(false), &id).await.unwrap(), RecheckOutcome::NoAiAvailable);
-        assert_eq!(f.status_reason(&id).await, ("open".into(), "unverified_sender".into()));
+        assert_eq!(
+            recheck_entry(&f.pool, &f.ai(false), &id).await.unwrap(),
+            RecheckOutcome::NoAiAvailable
+        );
+        assert_eq!(
+            f.status_reason(&id).await,
+            ("open".into(), "unverified_sender".into())
+        );
     }
 
     #[tokio::test]
@@ -652,11 +732,16 @@ mod tests {
         let conn = f.pool.get().await.unwrap();
         let claim_id = id.clone();
         assert!(conn
-            .interact(move |c| crate::db::unassigned_transactions::claim_for_manual_resolve(c, &claim_id))
+            .interact(
+                move |c| crate::db::unassigned_transactions::claim_for_manual_resolve(c, &claim_id)
+            )
             .await
             .unwrap()
             .unwrap());
-        assert_eq!(recheck_entry(&f.pool, &f.ai(true), &id).await, Err(RecheckError::NotOpen));
+        assert_eq!(
+            recheck_entry(&f.pool, &f.ai(true), &id).await,
+            Err(RecheckError::NotOpen)
+        );
 
         let other = f.entry(COMPLETE, ReviewRoute::Review).await;
         let strip = other.clone();
@@ -670,7 +755,10 @@ mod tests {
         .await
         .unwrap()
         .unwrap();
-        assert_eq!(recheck_entry(&f.pool, &f.ai(true), &other).await, Err(RecheckError::NoEmail));
+        assert_eq!(
+            recheck_entry(&f.pool, &f.ai(true), &other).await,
+            Err(RecheckError::NoEmail)
+        );
     }
 
     /// The race this feature opened: a manual save on a stale form while the
@@ -679,11 +767,16 @@ mod tests {
     async fn a_manual_save_cannot_claim_an_entry_the_ai_is_reading() {
         let f = Fixture::new().await;
         let id = f.entry(NO_CARD, ReviewRoute::Review).await;
-        assert_eq!(recheck_entry(&f.pool, &f.ai(true), &id).await.unwrap(), RecheckOutcome::QueuedForAi);
+        assert_eq!(
+            recheck_entry(&f.pool, &f.ai(true), &id).await.unwrap(),
+            RecheckOutcome::QueuedForAi
+        );
         let conn = f.pool.get().await.unwrap();
         let claim_id = id.clone();
         let claimed = conn
-            .interact(move |c| crate::db::unassigned_transactions::claim_for_manual_resolve(c, &claim_id))
+            .interact(move |c| {
+                crate::db::unassigned_transactions::claim_for_manual_resolve(c, &claim_id)
+            })
             .await
             .unwrap()
             .unwrap();

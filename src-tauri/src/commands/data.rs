@@ -65,7 +65,11 @@ pub fn compute_unassigned_amount_pending_review(
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .map_err(|e| e.to_string())?;
-    Ok(PendingReviewMetric { count, debit_minor, credit_minor })
+    Ok(PendingReviewMetric {
+        count,
+        debit_minor,
+        credit_minor,
+    })
 }
 
 /// Everything waiting for the user: unresolved clusters plus Review Inbox
@@ -1015,7 +1019,11 @@ pub fn wipe_app_data_dir(app_dir: &std::path::Path) {
             std::fs::remove_file(&path)
         };
         if let Err(e) = removed {
-            tracing::warn!("Could not remove {} during data deletion: {}", path.display(), e);
+            tracing::warn!(
+                "Could not remove {} during data deletion: {}",
+                path.display(),
+                e
+            );
         }
     }
 }
@@ -1404,7 +1412,6 @@ pub fn do_fetch_top_merchants(
     Ok(results)
 }
 
-
 #[derive(Serialize, Debug, PartialEq)]
 pub struct RecurringPaymentSummary {
     pub id: String,
@@ -1448,7 +1455,6 @@ pub fn do_fetch_recurring_payments_summary(
     }
     Ok(results)
 }
-
 
 #[tauri::command]
 pub async fn analytics_pending_review_count(
@@ -1654,12 +1660,14 @@ pub async fn transactions_export_csv(
         .await
         .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     let records = conn
-        .interact(move |c| match query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-            // No cap: the export must include every match, not the first 50.
-            Some(q) => do_transactions_search(c, q, Some(&filters), -1),
-            // SQLite: LIMIT -1 means no limit.
-            None => do_fetch_transactions(c, &filters, -1, 0),
-        })
+        .interact(
+            move |c| match query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+                // No cap: the export must include every match, not the first 50.
+                Some(q) => do_transactions_search(c, q, Some(&filters), -1),
+                // SQLite: LIMIT -1 means no limit.
+                None => do_fetch_transactions(c, &filters, -1, 0),
+            },
+        )
         .await
         .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
         .map_err(crate::error::AppError::Db)?;
@@ -1681,7 +1689,9 @@ fn transactions_to_csv(records: &[TransactionRecord]) -> String {
         };
         format!("\"{}\"", guarded.replace('"', "\"\""))
     }
-    let mut out = String::from("\"Date\",\"Merchant\",\"Direction\",\"Amount\",\"Category\",\"Status\",\"Source\"\n");
+    let mut out = String::from(
+        "\"Date\",\"Merchant\",\"Direction\",\"Amount\",\"Category\",\"Status\",\"Source\"\n",
+    );
     for r in records {
         let row = [
             cell(&r.date, true),
@@ -1712,7 +1722,10 @@ pub async fn instrument_rules_create(
     crate::ipc::validation::validate_non_empty("issuer_name", &issuer_name)?;
     crate::ipc::validation::validate_non_empty("instrument_type", &instrument_type)?;
     crate::licensing::gate::assert_write_allowed(pool.inner()).await?;
-    let conn = pool.get().await.map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     conn.interact(move |c| {
         crate::db::instrument_rules::upsert(c, &issuer_name, &instrument_type, &instrument_id)
     })
@@ -1729,7 +1742,10 @@ pub async fn instrument_rules_create(
 pub async fn instrument_rules_list(
     pool: State<'_, deadpool_sqlite::Pool>,
 ) -> Result<Vec<crate::db::instrument_rules::InstrumentRule>, crate::error::AppError> {
-    let conn = pool.get().await.map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     conn.interact(|c| crate::db::instrument_rules::list_active(c))
         .await
         .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
@@ -1744,14 +1760,19 @@ pub async fn instrument_rules_revert(
 ) -> Result<String, crate::error::AppError> {
     crate::ipc::validation::validate_uuid("id", &id)?;
     crate::licensing::gate::assert_write_allowed(pool.inner()).await?;
-    let conn = pool.get().await.map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     let reverted = conn
         .interact(move |c| crate::db::instrument_rules::revert(c, &id))
         .await
         .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
         .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     if !reverted {
-        return Err(crate::error::AppError::NotFound("That rule is no longer active.".to_string()));
+        return Err(crate::error::AppError::NotFound(
+            "That rule is no longer active.".to_string(),
+        ));
     }
     Ok("reverted".to_string())
 }
@@ -1772,7 +1793,10 @@ pub struct SkippedEmail {
 pub async fn skipped_emails_list(
     pool: State<'_, deadpool_sqlite::Pool>,
 ) -> Result<Vec<SkippedEmail>, crate::error::AppError> {
-    let conn = pool.get().await.map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     let rows = conn
         .interact(|c| crate::db::ignored_messages::select_recent(c, 1000))
         .await
@@ -1803,7 +1827,10 @@ pub async fn skipped_emails_trust_sender(
     crate::ipc::validation::validate_non_empty("sender_domain", &sender_domain)?;
     crate::licensing::gate::assert_write_allowed(pool.inner()).await?;
     let domain = sender_domain.trim().to_lowercase();
-    let conn = pool.get().await.map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     conn.interact(move |c| -> anyhow::Result<usize> {
         let tx = c.unchecked_transaction()?;
         crate::db::sender_reputation::approve_domain(&tx, &domain)?;
@@ -1822,7 +1849,10 @@ pub async fn skipped_emails_trust_sender(
 pub async fn activity_list(
     pool: State<'_, deadpool_sqlite::Pool>,
 ) -> Result<Vec<crate::db::activity_log::ActivityEntry>, crate::error::AppError> {
-    let conn = pool.get().await.map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     conn.interact(|c| crate::db::activity_log::list(c, 50))
         .await
         .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
@@ -1909,17 +1939,22 @@ pub async fn fetch_transaction_source_log(
         .into_iter()
         .filter(|a| matches!(a.account_status.as_deref(), Some("ACTIVE") | Some("active")))
     {
-        let token = match crate::ingestion::oauth::get_valid_access_token(&app, &pool, &account.id).await {
-            Ok(t) => t,
-            Err(e) => {
-                last_error = Some(e.to_string());
-                continue;
-            }
-        };
+        let token =
+            match crate::ingestion::oauth::get_valid_access_token(&app, &pool, &account.id).await {
+                Ok(t) => t,
+                Err(e) => {
+                    last_error = Some(e.to_string());
+                    continue;
+                }
+            };
         let refresher = crate::ingestion::oauth::create_token_refresher(&app, &pool, &account.id);
-        let client = crate::ingestion::gmail_client::GmailClient::new(token, pool.clone(), refresher);
+        let client =
+            crate::ingestion::gmail_client::GmailClient::new(token, pool.clone(), refresher);
         match client
-            .fetch_message(&source_message_id, crate::ingestion::gmail_client::FetchFormat::Full)
+            .fetch_message(
+                &source_message_id,
+                crate::ingestion::gmail_client::FetchFormat::Full,
+            )
             .await
         {
             Ok(msg) => return Ok(format_source_email(&msg)),
@@ -1928,7 +1963,8 @@ pub async fn fetch_transaction_source_log(
     }
     Err(crate::error::AppError::Validation(match last_error {
         Some(e) => format!("Could not fetch the source email from Gmail: {}", e),
-        None => "Connect the Gmail account this transaction came from to view its source email.".to_string(),
+        None => "Connect the Gmail account this transaction came from to view its source email."
+            .to_string(),
     }))
 }
 
@@ -2245,7 +2281,8 @@ async fn set_review_entry_status(
             },
         )
         .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
-        tx.commit().map_err(|e| crate::error::AppError::Db(e.to_string()))
+        tx.commit()
+            .map_err(|e| crate::error::AppError::Db(e.to_string()))
     })
     .await
     .map_err(|e| crate::error::AppError::Unknown(e.to_string()))??;
@@ -2350,10 +2387,7 @@ fn complete_review_entry(
     c: &rusqlite::Connection,
     unassigned_id: &str,
     payload: &crate::commands::ManualTransactionPayload,
-) -> Result<
-    Option<(crate::reconciliation::audit::DecisionType, String)>,
-    crate::error::AppError,
-> {
+) -> Result<Option<(crate::reconciliation::audit::DecisionType, String)>, crate::error::AppError> {
     use rusqlite::OptionalExtension;
     let db = |e: rusqlite::Error| crate::error::AppError::Db(e.to_string());
     let observation_id: Option<String> = c
@@ -2388,11 +2422,8 @@ fn complete_review_entry(
 
     let entered = chrono::NaiveDateTime::parse_from_str(&payload.event_time, "%Y-%m-%d %H:%M:%S")
         .map_err(|_| {
-            crate::error::AppError::Validation(format!(
-                "Invalid date '{}'.",
-                payload.event_time
-            ))
-        })?;
+        crate::error::AppError::Validation(format!("Invalid date '{}'.", payload.event_time))
+    })?;
     // Midnight means the user gave a date only (the time field was blank).
     let date_only = entered.time() == chrono::NaiveTime::MIN;
     let same_day = row.event_time.map(|t| t.date()) == Some(entered.date());
@@ -2439,11 +2470,18 @@ pub async fn reconciliation_recheck_unassigned_transaction(
     crate::ipc::validation::validate_uuid("id", &id)?;
     crate::licensing::gate::assert_write_allowed(pool.inner()).await?;
     let (app_dir, tx, ready) = recheck_context(&app_handle);
-    let ai = crate::ingestion::recheck::AiHandle { ready, app_dir: app_dir.as_deref(), tx: &tx };
+    let ai = crate::ingestion::recheck::AiHandle {
+        ready,
+        app_dir: app_dir.as_deref(),
+        tx: &tx,
+    };
     let outcome = crate::ingestion::recheck::recheck_entry(pool.inner(), &ai, &id)
         .await
         .map_err(recheck_error)?;
-    notify_recheck(&app_handle, outcome == crate::ingestion::recheck::RecheckOutcome::Booked);
+    notify_recheck(
+        &app_handle,
+        outcome == crate::ingestion::recheck::RecheckOutcome::Booked,
+    );
     Ok(outcome)
 }
 
@@ -2479,7 +2517,11 @@ pub async fn reconciliation_ask_ai_now(
         .state::<crate::ingestion::queues::QueueHandles>()
         .layer6_priority_tx
         .clone();
-    let ai = crate::ingestion::recheck::AiHandle { ready, app_dir: app_dir.as_deref(), tx: &tx };
+    let ai = crate::ingestion::recheck::AiHandle {
+        ready,
+        app_dir: app_dir.as_deref(),
+        tx: &tx,
+    };
     let outcome = crate::ingestion::recheck::ask_ai_now(pool.inner(), &ai, &id)
         .await
         .map_err(recheck_error)?;
@@ -2496,7 +2538,10 @@ pub(crate) fn spawn_rules_recheck(app: tauri::AppHandle, pool: deadpool_sqlite::
         match crate::ingestion::recheck::recheck_with_rules(&pool, app_dir.as_deref()).await {
             Ok(summary) => {
                 if summary.booked > 0 {
-                    tracing::info!("Re-check after a new rule booked {} entries", summary.booked);
+                    tracing::info!(
+                        "Re-check after a new rule booked {} entries",
+                        summary.booked
+                    );
                 }
                 notify_recheck(&app, summary.booked > 0);
             }
@@ -2513,7 +2558,11 @@ pub async fn reconciliation_recheck_all_unassigned_transactions(
 ) -> Result<crate::ingestion::recheck::RecheckSummary, crate::error::AppError> {
     crate::licensing::gate::assert_write_allowed(pool.inner()).await?;
     let (app_dir, tx, ready) = recheck_context(&app_handle);
-    let ai = crate::ingestion::recheck::AiHandle { ready, app_dir: app_dir.as_deref(), tx: &tx };
+    let ai = crate::ingestion::recheck::AiHandle {
+        ready,
+        app_dir: app_dir.as_deref(),
+        tx: &tx,
+    };
     let summary = crate::ingestion::recheck::recheck_all(pool.inner(), &ai)
         .await
         .map_err(recheck_error)?;
@@ -2532,7 +2581,9 @@ fn recheck_context(
     use tauri::Manager;
     (
         app.path().app_data_dir().ok(),
-        app.state::<crate::ingestion::queues::QueueHandles>().layer6_tx.clone(),
+        app.state::<crate::ingestion::queues::QueueHandles>()
+            .layer6_tx
+            .clone(),
         crate::startup::llm_ready(app),
     )
 }
@@ -2540,7 +2591,9 @@ fn recheck_context(
 fn recheck_error(e: crate::ingestion::recheck::RecheckError) -> crate::error::AppError {
     use crate::ingestion::recheck::RecheckError;
     match e {
-        RecheckError::NotOpen | RecheckError::NoEmail => crate::error::AppError::Validation(e.to_string()),
+        RecheckError::NotOpen | RecheckError::NoEmail => {
+            crate::error::AppError::Validation(e.to_string())
+        }
         RecheckError::Internal(msg) => crate::error::AppError::Db(msg),
     }
 }
@@ -2555,7 +2608,11 @@ fn notify_recheck(app: &tauri::AppHandle, booked: bool) {
             payload.clone(),
         );
     }
-    let _ = crate::ipc::events::emit_event(app, crate::ipc::events::AppEvent::UnassignedChanged, payload);
+    let _ = crate::ipc::events::emit_event(
+        app,
+        crate::ipc::events::AppEvent::UnassignedChanged,
+        payload,
+    );
 }
 
 /// Shadow-evaluates pending rules against a user-resolved review entry.
@@ -2608,7 +2665,10 @@ pub async fn reconciliation_clusters_unmerge(
     let outcome = conn
         .interact(move |c| {
             let outcome = crate::reconciliation::cluster::unmerge_cluster(c, &id)?;
-            if matches!(outcome, crate::reconciliation::cluster::UnmergeOutcome::Reopened { .. }) {
+            if matches!(
+                outcome,
+                crate::reconciliation::cluster::UnmergeOutcome::Reopened { .. }
+            ) {
                 // Recorded in Settings > Recent activity (audit F19-3).
                 let _ = crate::db::activity_log::append(
                     c,
@@ -2623,7 +2683,9 @@ pub async fn reconciliation_clusters_unmerge(
         .await
         .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
         .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
-    let crate::reconciliation::cluster::UnmergeOutcome::Reopened { deleted_transaction } = outcome
+    let crate::reconciliation::cluster::UnmergeOutcome::Reopened {
+        deleted_transaction,
+    } = outcome
     else {
         return Err(crate::error::AppError::Validation(
             "This cluster has nothing to undo.".to_string(),
@@ -2651,7 +2713,6 @@ pub struct BulkResolution {
     pub observation_id: String,
     pub chosen_canonical_id: Option<String>,
 }
-
 
 #[tauri::command]
 pub async fn auth_get_consent_history(
@@ -2826,15 +2887,12 @@ pub struct ProfileResponse {
     pub recovery_phrase_enabled: bool,
 }
 
-
-
 #[derive(Deserialize)]
 pub struct ProfileUpdatePayload {
     pub display_name: Option<String>,
     pub timezone: Option<String>,
     pub limit_thresholds: Option<Vec<f64>>,
 }
-
 
 #[tauri::command]
 pub async fn settings_get_menu_bar_extra_enabled(
@@ -3009,7 +3067,10 @@ pub async fn onboarding_status(
             c,
             crate::notifications::NETWORK_DISCLOSURE_CONSENT_EVENT_TYPE,
         )?;
-        Ok::<_, anyhow::Error>(OnboardingStatus { onboarded, network_consent })
+        Ok::<_, anyhow::Error>(OnboardingStatus {
+            onboarded,
+            network_consent,
+        })
     })
     .await
     .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
@@ -3471,8 +3532,14 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(linked.is_some(), "the email observation must be linked to the booked transaction");
-        assert_eq!(obs_count, 1, "no separate manual observation may be created");
+        assert!(
+            linked.is_some(),
+            "the email observation must be linked to the booked transaction"
+        );
+        assert_eq!(
+            obs_count, 1,
+            "no separate manual observation may be created"
+        );
         assert_eq!(method.as_deref(), Some("gmail_transaction"));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
@@ -3519,21 +3586,34 @@ mod tests {
             .expect("an open entry must complete");
         assert_eq!(obs_id, "obs_r");
 
-        let (raw, label, time, conf): (Option<String>, Option<String>, String, Option<String>) = conn
-            .query_row(
+        let (raw, label, time, conf): (Option<String>, Option<String>, String, Option<String>) =
+            conn.query_row(
                 "SELECT merchant_raw, merchant_normalized, event_time, event_time_confidence \
                  FROM transaction_observations WHERE id = 'obs_r'",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .unwrap();
-        assert_eq!(raw.as_deref(), Some("SWIGGY BANGALORE"), "the email span must survive");
-        assert_eq!(label.as_deref(), Some("Swiggy"), "the typed name becomes the display label");
-        assert!(time.contains("14:05"), "same-day date keeps the email's time, got {time}");
+        assert_eq!(
+            raw.as_deref(),
+            Some("SWIGGY BANGALORE"),
+            "the email span must survive"
+        );
+        assert_eq!(
+            label.as_deref(),
+            Some("Swiggy"),
+            "the typed name becomes the display label"
+        );
+        assert!(
+            time.contains("14:05"),
+            "same-day date keeps the email's time, got {time}"
+        );
         assert_eq!(conf.as_deref(), Some("high"));
 
         // Settled: a second save finds nothing open.
-        assert!(complete_review_entry(&conn, "ua_r", &payload).unwrap().is_none());
+        assert!(complete_review_entry(&conn, "ua_r", &payload)
+            .unwrap()
+            .is_none());
     }
 
     /// A changed date with a typed time is stored as entered, high confidence
@@ -3569,7 +3649,9 @@ mod tests {
             instrument_id,
             reference_id: None,
         };
-        complete_review_entry(&conn, "ua_t", &payload).unwrap().unwrap();
+        complete_review_entry(&conn, "ua_t", &payload)
+            .unwrap()
+            .unwrap();
         let (time, conf): (String, Option<String>) = conn
             .query_row(
                 "SELECT event_time, event_time_confidence FROM transaction_observations WHERE id = 'obs_t'",
@@ -3577,7 +3659,10 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert!(time.starts_with("2026-11-04") && time.contains("18:45"), "{time}");
+        assert!(
+            time.starts_with("2026-11-04") && time.contains("18:45"),
+            "{time}"
+        );
         assert_eq!(conf.as_deref(), Some("high"));
     }
 
@@ -3626,7 +3711,9 @@ mod tests {
             instrument_id,
             reference_id: None,
         };
-        assert!(complete_review_entry(&conn, "ua_h", &payload).unwrap().is_some());
+        assert!(complete_review_entry(&conn, "ua_h", &payload)
+            .unwrap()
+            .is_some());
         assert!(!crate::db::unassigned_transactions::is_open(&conn, "ua_h").unwrap());
     }
 
@@ -3646,11 +3733,21 @@ mod tests {
             channel: None,
             currency: None,
         };
-        let csv = transactions_to_csv(&[rec("Flipkart, Bangalore", "debit"), rec("=HYPERLINK(\"x\")", "credit")]);
+        let csv = transactions_to_csv(&[
+            rec("Flipkart, Bangalore", "debit"),
+            rec("=HYPERLINK(\"x\")", "credit"),
+        ]);
         let lines: Vec<&str> = csv.lines().collect();
-        assert_eq!(lines[0], "\"Date\",\"Merchant\",\"Direction\",\"Amount\",\"Category\",\"Status\",\"Source\"");
+        assert_eq!(
+            lines[0],
+            "\"Date\",\"Merchant\",\"Direction\",\"Amount\",\"Category\",\"Status\",\"Source\""
+        );
         assert_eq!(lines[1], "\"2026-11-01\",\"Flipkart, Bangalore\",\"debit\",\"620.00\",\"Shopping\",\"CLEARED\",\"email_only\"");
-        assert!(lines[2].contains("\"'=HYPERLINK(\"\"x\"\")\""), "{}", lines[2]);
+        assert!(
+            lines[2].contains("\"'=HYPERLINK(\"\"x\"\")\""),
+            "{}",
+            lines[2]
+        );
         assert!(lines[2].contains("\"credit\""));
     }
 
@@ -4497,7 +4594,9 @@ mod tests {
             None,
             None,
             "manual_upload",
-            Some(stmt_id.clone()), None,)
+            Some(stmt_id.clone()),
+            None,
+        )
         .await;
         assert!(
             result.is_err(),
@@ -4784,7 +4883,6 @@ mod tests {
         assert_eq!(summary[0].amount, 649.0);
         assert_eq!(summary[0].cadence, "monthly");
     }
-
 }
 
 #[cfg(test)]
@@ -4792,16 +4890,24 @@ mod source_email_tests {
     /// Review M8: the source panel renders the fetched email as text.
     #[test]
     fn source_email_shows_headers_and_body() {
-        use crate::ingestion::gmail_client::{Message, MessagePart, MessagePartBody, MessagePartHeader};
+        use crate::ingestion::gmail_client::{
+            Message, MessagePart, MessagePartBody, MessagePartHeader,
+        };
         use base64::Engine as _;
-        let h = |n: &str, v: &str| MessagePartHeader { name: n.into(), value: v.into() };
+        let h = |n: &str, v: &str| MessagePartHeader {
+            name: n.into(),
+            value: v.into(),
+        };
         let msg = Message {
             id: "m1".into(),
             payload: Some(MessagePart {
                 part_id: None,
                 mime_type: "text/plain".into(),
                 filename: None,
-                headers: Some(vec![h("From", "alerts@bank.in"), h("Subject", "Debit alert")]),
+                headers: Some(vec![
+                    h("From", "alerts@bank.in"),
+                    h("Subject", "Debit alert"),
+                ]),
                 body: Some(MessagePartBody {
                     size: Some(5),
                     data: Some(base64::engine::general_purpose::URL_SAFE.encode("Rs 100 debited")),
@@ -4871,11 +4977,20 @@ mod resolution_scoring_tests {
             amount_minor: Some(25000),
             ..Default::default()
         };
-        assert_eq!(super::score_rules_from_resolution(&conn, "u1", "none", confirmed.clone()).unwrap(), 1);
         assert_eq!(
-            crate::db::field_rules::select_by_id(&conn, &rule_id).unwrap().unwrap().success_count,
+            super::score_rules_from_resolution(&conn, "u1", "none", confirmed.clone()).unwrap(),
             1
         );
-        assert_eq!(super::score_rules_from_resolution(&conn, "u2", "none", confirmed).unwrap(), 0);
+        assert_eq!(
+            crate::db::field_rules::select_by_id(&conn, &rule_id)
+                .unwrap()
+                .unwrap()
+                .success_count,
+            1
+        );
+        assert_eq!(
+            super::score_rules_from_resolution(&conn, "u2", "none", confirmed).unwrap(),
+            0
+        );
     }
 }

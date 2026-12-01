@@ -72,7 +72,10 @@ pub async fn wait_for_network_consent(
         if let Ok(conn) = pool.get().await {
             let given = conn
                 .interact(|c| {
-                    has_active_consent(c, crate::notifications::NETWORK_DISCLOSURE_CONSENT_EVENT_TYPE)
+                    has_active_consent(
+                        c,
+                        crate::notifications::NETWORK_DISCLOSURE_CONSENT_EVENT_TYPE,
+                    )
                 })
                 .await;
             if matches!(given, Ok(Ok(true))) {
@@ -135,9 +138,14 @@ mod tests {
 
     async fn setup_pool() -> deadpool_sqlite::Pool {
         let path = crate::db::test_helpers::fresh_temp_db_path();
-        crate::db::migrations::run_migrations(&path, None).await.unwrap();
+        crate::db::migrations::run_migrations(&path, None)
+            .await
+            .unwrap();
         let mgr = deadpool_sqlite::Manager::from_config(
-            &deadpool_sqlite::Config { path, pool: Some(deadpool_sqlite::PoolConfig::new(1)) },
+            &deadpool_sqlite::Config {
+                path,
+                pool: Some(deadpool_sqlite::PoolConfig::new(1)),
+            },
             deadpool_sqlite::Runtime::Tokio1,
         );
         deadpool_sqlite::Pool::builder(mgr).build().unwrap()
@@ -165,7 +173,11 @@ mod tests {
             .await
             .unwrap()
             .interact(|c| {
-                insert_consent_event(c, crate::notifications::NETWORK_DISCLOSURE_CONSENT_EVENT_TYPE, "t")
+                insert_consent_event(
+                    c,
+                    crate::notifications::NETWORK_DISCLOSURE_CONSENT_EVENT_TYPE,
+                    "t",
+                )
             })
             .await
             .unwrap()

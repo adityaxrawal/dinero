@@ -162,7 +162,16 @@ fn test_app_command_capability_matches_registered_commands() {
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with("#["))
-        .map(|l| format!("allow-{}", l.trim_end_matches(',').rsplit("::").next().unwrap().replace('_', "-")))
+        .map(|l| {
+            format!(
+                "allow-{}",
+                l.trim_end_matches(',')
+                    .rsplit("::")
+                    .next()
+                    .unwrap()
+                    .replace('_', "-")
+            )
+        })
         .collect();
     registered.sort();
     registered.dedup();
@@ -182,7 +191,8 @@ fn test_app_command_capability_matches_registered_commands() {
     assert_eq!(granted, registered);
 
     let conf: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(root.join("tauri.conf.json")).unwrap()).unwrap();
+        serde_json::from_str(&std::fs::read_to_string(root.join("tauri.conf.json")).unwrap())
+            .unwrap();
     assert!(conf["app"]["security"]["capabilities"]
         .as_array()
         .unwrap()
@@ -207,7 +217,14 @@ fn full_llm_payload_log_is_debug_only() {
 /// labelled corpus is private and the quality gate runs locally.
 #[test]
 fn benchmark_workflow_has_no_placeholder_corpus_checkout() {
-    let wf = fs::read_to_string(src_tauri_dir().join("../.github/workflows/benchmark.yml")).unwrap();
-    assert!(!wf.contains("your-org/"), "placeholder corpus repo is back in CI");
-    assert!(wf.contains("reconciliation_regression"), "the in-repo regression gate must still run nightly");
+    let wf =
+        fs::read_to_string(src_tauri_dir().join("../.github/workflows/benchmark.yml")).unwrap();
+    assert!(
+        !wf.contains("your-org/"),
+        "placeholder corpus repo is back in CI"
+    );
+    assert!(
+        wf.contains("reconciliation_regression"),
+        "the in-repo regression gate must still run nightly"
+    );
 }

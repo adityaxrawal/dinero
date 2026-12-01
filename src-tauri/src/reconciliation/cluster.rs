@@ -320,7 +320,9 @@ pub fn unmerge_cluster(conn: &Connection, cluster_id: &str) -> Result<UnmergeOut
                 created_at: chrono::Utc::now(),
             },
         )?;
-        Ok(UnmergeOutcome::Reopened { deleted_transaction })
+        Ok(UnmergeOutcome::Reopened {
+            deleted_transaction,
+        })
     })();
     match result {
         Ok(outcome) => {

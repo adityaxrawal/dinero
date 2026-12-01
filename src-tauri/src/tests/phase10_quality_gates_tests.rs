@@ -69,9 +69,11 @@ mod tests {
     /// `real-test-data/benchmark/` (layout above); run the gate locally with
     /// `cargo test phase10_quality_gates -- --nocapture`.
     fn corpus_root() -> Option<PathBuf> {
-        let path = env::var("BENCHMARK_CORPUS_DIR").map(PathBuf::from).unwrap_or_else(|_| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../real-test-data/benchmark")
-        });
+        let path = env::var("BENCHMARK_CORPUS_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../real-test-data/benchmark")
+            });
         path.is_dir().then_some(path)
     }
 
@@ -238,7 +240,8 @@ mod tests {
                 None,
                 &mut layer6_timed_out,
                 None,
-                &mut crate::logging::EmailTrace::new("test"))
+                &mut crate::logging::EmailTrace::new("test"),
+            )
             .await
             .ok()
             .flatten();
@@ -364,7 +367,8 @@ mod tests {
                 None,
                 &mut layer6_timed_out,
                 None,
-                &mut crate::logging::EmailTrace::new("test"))
+                &mut crate::logging::EmailTrace::new("test"),
+            )
             .await
             .ok()
             .flatten();

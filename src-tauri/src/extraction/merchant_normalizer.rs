@@ -51,12 +51,15 @@ fn strip_gateway_suffix(cleaned: &str) -> String {
     if cleaned.contains(' ') {
         return cleaned.to_string();
     }
-    let re = GATEWAY_SUFFIX_RE.get_or_init(|| {
-        Regex::new(r"(?:CYBS|PRIVATET|PRIVATE|PVTLTD|PVT|LTD)$").unwrap()
-    });
+    let re = GATEWAY_SUFFIX_RE
+        .get_or_init(|| Regex::new(r"(?:CYBS|PRIVATET|PRIVATE|PVTLTD|PVT|LTD)$").unwrap());
     let stripped = re.replace(cleaned, "");
     // Never reduce a descriptor to nothing or to a stub.
-    if stripped.len() >= 4 { stripped.into_owned() } else { cleaned.to_string() }
+    if stripped.len() >= 4 {
+        stripped.into_owned()
+    } else {
+        cleaned.to_string()
+    }
 }
 
 /// Display names for descriptors Indian card networks print without spaces,
@@ -89,7 +92,9 @@ pub fn is_plausible_merchant_name(cleaned: &str) -> bool {
     }
     // One generic word on its own ("real") is a failed extraction (P3-J).
     if let [only] = tokens.as_slice() {
-        let word = only.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        let word = only
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase();
         if crate::extraction::lexicon::NEVER_ALONE_MERCHANT_WORDS.contains(&word.as_str()) {
             return false;
         }
@@ -173,7 +178,11 @@ fn split_on_aggregator_star(upper: &str) -> &str {
     // away and failed the length check (audit P3-J).
     let head_alnum = head_trimmed.chars().filter(|c| c.is_alphanumeric()).count();
     if head_alnum < crate::extraction::lexicon::MIN_MERCHANT_NAME_LEN && !tail_trimmed.is_empty() {
-        return tail_trimmed.split('*').next().unwrap_or(tail_trimmed).trim();
+        return tail_trimmed
+            .split('*')
+            .next()
+            .unwrap_or(tail_trimmed)
+            .trim();
     }
     head_trimmed
 }
@@ -538,7 +547,10 @@ mod descriptor_tests {
         }
         // Names with spaces, and ones that merely contain a suffix, are untouched.
         assert_eq!(strip_noise_tokens("Cyber Cafe"), "CYBER CAFE");
-        assert_eq!(strip_noise_tokens("CYBS"), "CYBS", "never reduced to nothing");
+        assert_eq!(
+            strip_noise_tokens("CYBS"),
+            "CYBS",
+            "never reduced to nothing"
+        );
     }
 }
-

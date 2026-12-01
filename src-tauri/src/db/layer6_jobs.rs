@@ -54,7 +54,11 @@ pub fn record_failed_attempt(conn: &Connection, id: &str) -> Result<i64> {
         params![id],
     )?;
     Ok(conn
-        .query_row("SELECT attempts FROM layer6_pending_jobs WHERE id = ?1", params![id], |r| r.get(0))
+        .query_row(
+            "SELECT attempts FROM layer6_pending_jobs WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
         .unwrap_or(0))
 }
 
@@ -150,9 +154,17 @@ mod tests {
         .unwrap();
         for attempt in 1..=10 {
             assert_eq!(record_failed_attempt(&conn, "u1").unwrap(), attempt);
-            assert_eq!(select_all(&conn).unwrap().len(), 1, "still replayed after {attempt} failures");
+            assert_eq!(
+                select_all(&conn).unwrap().len(),
+                1,
+                "still replayed after {attempt} failures"
+            );
         }
         assert_eq!(record_failed_attempt(&conn, "no-such-job").unwrap(), 0);
-        assert_eq!(count_pending(&conn).unwrap(), 1, "a failing job still counts as waiting");
+        assert_eq!(
+            count_pending(&conn).unwrap(),
+            1,
+            "a failing job still counts as waiting"
+        );
     }
 }

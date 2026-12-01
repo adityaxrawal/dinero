@@ -28,7 +28,10 @@ pub struct StatementMetadata {
 /// Card-only signals (a minimum due, "credit card", "credit limit") win; bank
 /// account signals ("savings account", "opening balance" and the like) make it
 /// a bank account; with neither it stays a credit card, the historical default.
-pub fn classify_statement_instrument(pages: &[ParsedPage], meta: &StatementMetadata) -> &'static str {
+pub fn classify_statement_instrument(
+    pages: &[ParsedPage],
+    meta: &StatementMetadata,
+) -> &'static str {
     let text = pages
         .iter()
         .take(2)
@@ -36,9 +39,15 @@ pub fn classify_statement_instrument(pages: &[ParsedPage], meta: &StatementMetad
         .collect::<Vec<_>>()
         .join("\n");
     let card = meta.minimum_due.is_some()
-        || ["credit card", "credit limit", "minimum amount due", "total amount due", "card statement"]
-            .iter()
-            .any(|k| text.contains(k));
+        || [
+            "credit card",
+            "credit limit",
+            "minimum amount due",
+            "total amount due",
+            "card statement",
+        ]
+        .iter()
+        .any(|k| text.contains(k));
     if card {
         return "credit_card";
     }
@@ -333,8 +342,7 @@ pub fn write_statement_row_sync(
     let rewards = meta.rewards_summary_json.clone();
     let src_msg = source_message_id.map(|s| s.to_string());
 
-
-        let updated = c.execute(
+    let updated = c.execute(
             "UPDATE statements SET \
              instrument_id = ?2, statement_type = ?3, billing_period_start = ?4, \
              billing_period_end = ?5, due_date = ?6, statement_date = ?7, current_balance = ?8, minimum_due = ?9, \
@@ -346,8 +354,8 @@ pub fn write_statement_row_sync(
             ],
         )?;
 
-        if updated == 0 {
-            c.execute(
+    if updated == 0 {
+        c.execute(
                 "INSERT INTO statements \
                  (id, instrument_id, statement_type, billing_period_start, billing_period_end, \
                   due_date, statement_date, current_balance, minimum_due, rewards_summary_json, \
@@ -357,16 +365,16 @@ pub fn write_statement_row_sync(
                     sid, inst_id, stmt_type, bps, bpe, due, stmt_date, cur_bal, min_due, rewards, src_msg,
                 ],
             )?;
-        }
+    }
 
-        let cycle_day: Option<u8> = if bpe != "1970-01-01" {
-            bpe.split('-').nth(2).and_then(|s| s.parse::<u8>().ok())
-        } else {
-            None
-        };
+    let cycle_day: Option<u8> = if bpe != "1970-01-01" {
+        bpe.split('-').nth(2).and_then(|s| s.parse::<u8>().ok())
+    } else {
+        None
+    };
 
-        c.execute(
-            "UPDATE instruments SET \
+    c.execute(
+        "UPDATE instruments SET \
              statement_due_date = COALESCE(?2, statement_due_date), \
              minimum_due = COALESCE(?3, minimum_due), \
              current_balance = COALESCE(?4, current_balance), \
@@ -374,10 +382,10 @@ pub fn write_statement_row_sync(
              billing_cycle_day = COALESCE(billing_cycle_day, ?6), \
              updated_at = CURRENT_TIMESTAMP \
              WHERE id = ?1",
-            rusqlite::params![inst_id, due, min_due, cur_bal, rewards, cycle_day],
-        )?;
+        rusqlite::params![inst_id, due, min_due, cur_bal, rewards, cycle_day],
+    )?;
 
-        Ok(())
+    Ok(())
 }
 
 pub async fn write_statement_row(
@@ -388,7 +396,11 @@ pub async fn write_statement_row(
     source_message_id: Option<&str>,
     pool: &deadpool_sqlite::Pool,
 ) -> Result<String> {
-    let (sid, inst_id, itype) = (stmt_id.to_string(), instrument_id.to_string(), instrument_type.to_string());
+    let (sid, inst_id, itype) = (
+        stmt_id.to_string(),
+        instrument_id.to_string(),
+        instrument_type.to_string(),
+    );
     let meta_owned = meta.clone();
     let src_msg = source_message_id.map(|s| s.to_string());
     let conn = pool.get().await?;
@@ -432,10 +444,18 @@ pub async fn resolve_or_create_instrument(
     let conn = pool.get().await?;
     let instrument_id = conn
         .interact(move |c| {
-            crate::db::instruments::get_or_create_instrument(c, &itype, &issuer, &masked, net.as_deref())
+            crate::db::instruments::get_or_create_instrument(
+                c,
+                &itype,
+                &issuer,
+                &masked,
+                net.as_deref(),
+            )
         })
         .await
-        .map_err(|e| anyhow::anyhow!("DB interact error (resolve_or_create_instrument): {}", e))??;
+        .map_err(|e| {
+            anyhow::anyhow!("DB interact error (resolve_or_create_instrument): {}", e)
+        })??;
 
     tracing::debug!(
         "Instrument resolved: id='{}' type='{}' issuer='{}' masked='{}'",
@@ -452,23 +472,39 @@ pub async fn resolve_or_create_instrument(
 mod real_statement_headers {
     #[test]
     fn statement_instrument_type_is_classified_from_content() {
-        let page = |t: &str| ParsedPage { page_number: 1, text: t.to_string(), ocr_used: false };
+        let page = |t: &str| ParsedPage {
+            page_number: 1,
+            text: t.to_string(),
+            ocr_used: false,
+        };
         let empty = StatementMetadata::default();
         assert_eq!(
-            classify_statement_instrument(&[page("Savings Account Statement\nOpening Balance 1,000")], &empty),
+            classify_statement_instrument(
+                &[page("Savings Account Statement\nOpening Balance 1,000")],
+                &empty
+            ),
             "bank_account"
         );
         assert_eq!(
-            classify_statement_instrument(&[page("Credit Card Statement\nTotal Amount Due")], &empty),
+            classify_statement_instrument(
+                &[page("Credit Card Statement\nTotal Amount Due")],
+                &empty
+            ),
             "credit_card"
         );
-        let with_min_due = StatementMetadata { minimum_due: Some(500), ..Default::default() };
+        let with_min_due = StatementMetadata {
+            minimum_due: Some(500),
+            ..Default::default()
+        };
         assert_eq!(
             classify_statement_instrument(&[page("Statement of Account")], &with_min_due),
             "credit_card",
             "a minimum due means a card"
         );
-        assert_eq!(classify_statement_instrument(&[page("Monthly statement")], &empty), "credit_card");
+        assert_eq!(
+            classify_statement_instrument(&[page("Monthly statement")], &empty),
+            "credit_card"
+        );
     }
 
     use super::*;

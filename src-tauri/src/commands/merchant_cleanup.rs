@@ -268,7 +268,6 @@ async fn run_cleanup(app: tauri::AppHandle, pool: Pool, run_id: String) -> anyho
         .await
         .ok_or_else(|| anyhow::anyhow!("no downloaded LLM model available"))?;
 
-
     let conn = pool.get().await?;
     let (candidates, categories) = conn
         .interact(|c| -> anyhow::Result<_> {

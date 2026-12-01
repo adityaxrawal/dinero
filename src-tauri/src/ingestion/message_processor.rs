@@ -346,10 +346,7 @@ impl MessageProcessor {
                     "sender",
                 )
                 .await;
-                trace.info(format!(
-                    "  ↳ ❌ Gate 1 Rejected: {}",
-                    reason
-                ));
+                trace.info(format!("  ↳ ❌ Gate 1 Rejected: {}", reason));
                 trace.info(format!("       Rejected Subject: {}", metadata_subject));
                 trace.info(format!("       Rejected Snippet: {}", metadata_snippet));
                 return Ok(None);
@@ -601,7 +598,11 @@ impl MessageProcessor {
                                 let msg_id = message_id.to_string();
                                 let _ = conn
                                     .interact(move |c| {
-                                        crate::db::processed_messages::record(c, &msg_id, "mandate_event")
+                                        crate::db::processed_messages::record(
+                                            c,
+                                            &msg_id,
+                                            "mandate_event",
+                                        )
                                     })
                                     .await;
                             }
@@ -666,7 +667,8 @@ impl MessageProcessor {
                     // used to be booked as a zero-amount ledger row).
                     if content_class == ContentClass::BalanceUpdate {
                         Self::record_balance_update(pool, extracted_data.as_ref()).await;
-                        Self::log_rejection(pool, scan_batcher, message_id, "balance_update").await?;
+                        Self::log_rejection(pool, scan_batcher, message_id, "balance_update")
+                            .await?;
                         Self::append_to_scan_log(
                             app_dir.as_deref(),
                             message_id,
@@ -700,7 +702,8 @@ impl MessageProcessor {
 
                         Self::clean_merchant(&mut obs, body_text);
 
-                        let confident = crate::extraction::ladder::meets_confidence_floor(obs.confidence_score);
+                        let confident =
+                            crate::extraction::ladder::meets_confidence_floor(obs.confidence_score);
                         if obs.passes_gate3() && confident && !review_only {
                             trace.info("  ↳ ✅ Gate 3 Passed: All mandatory fields present. Routing to Transaction Queue.");
                             trace.info("       Booked Extraction Data:");
@@ -733,11 +736,12 @@ impl MessageProcessor {
                             };
                             // Where it really goes (audit P3-N): the local AI
                             // queue, unless the sender is review-only.
-                            let destination = if !review_only && app_dir.is_some() && layer6_tx.is_some() {
-                                "the local AI queue"
-                            } else {
-                                "the Review Inbox"
-                            };
+                            let destination =
+                                if !review_only && app_dir.is_some() && layer6_tx.is_some() {
+                                    "the local AI queue"
+                                } else {
+                                    "the Review Inbox"
+                                };
                             trace.info(format!(
                                 "  ↳ ❌ Gate 3 Failed: {}. Routing to {}.",
                                 reason, destination
@@ -747,23 +751,21 @@ impl MessageProcessor {
                             for line in debug_str.lines() {
                                 trace.info(format!("         {}", line));
                             }
-                            return Self::file_incomplete(
-                                Incomplete {
-                                    pool,
-                                    scan_batcher,
-                                    message_id,
-                                    obs,
-                                    reason,
-                                    body_text,
-                                    email_meta: &email_meta,
-                                    bank_name: &current_bank_name,
-                                    internal_date_seconds,
-                                    review_only,
-                                    app_dir: app_dir.as_deref(),
-                                    layer6_tx: layer6_tx.as_ref(),
-                                    full_msg: &full_msg,
-                                },
-                            )
+                            return Self::file_incomplete(Incomplete {
+                                pool,
+                                scan_batcher,
+                                message_id,
+                                obs,
+                                reason,
+                                body_text,
+                                email_meta: &email_meta,
+                                bank_name: &current_bank_name,
+                                internal_date_seconds,
+                                review_only,
+                                app_dir: app_dir.as_deref(),
+                                layer6_tx: layer6_tx.as_ref(),
+                                full_msg: &full_msg,
+                            })
                             .await;
                         }
                     } else {
@@ -810,11 +812,17 @@ impl MessageProcessor {
     /// (owner decision 2026-11-25). Only without a queue to hand it to (tests,
     /// replay tools) is it filed for review directly.
     async fn file_incomplete(m: Incomplete<'_>) -> Result<Option<ProcessResult>> {
-        let llm = if m.review_only { None } else { m.app_dir.zip(m.layer6_tx) };
+        let llm = if m.review_only {
+            None
+        } else {
+            m.app_dir.zip(m.layer6_tx)
+        };
         let (reason, route) = match llm {
             Some(_) => (
                 "pending_llm_enrichment",
-                ReviewRoute::AwaitLlm { internal_date_seconds: m.internal_date_seconds },
+                ReviewRoute::AwaitLlm {
+                    internal_date_seconds: m.internal_date_seconds,
+                },
             ),
             None if m.review_only => (m.reason, ReviewRoute::ReviewOnlySender),
             None => (m.reason, ReviewRoute::Review),
@@ -935,7 +943,11 @@ impl MessageProcessor {
         if obs.extraction_method == "layer5_statement_crossref" {
             return;
         }
-        if obs.merchant_raw.as_deref().is_some_and(|raw| !body_text.contains(raw)) {
+        if obs
+            .merchant_raw
+            .as_deref()
+            .is_some_and(|raw| !body_text.contains(raw))
+        {
             tracing::warn!(
                 method = %obs.extraction_method,
                 "merchant_raw is not a span of the message; dropped"
@@ -1006,7 +1018,6 @@ impl MessageProcessor {
         }
     }
 
-
     /// Gate 1: verifies sender identity from message headers.
     ///
     /// Missing headers are an immediate rejection -- authenticity cannot be
@@ -1033,25 +1044,24 @@ impl MessageProcessor {
             .iter()
             .filter(|h| h.name.eq_ignore_ascii_case("from"))
             .collect();
-            
+
         if from_headers.is_empty() {
             return SenderVerificationResult::UnverifiedReject(
                 "Empty or missing From header".into(),
             );
         }
-        
+
         if from_headers.len() > 1 {
             return SenderVerificationResult::SpoofReject(
-                "Multiple From headers detected (RFC 5322 violation, possible header smuggling)".into(),
+                "Multiple From headers detected (RFC 5322 violation, possible header smuggling)"
+                    .into(),
             );
         }
 
         let from_header = from_headers[0].value.as_str();
 
         if from_header.trim().is_empty() {
-            return SenderVerificationResult::UnverifiedReject(
-                "Empty From header".into(),
-            );
+            return SenderVerificationResult::UnverifiedReject("Empty From header".into());
         }
 
         let (email, display_name) = Self::parse_from_header(from_header);
@@ -1078,8 +1088,11 @@ impl MessageProcessor {
             get_sender_validator().verify_sender(&email, display_name.as_deref())
         };
 
-        let verify_result =
-            crate::ingestion::auth_results::apply_auth_results_check(verify_result, headers, &domain);
+        let verify_result = crate::ingestion::auth_results::apply_auth_results_check(
+            verify_result,
+            headers,
+            &domain,
+        );
 
         Self::apply_bank_override(verify_result, &domain, bank_overrides)
     }
@@ -1287,10 +1300,15 @@ impl MessageProcessor {
         let snippet: String = snippet.chars().take(IGNORED_SNIPPET_MAX_CHARS).collect();
         let snippet = snippet.as_str();
         if let Some(batcher) = scan_batcher {
-            batcher
-                .lock()
-                .await
-                .record_ignored(message_id, bank_name, reason, subject, snippet, sender_domain, gate);
+            batcher.lock().await.record_ignored(
+                message_id,
+                bank_name,
+                reason,
+                subject,
+                snippet,
+                sender_domain,
+                gate,
+            );
             return;
         }
         let row = crate::db::ignored_messages::IgnoredMessageRow::new(
@@ -1471,47 +1489,50 @@ impl MessageProcessor {
                     // Retried while a long statement commit holds the write
                     // lock (audit N-D2); a failed attempt rolls back first.
                     crate::db::retry_on_busy(c, || {
-                    use crate::db::transaction_observations::InsertObservationOutcome;
-                    // One transaction around both inserts. The observation is
-                    // what makes a rescan treat the message as already seen, so
-                    // committing it without its unassigned row would hide the
-                    // message from the queue permanently.
-                    let tx = c.unchecked_transaction()?;
-                    let outcome =
-                        crate::db::transaction_observations::insert_observation_idempotent(
-                            &tx, &obs_row,
-                        )?;
-                    let inserted = if let InsertObservationOutcome::Inserted = outcome {
-                        crate::db::unassigned_transactions::insert(
-                            &tx,
-                            &crate::db::unassigned_transactions::UnassignedTransactionRow {
-                                id: unassigned_id.clone(),
-                                observation_id: observation_id.clone(),
-                                reason: reason_owned.clone(),
-                                status: "open".to_string(),
-                                created_at: None,
-                            },
-                        )?;
-                        // Same transaction, so the entry is never visible in
-                        // the review queue before its LLM job exists.
-                        if let ReviewRoute::AwaitLlm { internal_date_seconds } = route {
-                            crate::db::layer6_jobs::insert(
+                        use crate::db::transaction_observations::InsertObservationOutcome;
+                        // One transaction around both inserts. The observation is
+                        // what makes a rescan treat the message as already seen, so
+                        // committing it without its unassigned row would hide the
+                        // message from the queue permanently.
+                        let tx = c.unchecked_transaction()?;
+                        let outcome =
+                            crate::db::transaction_observations::insert_observation_idempotent(
+                                &tx, &obs_row,
+                            )?;
+                        let inserted = if let InsertObservationOutcome::Inserted = outcome {
+                            crate::db::unassigned_transactions::insert(
                                 &tx,
-                                &crate::db::layer6_jobs::PendingLayer6Job {
+                                &crate::db::unassigned_transactions::UnassignedTransactionRow {
                                     id: unassigned_id.clone(),
                                     observation_id: observation_id.clone(),
-                                    bank_name: bank_owned.clone(),
-                                    body_text: body_owned.clone(),
-                                    internal_date_seconds,
+                                    reason: reason_owned.clone(),
+                                    status: "open".to_string(),
+                                    created_at: None,
                                 },
                             )?;
-                        }
-                        true
-                    } else {
-                        false
-                    };
-                    tx.commit()?;
-                    Ok(inserted)
+                            // Same transaction, so the entry is never visible in
+                            // the review queue before its LLM job exists.
+                            if let ReviewRoute::AwaitLlm {
+                                internal_date_seconds,
+                            } = route
+                            {
+                                crate::db::layer6_jobs::insert(
+                                    &tx,
+                                    &crate::db::layer6_jobs::PendingLayer6Job {
+                                        id: unassigned_id.clone(),
+                                        observation_id: observation_id.clone(),
+                                        bank_name: bank_owned.clone(),
+                                        body_text: body_owned.clone(),
+                                        internal_date_seconds,
+                                    },
+                                )?;
+                            }
+                            true
+                        } else {
+                            false
+                        };
+                        tx.commit()?;
+                        Ok(inserted)
                     })
                 }
             })

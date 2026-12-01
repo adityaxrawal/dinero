@@ -29,7 +29,13 @@ pub async fn intake_email_statement<R: Runtime>(
                 msg_id,
                 e
             );
-            record_failure(pool, account_id, msg_id, format!("statement attachment: {e:#}")).await;
+            record_failure(
+                pool,
+                account_id,
+                msg_id,
+                format!("statement attachment: {e:#}"),
+            )
+            .await;
         }
     }
 }
@@ -101,10 +107,17 @@ async fn intake_attachment<R: Runtime>(
         origin: "email_scan".to_string(),
         issuer_hint,
     };
-    let st_tx = app.state::<crate::ingestion::queues::QueueHandles>().statement_tx.clone();
+    let st_tx = app
+        .state::<crate::ingestion::queues::QueueHandles>()
+        .statement_tx
+        .clone();
     if st_tx.send(job).await.is_err() {
         // The queued row and its PDF are recovered at the next launch.
-        tracing::error!("Statement Queue closed — msg_id='{}' file='{}' left for launch recovery", msg_id, filename);
+        tracing::error!(
+            "Statement Queue closed — msg_id='{}' file='{}' left for launch recovery",
+            msg_id,
+            filename
+        );
     }
     Ok(())
 }
@@ -126,7 +139,11 @@ async fn record_failure(pool: &Pool, account_id: &str, msg_id: &str, error: Stri
         Err(e) => Err(anyhow::anyhow!("pool error: {e}")),
     };
     if let Err(e) = written {
-        tracing::error!("Could not record failed statement email msg_id='{}': {:#}", msg_id, e);
+        tracing::error!(
+            "Could not record failed statement email msg_id='{}': {:#}",
+            msg_id,
+            e
+        );
     }
 }
 

@@ -41,7 +41,12 @@ static DISMISSED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 /// Warnings the app re-derives on its own after a restart (watchdog, RAM and
 /// clock checks). They are not persisted: a stored copy could outlive its
 /// cause, since nothing would clear it.
-const REDERIVED: &[&str] = &["gmail_sync_stale", "gmail_token_degraded", "low_ram", "clock_skew"];
+const REDERIVED: &[&str] = &[
+    "gmail_sync_stale",
+    "gmail_token_degraded",
+    "low_ram",
+    "clock_skew",
+];
 
 fn persisted(warning_type: &str) -> bool {
     !REDERIVED.contains(&warning_type)
@@ -50,7 +55,9 @@ fn persisted(warning_type: &str) -> bool {
 /// Loads persisted active warnings at startup, so a warning whose cause is
 /// still present (e.g. a failed backup) survives a restart.
 pub fn load_active(payloads: Vec<SystemWarningPayload>) {
-    let mut guard = ACTIVE_WARNINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = ACTIVE_WARNINGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let map = guard.get_or_insert_with(HashMap::new);
     for w in payloads.into_iter().filter(|w| persisted(&w.warning_type)) {
         map.entry(w.warning_type.clone()).or_insert(w);
@@ -58,12 +65,19 @@ pub fn load_active(payloads: Vec<SystemWarningPayload>) {
 }
 
 /// Mirrors an active-warning change to the database, if a pool is managed.
-fn persist<R: tauri::Runtime>(app: &tauri::AppHandle<R>, warning_type: &str, payload: Option<String>) {
+fn persist<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    warning_type: &str,
+    payload: Option<String>,
+) {
     use tauri::Manager;
     if !persisted(warning_type) {
         return;
     }
-    let Some(pool) = app.try_state::<deadpool_sqlite::Pool>().map(|p| p.inner().clone()) else {
+    let Some(pool) = app
+        .try_state::<deadpool_sqlite::Pool>()
+        .map(|p| p.inner().clone())
+    else {
         return;
     };
     let wt = warning_type.to_string();
@@ -83,7 +97,9 @@ fn persist<R: tauri::Runtime>(app: &tauri::AppHandle<R>, warning_type: &str, pay
 
 /// Loads persisted dismissals at startup, before any warning can be raised.
 pub fn load_dismissals(map: HashMap<String, String>) {
-    *DISMISSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(map);
+    *DISMISSED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(map);
 }
 
 /// Whether this exact warning has been dismissed.
@@ -117,12 +133,18 @@ pub fn emit_system_warning<R: tauri::Runtime>(
     warning: SystemWarningPayload,
 ) {
     {
-        let mut guard = ACTIVE_WARNINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = ACTIVE_WARNINGS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard
             .get_or_insert_with(HashMap::new)
             .insert(warning.warning_type.clone(), warning.clone());
     }
-    persist(app, &warning.warning_type, serde_json::to_string(&warning).ok());
+    persist(
+        app,
+        &warning.warning_type,
+        serde_json::to_string(&warning).ok(),
+    );
     if is_dismissed(&warning) {
         tracing::debug!(
             warning_type = warning.warning_type,
@@ -137,7 +159,9 @@ pub fn emit_system_warning<R: tauri::Runtime>(
 /// Clears a warning once its underlying condition is resolved.
 pub fn clear_system_warning<R: tauri::Runtime>(app: &tauri::AppHandle<R>, warning_type: &str) {
     {
-        let mut guard = ACTIVE_WARNINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = ACTIVE_WARNINGS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let removed = guard.as_mut().and_then(|map| map.remove(warning_type));
         // Callers clear on every successful cycle; a warning that is not
         // active needs no event or write.
@@ -147,7 +171,9 @@ pub fn clear_system_warning<R: tauri::Runtime>(app: &tauri::AppHandle<R>, warnin
     }
     persist(app, warning_type, None);
     {
-        let mut guard = DISMISSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard = DISMISSED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(map) = guard.as_mut() {
             map.remove(warning_type);
         }
@@ -260,7 +286,11 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        assert_eq!(rows.len(), 1, "only the non-re-derived warning is stored: {rows:?}");
+        assert_eq!(
+            rows.len(),
+            1,
+            "only the non-re-derived warning is stored: {rows:?}"
+        );
         assert!(rows[0].contains("persist_test_backup"));
 
         clear_system_warning(app.handle(), "persist_test_backup");
@@ -270,7 +300,10 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        assert!(stored(pool.clone()).await.is_empty(), "cleared warnings leave the table");
+        assert!(
+            stored(pool.clone()).await.is_empty(),
+            "cleared warnings leave the table"
+        );
         clear_system_warning(app.handle(), "gmail_sync_stale");
     }
 
@@ -285,8 +318,15 @@ mod tests {
         load_active(vec![w("reload_test_kept"), w("low_ram")]);
         let active = active_system_warnings();
         assert!(active.iter().any(|a| a.warning_type == "reload_test_kept"));
-        assert!(!active.iter().any(|a| a.warning_type == "low_ram" && a.message == "m"));
-        ACTIVE_WARNINGS.lock().unwrap().as_mut().unwrap().remove("reload_test_kept");
+        assert!(!active
+            .iter()
+            .any(|a| a.warning_type == "low_ram" && a.message == "m"));
+        ACTIVE_WARNINGS
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .remove("reload_test_kept");
     }
 
     use super::*;

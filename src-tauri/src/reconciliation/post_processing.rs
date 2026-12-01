@@ -118,7 +118,11 @@ pub fn run_post_processing(
         direction,
         *event_time_utc,
     ) {
-        tracing::warn!("Recurring-payment detection failed for transaction '{}': {}", transaction_id, e);
+        tracing::warn!(
+            "Recurring-payment detection failed for transaction '{}': {}",
+            transaction_id,
+            e
+        );
     }
 
     let current_merchant_normalized: Option<String> = conn

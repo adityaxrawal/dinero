@@ -112,13 +112,11 @@ pub const MENU_SPEC: &[SubmenuSpec] = &[
     },
     SubmenuSpec {
         title: "View",
-        entries: &[
-            EntrySpec::Custom(ItemSpec {
-                id: MENU_ID_REFRESH,
-                label: "Refresh",
-                accelerator: Some("CmdOrCtrl+R"),
-            }),
-        ],
+        entries: &[EntrySpec::Custom(ItemSpec {
+            id: MENU_ID_REFRESH,
+            label: "Refresh",
+            accelerator: Some("CmdOrCtrl+R"),
+        })],
     },
     SubmenuSpec {
         title: "Window",

@@ -196,9 +196,15 @@ fn recorrection_supersedes_the_serving_rule_and_keeps_it() {
     second.rule_payload_json = serde_json::json!({"regex": "NEW (.+)", "capture_group": 1});
     let id2 = upsert_variant(&conn, &second, Some("fb_1")).unwrap();
 
-    assert_eq!(id2, "r2", "a correction is stored beside the old rule, not over it");
+    assert_eq!(
+        id2, "r2",
+        "a correction is stored beside the old rule, not over it"
+    );
     assert_eq!(select_by_id(&conn, "r2").unwrap().unwrap().status, "active");
-    assert_eq!(select_by_id(&conn, "r1").unwrap().unwrap().status, "inactive");
+    assert_eq!(
+        select_by_id(&conn, "r1").unwrap().unwrap().status,
+        "inactive"
+    );
     let live = select_live_by_bank(&conn, "HDFC", "email").unwrap();
     assert_eq!(live.len(), 1);
     assert_eq!(live[0].rule_payload_json["regex"], "NEW (.+)");
@@ -211,7 +217,10 @@ fn recorrection_supersedes_the_serving_rule_and_keeps_it() {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert!(old.unwrap().contains(r"Rs (\\d+)"), "the displaced payload is logged");
+    assert!(
+        old.unwrap().contains(r"Rs (\\d+)"),
+        "the displaced payload is logged"
+    );
     assert_eq!(fb.as_deref(), Some("fb_1"));
 }
 
@@ -241,20 +250,42 @@ fn drift_rule_shadows_a_trusted_rule_instead_of_demoting_it() {
 
     let kept = select_by_id(&conn, "proven").unwrap().unwrap();
     assert_eq!((kept.status.as_str(), kept.success_count), ("trusted", 50));
-    assert_eq!(select_by_id(&conn, "drift").unwrap().unwrap().status, "pending");
+    assert_eq!(
+        select_by_id(&conn, "drift").unwrap().unwrap().status,
+        "pending"
+    );
     let live = select_live_by_bank(&conn, "HDFC", "email").unwrap();
-    assert_eq!(live.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["proven"]);
+    assert_eq!(
+        live.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(),
+        ["proven"]
+    );
 }
 
 #[test]
 fn cleanup_rule_becomes_a_challenger_not_the_serving_rule() {
     let conn = setup_db();
-    upsert_variant(&conn, &make_variant("user", "HDFC", "merchant", "h", "active"), None).unwrap();
-    upsert_variant(&conn, &automatic("cleanup", "h", "batch_cleanup", "at (.+)"), None).unwrap();
+    upsert_variant(
+        &conn,
+        &make_variant("user", "HDFC", "merchant", "h", "active"),
+        None,
+    )
+    .unwrap();
+    upsert_variant(
+        &conn,
+        &automatic("cleanup", "h", "batch_cleanup", "at (.+)"),
+        None,
+    )
+    .unwrap();
 
     let c = select_by_id(&conn, "cleanup").unwrap().unwrap();
-    assert_eq!((c.status.as_str(), c.success_count, c.failure_count), ("pending", 0, 0));
-    assert_eq!(select_by_id(&conn, "user").unwrap().unwrap().status, "active");
+    assert_eq!(
+        (c.status.as_str(), c.success_count, c.failure_count),
+        ("pending", 0, 0)
+    );
+    assert_eq!(
+        select_by_id(&conn, "user").unwrap().unwrap().status,
+        "active"
+    );
 }
 
 #[test]
@@ -265,12 +296,23 @@ fn a_user_correction_rule_is_never_displaced_automatically() {
     user.failure_count = 2;
     user.confidence = 4.0 / 6.0;
     upsert_variant(&conn, &user, None).unwrap();
-    upsert_variant(&conn, &automatic("cleanup", "h", "batch_cleanup", "at (.+)"), None).unwrap();
+    upsert_variant(
+        &conn,
+        &automatic("cleanup", "h", "batch_cleanup", "at (.+)"),
+        None,
+    )
+    .unwrap();
     for _ in 0..5 {
         record_success(&conn, "cleanup").unwrap();
     }
-    assert_eq!(select_by_id(&conn, "cleanup").unwrap().unwrap().status, "pending");
-    assert_eq!(select_by_id(&conn, "user").unwrap().unwrap().status, "active");
+    assert_eq!(
+        select_by_id(&conn, "cleanup").unwrap().unwrap().status,
+        "pending"
+    );
+    assert_eq!(
+        select_by_id(&conn, "user").unwrap().unwrap().status,
+        "active"
+    );
 }
 
 #[test]
@@ -284,8 +326,14 @@ fn a_challenger_takes_over_only_by_beating_the_serving_rule() {
     for _ in 0..5 {
         record_success(&conn, "c1").unwrap();
     }
-    assert_eq!(select_by_id(&conn, "c1").unwrap().unwrap().status, "pending");
-    assert_eq!(select_by_id(&conn, "perfect").unwrap().unwrap().status, "active");
+    assert_eq!(
+        select_by_id(&conn, "c1").unwrap().unwrap().status,
+        "pending"
+    );
+    assert_eq!(
+        select_by_id(&conn, "perfect").unwrap().unwrap().status,
+        "active"
+    );
 
     // A serving rule that has started failing loses to a challenger with a
     // better hit rate after three shadow successes.
@@ -297,10 +345,16 @@ fn a_challenger_takes_over_only_by_beating_the_serving_rule() {
     upsert_variant(&conn, &automatic("c2", "h2", "drift_llm", "on (.+)"), None).unwrap();
     record_success(&conn, "c2").unwrap();
     record_success(&conn, "c2").unwrap();
-    assert_eq!(select_by_id(&conn, "c2").unwrap().unwrap().status, "pending");
+    assert_eq!(
+        select_by_id(&conn, "c2").unwrap().unwrap().status,
+        "pending"
+    );
     record_success(&conn, "c2").unwrap();
     assert_eq!(select_by_id(&conn, "c2").unwrap().unwrap().status, "active");
-    assert_eq!(select_by_id(&conn, "slipping").unwrap().unwrap().status, "inactive");
+    assert_eq!(
+        select_by_id(&conn, "slipping").unwrap().unwrap().status,
+        "inactive"
+    );
 }
 
 // ── Revert is auditable ──────────────────────────────────────────────────────
@@ -437,14 +491,21 @@ fn pending_rule_is_promoted_by_agreeing_confirmations_and_not_by_disagreeing() {
     let conn = setup_db();
     let body = "Rs 250 debited from your account";
     let hash = crate::extraction::ladder::compute_template_hash(body);
-    let id = upsert_variant(&conn, &make_variant("v_shadow", "HDFC", "amount", &hash, "pending"), None)
-        .unwrap();
+    let id = upsert_variant(
+        &conn,
+        &make_variant("v_shadow", "HDFC", "amount", &hash, "pending"),
+        None,
+    )
+    .unwrap();
     let agree = crate::extraction::ladder::ExtractionResult {
         amount_minor: Some(25000),
         ..Default::default()
     };
     for _ in 0..3 {
-        assert_eq!(shadow_evaluate_pending(&conn, "HDFC", "email", body, &agree).unwrap(), 1);
+        assert_eq!(
+            shadow_evaluate_pending(&conn, "HDFC", "email", body, &agree).unwrap(),
+            1
+        );
     }
     assert_eq!(select_by_id(&conn, &id).unwrap().unwrap().status, "active");
 
@@ -464,7 +525,10 @@ fn pending_rule_is_promoted_by_agreeing_confirmations_and_not_by_disagreeing() {
     assert_eq!(rule.status, "inactive");
 
     // Other banks and templates are untouched.
-    assert_eq!(shadow_evaluate_pending(&conn, "ICICI", "email", body, &agree).unwrap(), 0);
+    assert_eq!(
+        shadow_evaluate_pending(&conn, "ICICI", "email", body, &agree).unwrap(),
+        0
+    );
 }
 
 // ── Review P2: a drift challenger is measured against the serving rule on the
@@ -492,8 +556,14 @@ fn a_drift_challenger_beats_a_serving_rule_that_stopped_matching() {
         shadow_evaluate_pending(&conn, "HDFC", "email", body, &confirmed).unwrap();
     }
     let proven = select_by_id(&conn, "proven").unwrap().unwrap();
-    assert_eq!((proven.status.as_str(), proven.failure_count), ("inactive", 3));
-    assert_eq!(select_by_id(&conn, "drift").unwrap().unwrap().status, "active");
+    assert_eq!(
+        (proven.status.as_str(), proven.failure_count),
+        ("inactive", 3)
+    );
+    assert_eq!(
+        select_by_id(&conn, "drift").unwrap().unwrap().status,
+        "active"
+    );
 
     // A user-confirmed serving rule is neither scored nor displaced.
     let body2 = "Paid Rs 99 on ZOMATO now";
@@ -513,5 +583,8 @@ fn a_drift_challenger_beats_a_serving_rule_that_stopped_matching() {
     }
     let user = select_by_id(&conn, "user").unwrap().unwrap();
     assert_eq!((user.status.as_str(), user.failure_count), ("active", 0));
-    assert_eq!(select_by_id(&conn, "drift2").unwrap().unwrap().status, "pending");
+    assert_eq!(
+        select_by_id(&conn, "drift2").unwrap().unwrap().status,
+        "pending"
+    );
 }

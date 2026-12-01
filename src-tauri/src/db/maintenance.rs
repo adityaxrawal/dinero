@@ -207,7 +207,10 @@ mod tests {
         let res = promote_verified_backup(&dir, &tmp, |_| Err(anyhow::anyhow!("bad")));
         assert!(res.is_err());
         assert!(!tmp.exists());
-        assert_eq!(std::fs::read_to_string(dir.join(DAILY_BACKUP_NAME)).unwrap(), "good");
+        assert_eq!(
+            std::fs::read_to_string(dir.join(DAILY_BACKUP_NAME)).unwrap(),
+            "good"
+        );
         assert!(!dir.join(format!("{DAILY_BACKUP_NAME}.1")).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -220,8 +223,14 @@ mod tests {
             std::fs::write(&tmp, i.to_string()).unwrap();
             promote_verified_backup(&dir, &tmp, |_| Ok(())).unwrap();
         }
-        assert_eq!(std::fs::read_to_string(dir.join(DAILY_BACKUP_NAME)).unwrap(), "9");
-        assert_eq!(std::fs::read_to_string(dir.join(format!("{DAILY_BACKUP_NAME}.6"))).unwrap(), "3");
+        assert_eq!(
+            std::fs::read_to_string(dir.join(DAILY_BACKUP_NAME)).unwrap(),
+            "9"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join(format!("{DAILY_BACKUP_NAME}.6"))).unwrap(),
+            "3"
+        );
         assert!(!dir.join(format!("{DAILY_BACKUP_NAME}.7")).exists());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), BACKUP_GENERATIONS);
         std::fs::remove_dir_all(&dir).unwrap();

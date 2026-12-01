@@ -110,7 +110,9 @@ pub fn app_recovery_mode(app: tauri::AppHandle) -> bool {
 /// Relaunches the app after a successful recovery-phrase restore.
 pub fn recovery_restart(app: tauri::AppHandle) -> Result<(), crate::error::AppError> {
     if app.try_state::<RecoveryMode>().is_none() {
-        return Err(crate::error::AppError::Validation("not in recovery mode".into()));
+        return Err(crate::error::AppError::Validation(
+            "not in recovery mode".into(),
+        ));
     }
     app.restart();
 }
@@ -120,7 +122,9 @@ pub fn recovery_restart(app: tauri::AppHandle) -> Result<(), crate::error::AppEr
 /// users without a recovery phrase.
 pub async fn recovery_reset_app_data(app: tauri::AppHandle) -> Result<(), crate::error::AppError> {
     if app.try_state::<RecoveryMode>().is_none() {
-        return Err(crate::error::AppError::Validation("not in recovery mode".into()));
+        return Err(crate::error::AppError::Validation(
+            "not in recovery mode".into(),
+        ));
     }
     let app_dir = app.path().app_data_dir().map_err(|e| {
         crate::error::AppError::Io(format!("Failed to resolve app data directory: {}", e))
@@ -656,8 +660,10 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
                 return Ok(PipelineOutcome::BlockedAwaitingInstrument(unprocessed_id));
             }
         };
-        let instrument_type =
-            crate::statements::metadata_extractor::classify_statement_instrument(&parse_result.pages, &meta);
+        let instrument_type = crate::statements::metadata_extractor::classify_statement_instrument(
+            &parse_result.pages,
+            &meta,
+        );
         (issuer, masked, instrument_type.to_string())
     };
     let instrument_id = match resolve_or_create_instrument(
@@ -673,7 +679,10 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
         // The statement's card is archived: hold it for the user's
         // confirmation like an unidentified one, never link it silently
         // (owner decision, audit A-2).
-        Err(e) if e.downcast_ref::<crate::db::instruments::InstrumentArchived>().is_some() => {
+        Err(e)
+            if e.downcast_ref::<crate::db::instruments::InstrumentArchived>()
+                .is_some() =>
+        {
             delete_orphaned_queued_row(stmt_id.as_deref(), pool).await;
             let unprocessed_id = uuid::Uuid::new_v4().to_string();
             let reason = "This statement belongs to an archived card or account. Unarchive it, or confirm a different instrument.";
@@ -689,7 +698,11 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
             .await
             .map_err(|e| anyhow::anyhow!("DB error creating awaiting_instrument row: {}", e))?;
             if let Ok(app_data_dir) = app.path().app_data_dir() {
-                let _ = crate::statements::pdf_storage::store_pdf(&app_data_dir, &unprocessed_id, bytes);
+                let _ = crate::statements::pdf_storage::store_pdf(
+                    &app_data_dir,
+                    &unprocessed_id,
+                    bytes,
+                );
             }
             let payload = serde_json::json!({
                 "statement_id": unprocessed_id,
@@ -698,7 +711,8 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
                 "reason": reason,
             });
             events::emit(events::INSTRUMENT_CONFIRMATION_REQUIRED, payload.clone());
-            app.emit(events::INSTRUMENT_CONFIRMATION_REQUIRED, payload).ok();
+            app.emit(events::INSTRUMENT_CONFIRMATION_REQUIRED, payload)
+                .ok();
             tracing::warn!(
                 "Statement Instrument Gate BLOCKED (instrument archived) — statement_id='{}'",
                 unprocessed_id
@@ -748,14 +762,8 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
 
     crate::statements::learned_rows::apply_learned_rules_to_rows(pool, &issuer, &mut rows).await;
 
-    let llm_rows = llm_rows_for_unparsed_pages(
-        &parse_result.pages,
-        &issuer,
-        pool,
-        app,
-        rows.len(),
-    )
-    .await;
+    let llm_rows =
+        llm_rows_for_unparsed_pages(&parse_result.pages, &issuer, pool, app, rows.len()).await;
     if !llm_rows.is_empty() {
         tracing::info!("LLM assist recovered {} additional rows", llm_rows.len());
         rows.extend(llm_rows);
@@ -899,12 +907,15 @@ pub async fn commit_staged_draft<R: tauri::Runtime>(
     // Any failure returns the draft to review. Ids are derived from the draft,
     // so committing again rewrites the same rows and dedupe skips observations
     // already booked (review H7).
-    let result = commit_claimed_draft(draft_id, &draft, edited_metadata, edited_rows, pool, app).await;
+    let result =
+        commit_claimed_draft(draft_id, &draft, edited_metadata, edited_rows, pool, app).await;
     if result.is_err() {
         if let Ok(conn) = pool.get().await {
             let id = draft_id.to_string();
             let _ = conn
-                .interact(move |c| crate::db::statement_drafts::update_status(c, &id, "pending_review"))
+                .interact(move |c| {
+                    crate::db::statement_drafts::update_status(c, &id, "pending_review")
+                })
                 .await;
         }
     }
@@ -962,97 +973,122 @@ async fn commit_claimed_draft<R: tauri::Runtime>(
         let itype = edited_metadata.instrument_type.clone();
         let issuer = edited_metadata.issuer_name.clone();
         let masked = edited_metadata.masked_identifier.clone();
-        conn.interact(move |c| -> anyhow::Result<(String, Vec<String>, Vec<String>)> {
-            c.execute_batch("BEGIN IMMEDIATE")?;
-            let result = (|| -> anyhow::Result<(String, Vec<String>, Vec<String>)> {
-                let instrument_id =
-                    crate::db::instruments::get_or_create_instrument(c, &itype, &issuer, &masked, None)?;
-                crate::statements::metadata_extractor::write_statement_row_sync(
-                    c,
-                    &stmt_id,
-                    &instrument_id,
-                    &itype,
-                    &meta,
-                    Some(&file_hash),
-                )?;
-                let entry_ids =
-                    crate::statements::row_extractor::insert_statement_entries_sync(c, &stmt_id, &rows)?;
-                let observations = build_all_observations(&stmt_id, &instrument_id, &rows, &entry_ids);
-                let stmt_id_for_obs = stmt_id.clone();
-                for obs in &observations {
-                let fmt = "%Y-%m-%d %H:%M:%S";
-                let event_time = chrono::NaiveDateTime::parse_from_str(&obs.event_time, fmt)
-                    .or_else(|_| {
-                        chrono::NaiveDateTime::parse_from_str(
-                            &format!("{} 00:00:00", obs.event_time),
-                            fmt,
+        conn.interact(
+            move |c| -> anyhow::Result<(String, Vec<String>, Vec<String>)> {
+                c.execute_batch("BEGIN IMMEDIATE")?;
+                let result = (|| -> anyhow::Result<(String, Vec<String>, Vec<String>)> {
+                    let instrument_id = crate::db::instruments::get_or_create_instrument(
+                        c, &itype, &issuer, &masked, None,
+                    )?;
+                    crate::statements::metadata_extractor::write_statement_row_sync(
+                        c,
+                        &stmt_id,
+                        &instrument_id,
+                        &itype,
+                        &meta,
+                        Some(&file_hash),
+                    )?;
+                    let entry_ids =
+                        crate::statements::row_extractor::insert_statement_entries_sync(
+                            c, &stmt_id, &rows,
+                        )?;
+                    let observations =
+                        build_all_observations(&stmt_id, &instrument_id, &rows, &entry_ids);
+                    let stmt_id_for_obs = stmt_id.clone();
+                    for obs in &observations {
+                        let fmt = "%Y-%m-%d %H:%M:%S";
+                        let event_time =
+                            chrono::NaiveDateTime::parse_from_str(&obs.event_time, fmt)
+                                .or_else(|_| {
+                                    chrono::NaiveDateTime::parse_from_str(
+                                        &format!("{} 00:00:00", obs.event_time),
+                                        fmt,
+                                    )
+                                })
+                                .ok();
+                        let row = TransactionObservationsRow {
+                            id: obs.id.clone(),
+                            canonical_transaction_id: None,
+                            source_pipeline: Some(obs.source_pipeline.clone()),
+                            source_record_id: Some(obs.source_record_id.clone()),
+                            source_message_id: None,
+                            source_thread_id: None,
+                            statement_id: Some(stmt_id_for_obs.clone()),
+                            statement_entry_id: Some(obs.source_record_id.clone()),
+                            instrument_id: Some(obs.instrument_id.clone()),
+                            direction: Some(obs.direction.clone()),
+                            amount: None,
+                            amount_minor: Some(obs.amount_minor),
+                            currency: Some(obs.currency.clone()),
+                            event_time,
+                            event_time_confidence: obs.event_time_confidence.clone(),
+                            posting_date: None,
+                            merchant_raw: obs.merchant_raw.clone(),
+                            merchant_normalized: None,
+                            reference_id: obs.reference_id.clone(),
+                            original_amount_minor: None,
+                            original_currency: None,
+                            exchange_rate: None,
+                            balance_after_transaction: None,
+                            timezone_at_ingestion: None,
+                            fingerprint: obs.fingerprint.clone(),
+                            extraction_method: Some("statement_row_parser".to_string()),
+                            confidence_score: obs.confidence_score,
+                            raw_payload_json: None,
+                            parser_version: None,
+                            emi_total_installments: obs.emi_total_installments,
+                            emi_installment_number: None,
+                            emi_original_amount_minor: obs.emi_original_amount_minor,
+                            channel: None,
+                            is_deleted: false,
+                            created_at: None,
+                            updated_at: None,
+                            rfc822_message_id: None,
+                        };
+                        crate::reconciliation::engine::ingest_observation(
+                            c,
+                            &row,
+                            crate::db::unassigned_transactions::MISSING_INSTRUMENT,
                         )
-                    })
-                    .ok();
-                let row = TransactionObservationsRow {
-                    id: obs.id.clone(),
-                    canonical_transaction_id: None,
-                    source_pipeline: Some(obs.source_pipeline.clone()),
-                    source_record_id: Some(obs.source_record_id.clone()),
-                    source_message_id: None,
-                    source_thread_id: None,
-                    statement_id: Some(stmt_id_for_obs.clone()),
-                    statement_entry_id: Some(obs.source_record_id.clone()),
-                    instrument_id: Some(obs.instrument_id.clone()),
-                    direction: Some(obs.direction.clone()),
-                    amount: None,
-                    amount_minor: Some(obs.amount_minor),
-                    currency: Some(obs.currency.clone()),
-                    event_time,
-                    event_time_confidence: obs.event_time_confidence.clone(),
-                    posting_date: None,
-                    merchant_raw: obs.merchant_raw.clone(),
-                    merchant_normalized: None,
-                    reference_id: obs.reference_id.clone(),
-                    original_amount_minor: None,
-                    original_currency: None,
-                    exchange_rate: None,
-                    balance_after_transaction: None,
-                    timezone_at_ingestion: None,
-                    fingerprint: obs.fingerprint.clone(),
-                    extraction_method: Some("statement_row_parser".to_string()),
-                    confidence_score: obs.confidence_score,
-                    raw_payload_json: None,
-                    parser_version: None,
-                    emi_total_installments: obs.emi_total_installments,
-                    emi_installment_number: None,
-                    emi_original_amount_minor: obs.emi_original_amount_minor,
-                    channel: None,
-                    is_deleted: false,
-                    created_at: None,
-                    updated_at: None,
-                    rfc822_message_id: None,
-                };
-                    crate::reconciliation::engine::ingest_observation(c, &row, crate::db::unassigned_transactions::MISSING_INSTRUMENT).map_err(|e| {
-                        anyhow::anyhow!("statement row {} could not be booked: {}", obs.source_record_id, e)
-                    })?;
-                }
-                c.execute(
-                    "INSERT OR IGNORE INTO unprocessed_statements \
+                        .map_err(|e| {
+                            anyhow::anyhow!(
+                                "statement row {} could not be booked: {}",
+                                obs.source_record_id,
+                                e
+                            )
+                        })?;
+                    }
+                    c.execute(
+                        "INSERT OR IGNORE INTO unprocessed_statements \
                      (id, statement_source_json, failure_type, failure_reason, status) \
                      VALUES (?1, '{}', 'staged_review', '', 'pending_review')",
-                    rusqlite::params![draft_id],
-                )?;
-                crate::db::unprocessed_statements::update_status(c, &draft_id, "resolved", Some(&stmt_id))?;
-                crate::db::statement_drafts::update_status(c, &draft_id, "committed")?;
-                Ok((instrument_id, entry_ids, observations.into_iter().map(|o| o.id).collect()))
-            })();
-            match result {
-                Ok(v) => {
-                    c.execute_batch("COMMIT")?;
-                    Ok(v)
+                        rusqlite::params![draft_id],
+                    )?;
+                    crate::db::unprocessed_statements::update_status(
+                        c,
+                        &draft_id,
+                        "resolved",
+                        Some(&stmt_id),
+                    )?;
+                    crate::db::statement_drafts::update_status(c, &draft_id, "committed")?;
+                    Ok((
+                        instrument_id,
+                        entry_ids,
+                        observations.into_iter().map(|o| o.id).collect(),
+                    ))
+                })();
+                match result {
+                    Ok(v) => {
+                        c.execute_batch("COMMIT")?;
+                        Ok(v)
+                    }
+                    Err(e) => {
+                        let _ = c.execute_batch("ROLLBACK");
+                        Err(e)
+                    }
                 }
-                Err(e) => {
-                    let _ = c.execute_batch("ROLLBACK");
-                    Err(e)
-                }
-            }
-        })
+            },
+        )
         .await
         .map_err(|e| anyhow::anyhow!("Interact error: {}", e))?
         .map_err(|e| e.context("statement commit rolled back — the draft was kept for review"))?
@@ -1060,16 +1096,22 @@ async fn commit_claimed_draft<R: tauri::Runtime>(
 
     // After the commit: these must not undo a booked statement if they fail.
     if !observation_ids.is_empty() {
-        tokio::spawn(crate::reconciliation::alert_worker::evaluate_alerts_for_observations(
-            pool.clone(),
-            app.clone(),
-            observation_ids,
-        ));
+        tokio::spawn(
+            crate::reconciliation::alert_worker::evaluate_alerts_for_observations(
+                pool.clone(),
+                app.clone(),
+                observation_ids,
+            ),
+        );
     }
     if let Err(e) =
         bill_classifier::classify_and_update(&instrument_id, &stmt_id, &meta, pool, Some(app)).await
     {
-        tracing::warn!("Bill classification failed after commit of '{}': {}", stmt_id, e);
+        tracing::warn!(
+            "Bill classification failed after commit of '{}': {}",
+            stmt_id,
+            e
+        );
     }
 
     let rows_extracted = entry_ids.len() as i64;
@@ -1338,7 +1380,9 @@ pub async fn statements_confirm_instrument(
         Some(confirmed),
         decrypted_password.as_deref(),
         "password_unlock",
-        Some(statement_id.clone()), None,)
+        Some(statement_id.clone()),
+        None,
+    )
     .await;
 
     match result {
@@ -1492,7 +1536,9 @@ pub async fn statements_submit_password(
                 None,
                 Some(&password),
                 "password_unlock",
-                Some(statement_id.clone()), None,)
+                Some(statement_id.clone()),
+                None,
+            )
             .await;
 
             match pipeline_result {
@@ -1508,7 +1554,11 @@ pub async fn statements_submit_password(
                     let orig_id = statement_id.clone();
                     conn.interact(move |c| {
                         if let Err(e) = crate::db::unprocessed_statements::delete(c, &orig_id) {
-                            tracing::error!("Failed to remove superseded unprocessed statement '{}': {}", orig_id, e);
+                            tracing::error!(
+                                "Failed to remove superseded unprocessed statement '{}': {}",
+                                orig_id,
+                                e
+                            );
                         }
                     })
                     .await
@@ -1728,7 +1778,9 @@ async fn retry_one_unprocessed(
         None,
         Some(&password),
         "password_unlock",
-        Some(statement_id.to_string()), None,)
+        Some(statement_id.to_string()),
+        None,
+    )
     .await;
 
     match pipeline_result {
@@ -1741,7 +1793,11 @@ async fn retry_one_unprocessed(
             let orig_id = statement_id.to_string();
             conn.interact(move |c| {
                 if let Err(e) = crate::db::unprocessed_statements::delete(c, &orig_id) {
-                    tracing::error!("Failed to remove superseded unprocessed statement '{}': {}", orig_id, e);
+                    tracing::error!(
+                        "Failed to remove superseded unprocessed statement '{}': {}",
+                        orig_id,
+                        e
+                    );
                 }
             })
             .await
@@ -2081,8 +2137,8 @@ pub async fn statements_commit_draft(
         pool.inner(),
         &app,
     )
-        .await
-        .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?;
+    .await
+    .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?;
 
     // What the engine did with each row, so the user can see matches and
     // duplicate checks instead of a bare "saved" (audit F8-5).
@@ -2110,7 +2166,11 @@ pub async fn statements_commit_draft(
         .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
         .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
 
-    Ok(StatementCommitResult { status: "committed", statement_id: stmt_id, summary })
+    Ok(StatementCommitResult {
+        status: "committed",
+        statement_id: stmt_id,
+        summary,
+    })
 }
 
 /// Typed response of `statements_commit_draft` (Phase 2 2.3), mirrored by
@@ -2151,7 +2211,9 @@ fn statement_commit_summary(
          WHERE o.statement_id = ?1 GROUP BY md.decision",
     )?;
     let (mut new, mut matched, mut needs_review) = (0i64, 0i64, 0i64);
-    for row in stmt.query_map([statement_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+    for row in stmt.query_map([statement_id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+    })? {
         let (decision, n) = row?;
         match decision.as_str() {
             "new_canonical" => new += n,
@@ -2337,16 +2399,24 @@ pub async fn reconciliation_clusters_resolve(
         // (audit F19-3). Best effort: the decision itself is already saved.
         let what = crate::db::activity_log::describe_observation(conn, &observation_id);
         let (outcome, summary) = if action == "confirm_match" {
-            ("matched", format!("Duplicate check: {what} matched to an existing transaction"))
+            (
+                "matched",
+                format!("Duplicate check: {what} matched to an existing transaction"),
+            )
         } else {
-            ("kept_separate", format!("Duplicate check: {what} kept as a separate transaction"))
+            (
+                "kept_separate",
+                format!("Duplicate check: {what} kept as a separate transaction"),
+            )
         };
         let _ = crate::db::activity_log::append(
             conn,
             "cluster",
             outcome,
             &summary,
-            Some(&serde_json::json!({ "cluster_id": cluster_id, "observation_id": observation_id })),
+            Some(
+                &serde_json::json!({ "cluster_id": cluster_id, "observation_id": observation_id }),
+            ),
         );
 
         // What happened, so the UI words it from the decision rather than
@@ -2367,7 +2437,10 @@ pub async fn reconciliation_clusters_resolve(
             .ok()
             .flatten()
         };
-        Ok::<ClusterResolution, crate::error::AppError>(ClusterResolution { decision, transaction_id })
+        Ok::<ClusterResolution, crate::error::AppError>(ClusterResolution {
+            decision,
+            transaction_id,
+        })
     })
     .await
     .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
@@ -2382,7 +2455,6 @@ pub struct ClusterResolution {
     /// The ledger transaction the email now belongs to (none when deferred).
     pub transaction_id: Option<String>,
 }
-
 
 #[derive(serde::Deserialize)]
 pub struct ManualTransactionPayload {
@@ -2480,8 +2552,13 @@ pub(crate) async fn create_manual_transaction<R: tauri::Runtime>(
                 updated_at: None,
                 rfc822_message_id: None,
             };
-            crate::reconciliation::engine::ingest_observation(conn, &obs_row, crate::db::unassigned_transactions::MISSING_INSTRUMENT).map(|res| res.1)
-                .map(|opt| opt.unwrap_or(crate::reconciliation::audit::DecisionType::NewCanonical))
+            crate::reconciliation::engine::ingest_observation(
+                conn,
+                &obs_row,
+                crate::db::unassigned_transactions::MISSING_INSTRUMENT,
+            )
+            .map(|res| res.1)
+            .map(|opt| opt.unwrap_or(crate::reconciliation::audit::DecisionType::NewCanonical))
         })
         .await
         .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
@@ -2777,16 +2854,11 @@ fn apply_transaction_update(
             }
         }
 
-        let existing_assocs =
-            crate::db::tags::select_by_transaction_id(conn, &tx_id.to_string())
-                .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
-        for assoc in existing_assocs {
-            crate::db::tags::delete_transaction_tag(
-                conn,
-                &assoc.transaction_id,
-                &assoc.tag_id,
-            )
+        let existing_assocs = crate::db::tags::select_by_transaction_id(conn, &tx_id.to_string())
             .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+        for assoc in existing_assocs {
+            crate::db::tags::delete_transaction_tag(conn, &assoc.transaction_id, &assoc.tag_id)
+                .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
         }
         for tag_id in tag_ids {
             crate::db::tags::insert_transaction_tag(
@@ -3315,7 +3387,6 @@ pub fn check_system_ram() -> Result<f64, crate::error::AppError> {
     Ok(total_ram_gb)
 }
 
-
 #[tauri::command]
 pub fn log_frontend_event(
     target: Option<String>,
@@ -3324,7 +3395,7 @@ pub fn log_frontend_event(
     data: Option<String>,
 ) {
     let t = target.as_deref().unwrap_or("frontend");
-    
+
     let mut log_content = format!("\n### [{}] {}\n", level.to_uppercase(), message);
     log_content.push_str(&format!("**Target**: `{}`\n", t));
 
@@ -3534,9 +3605,18 @@ mod tests {
     #[test]
     fn upload_errors_map_to_stable_codes() {
         use crate::error::AppError;
-        assert_eq!(super::upload_error_code(&AppError::Conflict("x".into())), "duplicate");
-        assert_eq!(super::upload_error_code(&AppError::FileAccessDenied("x".into())), "access_denied");
-        assert_eq!(super::upload_error_code(&AppError::Parse("duplicate".into())), "failed");
+        assert_eq!(
+            super::upload_error_code(&AppError::Conflict("x".into())),
+            "duplicate"
+        );
+        assert_eq!(
+            super::upload_error_code(&AppError::FileAccessDenied("x".into())),
+            "access_denied"
+        );
+        assert_eq!(
+            super::upload_error_code(&AppError::Parse("duplicate".into())),
+            "failed"
+        );
     }
 
     use super::*;
@@ -3636,118 +3716,228 @@ mod tests {
     /// with its reason (audit E-4). Every other registered command must call
     /// it, so a new write command cannot slip through by being left off a list.
     const UNGATED: &[(&str, &str)] = &[
-            ("analytics_pending_review_count", "read-only query"),
-            ("analytics_spend_trend", "read-only query"),
-            ("auth_get_consent_history", "read-only query"),
-            ("categories_list", "read-only query"),
-            ("dashboard_categories", "read-only query"),
-            ("dashboard_summary", "read-only query"),
-            ("dashboard_upcoming_bills", "read-only query"),
-            ("fetch_spending_limits", "read-only query"),
-            ("fetch_transaction_observations", "read-only query"),
-            ("fetch_transaction_source_log", "read-only query"),
-            ("fetch_transaction_tags", "read-only query"),
-            ("get_active_background_tasks", "read-only query"),
-            ("get_active_system_warnings", "read-only query"),
-            ("get_debug_metrics", "read-only query"),
-            ("get_health_report", "read-only query"),
-            ("instruments_get", "read-only query"),
-            ("instruments_list", "read-only query"),
-            ("is_gmail_connected", "read-only query"),
-            ("license_get_status", "read-only query"),
-            ("llm_get_active_model", "read-only query"),
-            ("llm_get_available_models", "read-only query"),
-            ("llm_get_downloaded_models", "read-only query"),
-            ("llm_get_hardware_info", "read-only query"),
-            ("merchant_cleanup_preview", "read-only query"),
-            ("merchant_cleanup_runs", "read-only query"),
-            ("onboarding_status", "read-only query"),
-            ("pipeline_status", "read-only query"),
-            ("reconciliation_clusters_get", "read-only query"),
-            ("reconciliation_clusters_list", "read-only query"),
-            ("reconciliation_get_unassigned_transactions", "read-only query"),
-            ("release_readiness_list_snapshots", "read-only query"),
-            ("scans_failed_count", "read-only query"),
-            ("scans_status", "read-only query"),
-            ("settings_get_background_sync_enabled", "read-only query"),
-            ("settings_get_connected_accounts", "read-only query"),
-            ("settings_get_launch_at_login", "read-only query"),
-            ("settings_get_low_battery_poll_threshold_percent", "read-only query"),
-            ("settings_get_menu_bar_extra_enabled", "read-only query"),
-            ("settings_get_network_activity", "read-only query"),
-            ("settings_known_bank_names", "read-only query"),
-            ("settings_learned_rules_list", "read-only query"),
-            ("settings_pdf_passwords_list", "read-only query"),
-            ("settings_sender_overrides_list", "read-only query"),
-            ("statements_get_draft", "read-only query"),
-            ("statements_get_draft_pdf", "read-only query"),
-            ("statements_get_entries", "read-only query"),
-            ("statements_get_pdf", "read-only query"),
-            ("statements_list", "read-only query"),
-            ("statements_list_unprocessed", "read-only query"),
-            ("tags_list", "read-only query"),
-            ("transactions_get", "read-only query"),
-            ("transactions_get_emi_group", "read-only query"),
-            ("transactions_list", "read-only query"),
-            ("transactions_search", "read-only query"),
-            ("transactions_export_csv", "read-only export of the user's own data: never held hostage"),
-            ("instrument_rules_list", "read-only query"),
-            ("skipped_emails_list", "read-only query"),
-            ("activity_list", "read-only query"),
-            ("reconciliation_preview_recheck", "read-only query"),
-            ("sync_poll_status", "read-only query"),
-            ("check_backend_status", "read-only query"),
-            ("check_system_ram", "read-only query"),
-            ("auth_get_recovery_phrase", "read-only query"),
-            ("license_activate", "licensing itself: must work while locked to (re)activate, restore or pay"),
-            ("license_deactivate", "licensing itself: must work while locked to (re)activate, restore or pay"),
-            ("license_refresh", "licensing itself: must work while locked to (re)activate, restore or pay"),
-            ("license_restore", "licensing itself: must work while locked to (re)activate, restore or pay"),
-            ("billing_start_checkout", "licensing itself: must work while locked to (re)activate, restore or pay"),
-            ("app_recovery_mode", "recovery and backup: the user's way out, never held hostage"),
-            ("auth_restore_from_recovery_phrase", "recovery and backup: the user's way out, never held hostage"),
-            ("db_restore_backup", "recovery and backup: the user's way out, never held hostage"),
-            ("recovery_restart", "recovery and backup: the user's way out, never held hostage"),
-            ("settings_export_backup", "recovery and backup: the user's way out, never held hostage"),
-            ("record_consent_event", "consent and diagnostics records, not financial data"),
-            ("log_frontend_event", "consent and diagnostics records, not financial data"),
-            ("log_renderer_error", "consent and diagnostics records, not financial data"),
-            ("export_logs", "consent and diagnostics records, not financial data"),
-            ("submit_user_feedback", "consent and diagnostics records, not financial data"),
-            ("release_readiness_capture_snapshot", "consent and diagnostics records, not financial data"),
-            ("settings_dismiss_system_warning", "consent and diagnostics records, not financial data"),
-            ("llm_set_active_model", "app/machine preference, not ledger data"),
-            ("llm_set_ram_override", "app/machine preference, not ledger data"),
-            ("llm_set_parallel_slots", "app/machine preference, not ledger data"),
-            ("llm_download_model", "app/machine preference, not ledger data"),
-            ("llm_delete_model", "app/machine preference, not ledger data"),
-            ("llm_cancel_download", "app/machine preference, not ledger data"),
-            ("settings_set_background_sync_enabled", "app/machine preference, not ledger data"),
-            ("settings_set_launch_at_login", "app/machine preference, not ledger data"),
-            ("settings_set_low_battery_poll_threshold_percent", "app/machine preference, not ledger data"),
-            ("settings_set_menu_bar_extra_enabled", "app/machine preference, not ledger data"),
-            ("updater_confirm_install", "app/machine preference, not ledger data"),
-            ("scans_cancel", "stops or pauses work rather than starting it"),
-            ("merchant_cleanup_cancel", "stops or pauses work rather than starting it"),
-            ("debug_audit_scan_coverage", "debug-build diagnostics"),
-            ("debug_fetch_audit_log", "debug-build diagnostics"),
-            ("debug_fetch_parse_errors", "debug-build diagnostics"),
-            ("debug_fetch_reconciliation_clusters", "debug-build diagnostics"),
-            ("debug_fetch_unprocessed_statements", "debug-build diagnostics"),
-            ("debug_get_pipeline_state", "debug-build diagnostics"),
-            ("debug_set_gmail_poll_paused", "debug-build diagnostics"),
-            ("debug_set_scan_queue_paused", "debug-build diagnostics"),
+        ("analytics_pending_review_count", "read-only query"),
+        ("analytics_spend_trend", "read-only query"),
+        ("auth_get_consent_history", "read-only query"),
+        ("categories_list", "read-only query"),
+        ("dashboard_categories", "read-only query"),
+        ("dashboard_summary", "read-only query"),
+        ("dashboard_upcoming_bills", "read-only query"),
+        ("fetch_spending_limits", "read-only query"),
+        ("fetch_transaction_observations", "read-only query"),
+        ("fetch_transaction_source_log", "read-only query"),
+        ("fetch_transaction_tags", "read-only query"),
+        ("get_active_background_tasks", "read-only query"),
+        ("get_active_system_warnings", "read-only query"),
+        ("get_debug_metrics", "read-only query"),
+        ("get_health_report", "read-only query"),
+        ("instruments_get", "read-only query"),
+        ("instruments_list", "read-only query"),
+        ("is_gmail_connected", "read-only query"),
+        ("license_get_status", "read-only query"),
+        ("llm_get_active_model", "read-only query"),
+        ("llm_get_available_models", "read-only query"),
+        ("llm_get_downloaded_models", "read-only query"),
+        ("llm_get_hardware_info", "read-only query"),
+        ("merchant_cleanup_preview", "read-only query"),
+        ("merchant_cleanup_runs", "read-only query"),
+        ("onboarding_status", "read-only query"),
+        ("pipeline_status", "read-only query"),
+        ("reconciliation_clusters_get", "read-only query"),
+        ("reconciliation_clusters_list", "read-only query"),
+        (
+            "reconciliation_get_unassigned_transactions",
+            "read-only query",
+        ),
+        ("release_readiness_list_snapshots", "read-only query"),
+        ("scans_failed_count", "read-only query"),
+        ("scans_status", "read-only query"),
+        ("settings_get_background_sync_enabled", "read-only query"),
+        ("settings_get_connected_accounts", "read-only query"),
+        ("settings_get_launch_at_login", "read-only query"),
+        (
+            "settings_get_low_battery_poll_threshold_percent",
+            "read-only query",
+        ),
+        ("settings_get_menu_bar_extra_enabled", "read-only query"),
+        ("settings_get_network_activity", "read-only query"),
+        ("settings_known_bank_names", "read-only query"),
+        ("settings_learned_rules_list", "read-only query"),
+        ("settings_pdf_passwords_list", "read-only query"),
+        ("settings_sender_overrides_list", "read-only query"),
+        ("statements_get_draft", "read-only query"),
+        ("statements_get_draft_pdf", "read-only query"),
+        ("statements_get_entries", "read-only query"),
+        ("statements_get_pdf", "read-only query"),
+        ("statements_list", "read-only query"),
+        ("statements_list_unprocessed", "read-only query"),
+        ("tags_list", "read-only query"),
+        ("transactions_get", "read-only query"),
+        ("transactions_get_emi_group", "read-only query"),
+        ("transactions_list", "read-only query"),
+        ("transactions_search", "read-only query"),
+        (
+            "transactions_export_csv",
+            "read-only export of the user's own data: never held hostage",
+        ),
+        ("instrument_rules_list", "read-only query"),
+        ("skipped_emails_list", "read-only query"),
+        ("activity_list", "read-only query"),
+        ("reconciliation_preview_recheck", "read-only query"),
+        ("sync_poll_status", "read-only query"),
+        ("check_backend_status", "read-only query"),
+        ("check_system_ram", "read-only query"),
+        ("auth_get_recovery_phrase", "read-only query"),
+        (
+            "license_activate",
+            "licensing itself: must work while locked to (re)activate, restore or pay",
+        ),
+        (
+            "license_deactivate",
+            "licensing itself: must work while locked to (re)activate, restore or pay",
+        ),
+        (
+            "license_refresh",
+            "licensing itself: must work while locked to (re)activate, restore or pay",
+        ),
+        (
+            "license_restore",
+            "licensing itself: must work while locked to (re)activate, restore or pay",
+        ),
+        (
+            "billing_start_checkout",
+            "licensing itself: must work while locked to (re)activate, restore or pay",
+        ),
+        (
+            "app_recovery_mode",
+            "recovery and backup: the user's way out, never held hostage",
+        ),
+        (
+            "auth_restore_from_recovery_phrase",
+            "recovery and backup: the user's way out, never held hostage",
+        ),
+        (
+            "db_restore_backup",
+            "recovery and backup: the user's way out, never held hostage",
+        ),
+        (
+            "recovery_restart",
+            "recovery and backup: the user's way out, never held hostage",
+        ),
+        (
+            "settings_export_backup",
+            "recovery and backup: the user's way out, never held hostage",
+        ),
+        (
+            "record_consent_event",
+            "consent and diagnostics records, not financial data",
+        ),
+        (
+            "log_frontend_event",
+            "consent and diagnostics records, not financial data",
+        ),
+        (
+            "log_renderer_error",
+            "consent and diagnostics records, not financial data",
+        ),
+        (
+            "export_logs",
+            "consent and diagnostics records, not financial data",
+        ),
+        (
+            "submit_user_feedback",
+            "consent and diagnostics records, not financial data",
+        ),
+        (
+            "release_readiness_capture_snapshot",
+            "consent and diagnostics records, not financial data",
+        ),
+        (
+            "settings_dismiss_system_warning",
+            "consent and diagnostics records, not financial data",
+        ),
+        (
+            "llm_set_active_model",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "llm_set_ram_override",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "llm_set_parallel_slots",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "llm_download_model",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "llm_delete_model",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "llm_cancel_download",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "settings_set_background_sync_enabled",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "settings_set_launch_at_login",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "settings_set_low_battery_poll_threshold_percent",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "settings_set_menu_bar_extra_enabled",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "updater_confirm_install",
+            "app/machine preference, not ledger data",
+        ),
+        (
+            "scans_cancel",
+            "stops or pauses work rather than starting it",
+        ),
+        (
+            "merchant_cleanup_cancel",
+            "stops or pauses work rather than starting it",
+        ),
+        ("debug_audit_scan_coverage", "debug-build diagnostics"),
+        ("debug_fetch_audit_log", "debug-build diagnostics"),
+        ("debug_fetch_parse_errors", "debug-build diagnostics"),
+        (
+            "debug_fetch_reconciliation_clusters",
+            "debug-build diagnostics",
+        ),
+        (
+            "debug_fetch_unprocessed_statements",
+            "debug-build diagnostics",
+        ),
+        ("debug_get_pipeline_state", "debug-build diagnostics"),
+        ("debug_set_gmail_poll_paused", "debug-build diagnostics"),
+        ("debug_set_scan_queue_paused", "debug-build diagnostics"),
     ];
 
     #[test]
     fn test_write_commands_check_license_locked() {
-        let caps: serde_json::Value = serde_json::from_str(include_str!("../../capabilities/app-commands.json"))
-            .expect("generated capability file");
+        let caps: serde_json::Value =
+            serde_json::from_str(include_str!("../../capabilities/app-commands.json"))
+                .expect("generated capability file");
         let commands: Vec<String> = caps["permissions"]
             .as_array()
             .unwrap()
             .iter()
-            .filter_map(|p| p.as_str()?.strip_prefix("allow-").map(|c| c.replace('-', "_")))
+            .filter_map(|p| {
+                p.as_str()?
+                    .strip_prefix("allow-")
+                    .map(|c| c.replace('-', "_"))
+            })
             .collect();
         assert!(commands.len() > 100, "capability file looks incomplete");
 
@@ -3756,7 +3946,8 @@ mod tests {
             body.contains("assert_write_allowed")
                 || GATE_ENFORCING_DELEGATES.iter().any(|delegate| {
                     body.contains(delegate)
-                        && find_function_body(delegate).is_some_and(|d| d.contains("assert_write_allowed"))
+                        && find_function_body(delegate)
+                            .is_some_and(|d| d.contains("assert_write_allowed"))
                 })
         };
 
@@ -3779,7 +3970,10 @@ mod tests {
                 problems.push(format!("{name}: on UNGATED but not a registered command"));
             }
         }
-        assert!(problems.is_empty(), "write-gate coverage problems: {problems:#?}");
+        assert!(
+            problems.is_empty(),
+            "write-gate coverage problems: {problems:#?}"
+        );
     }
 
     #[test]
@@ -4074,11 +4268,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let ok = dir.join("ok.pdf");
         std::fs::write(&ok, b"%PDF-1.4 small").unwrap();
-        assert_eq!(read_upload(ok.to_str().unwrap()).unwrap(), b"%PDF-1.4 small");
+        assert_eq!(
+            read_upload(ok.to_str().unwrap()).unwrap(),
+            b"%PDF-1.4 small"
+        );
 
         let big = dir.join("big.pdf");
         let f = std::fs::File::create(&big).unwrap();
-        f.set_len(crate::statements::validator::MAX_PDF_BYTES as u64 + 1).unwrap();
+        f.set_len(crate::statements::validator::MAX_PDF_BYTES as u64 + 1)
+            .unwrap();
         assert!(matches!(
             read_upload(big.to_str().unwrap()),
             Err(crate::error::AppError::FileTooLarge(_))
@@ -4240,9 +4438,14 @@ mod tests {
     fn test_statement_commit_summary_counts_engine_decisions() {
         let c = crate::db::test_helpers::setup_test_db();
         c.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
-        for (i, decision) in ["new_canonical", "new_canonical", "auto_matched_scored", "ambiguous_pending"]
-            .iter()
-            .enumerate()
+        for (i, decision) in [
+            "new_canonical",
+            "new_canonical",
+            "auto_matched_scored",
+            "ambiguous_pending",
+        ]
+        .iter()
+        .enumerate()
         {
             c.execute(
                 "INSERT INTO transaction_observations (id, source_pipeline, source_record_id, statement_id) \
@@ -4267,7 +4470,12 @@ mod tests {
         let summary = super::statement_commit_summary(&c, "st1").unwrap();
         assert_eq!(
             summary,
-            super::StatementCommitSummary { new: 2, matched: 1, needs_review: 1, skipped: 1 }
+            super::StatementCommitSummary {
+                new: 2,
+                matched: 1,
+                needs_review: 1,
+                skipped: 1
+            }
         );
     }
 
@@ -4504,7 +4712,10 @@ mod tests {
             app.handle(),
         )
         .await;
-        assert!(refused.unwrap_err().to_string().contains("statement_partial"));
+        assert!(refused
+            .unwrap_err()
+            .to_string()
+            .contains("statement_partial"));
 
         commit_staged_draft(
             "draft_partial",
@@ -4708,18 +4919,34 @@ mod tests {
         seed_test_draft(&pool, "draft_h7", "inst_h7", "7777").await;
 
         let (a, b) = tokio::join!(
-            commit_staged_draft("draft_h7", edited_metadata_fixture(), edited_rows_fixture(), false, &pool, app.handle()),
-            commit_staged_draft("draft_h7", edited_metadata_fixture(), edited_rows_fixture(), false, &pool, app.handle()),
+            commit_staged_draft(
+                "draft_h7",
+                edited_metadata_fixture(),
+                edited_rows_fixture(),
+                false,
+                &pool,
+                app.handle()
+            ),
+            commit_staged_draft(
+                "draft_h7",
+                edited_metadata_fixture(),
+                edited_rows_fixture(),
+                false,
+                &pool,
+                app.handle()
+            ),
         );
         assert_eq!([a.is_ok(), b.is_ok()].iter().filter(|ok| **ok).count(), 1);
         let first_id = a.or(b).unwrap();
 
         // Simulate a commit that failed part-way and was returned to review.
         let conn = pool.get().await.unwrap();
-        conn.interact(|c| crate::db::statement_drafts::update_status(c, "draft_h7", "pending_review"))
-            .await
-            .unwrap()
-            .unwrap();
+        conn.interact(|c| {
+            crate::db::statement_drafts::update_status(c, "draft_h7", "pending_review")
+        })
+        .await
+        .unwrap()
+        .unwrap();
         let second_id = commit_staged_draft(
             "draft_h7",
             edited_metadata_fixture(),
@@ -4730,7 +4957,10 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(first_id, second_id, "statement id is derived from the draft");
+        assert_eq!(
+            first_id, second_id,
+            "statement id is derived from the draft"
+        );
 
         let sid = second_id.clone();
         let (stmts, entries, obs): (i64, i64, i64) = conn
@@ -4777,7 +5007,15 @@ mod tests {
         bad.merchant_raw = "BOOM".into();
         bad.amount_minor = 777;
         rows.push(bad);
-        let res = commit_staged_draft("draft_rb", edited_metadata_fixture(), rows, false, &pool, app.handle()).await;
+        let res = commit_staged_draft(
+            "draft_rb",
+            edited_metadata_fixture(),
+            rows,
+            false,
+            &pool,
+            app.handle(),
+        )
+        .await;
         assert!(res.is_err());
 
         let (stmts, entries, obs, status): (i64, i64, i64, String) = conn
@@ -4787,13 +5025,21 @@ mod tests {
                     n("SELECT COUNT(*) FROM statements WHERE parse_status = 'parsed'"),
                     n("SELECT COUNT(*) FROM statement_entries"),
                     n("SELECT COUNT(*) FROM transaction_observations"),
-                    c.query_row("SELECT status FROM statement_drafts WHERE id = 'draft_rb'", [], |r| r.get(0))
-                        .unwrap(),
+                    c.query_row(
+                        "SELECT status FROM statement_drafts WHERE id = 'draft_rb'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap(),
                 )
             })
             .await
             .unwrap();
-        assert_eq!((stmts, entries, obs), (0, 0, 0), "nothing may be half-booked");
+        assert_eq!(
+            (stmts, entries, obs),
+            (0, 0, 0),
+            "nothing may be half-booked"
+        );
         assert_eq!(status, "pending_review");
     }
 
@@ -4804,9 +5050,13 @@ mod tests {
         let conn = crate::db::test_helpers::setup_test_db();
         let tx_id = uuid::Uuid::new_v4();
         conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
-        conn.execute("INSERT INTO transactions (id, amount_minor) VALUES (?1, 100)", [tx_id.to_string()])
+        conn.execute(
+            "INSERT INTO transactions (id, amount_minor) VALUES (?1, 100)",
+            [tx_id.to_string()],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO tags (id, name) VALUES ('t_old', 'old')", [])
             .unwrap();
-        conn.execute("INSERT INTO tags (id, name) VALUES ('t_old', 'old')", []).unwrap();
         conn.execute(
             "INSERT INTO transaction_tags (transaction_id, tag_id) VALUES (?1, 't_old')",
             [tx_id.to_string()],
@@ -4842,7 +5092,11 @@ mod tests {
             .unwrap()
             .map(|r| r.unwrap())
             .collect();
-        assert_eq!(tags, vec!["t_old".to_string()], "old tags survive a failed edit");
+        assert_eq!(
+            tags,
+            vec!["t_old".to_string()],
+            "old tags survive a failed edit"
+        );
     }
 
     #[test]
@@ -4855,10 +5109,17 @@ mod tests {
             [],
         )
         .unwrap();
-        assert_eq!(crate::db::statement_drafts::reset_stuck_committing(&conn).unwrap(), 1);
+        assert_eq!(
+            crate::db::statement_drafts::reset_stuck_committing(&conn).unwrap(),
+            1
+        );
         let status = |id: &str| -> String {
-            conn.query_row("SELECT status FROM statement_drafts WHERE id = ?1", [id], |r| r.get(0))
-                .unwrap()
+            conn.query_row(
+                "SELECT status FROM statement_drafts WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap()
         };
         assert_eq!(status("d1"), "pending_review");
         assert_eq!(status("d2"), "committed");

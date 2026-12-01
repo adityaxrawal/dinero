@@ -54,7 +54,11 @@ pub fn llm_ram_eligible<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
 /// RAM alone was used before, so machines without a model parked every ladder
 /// miss as an LLM job that could never succeed.
 pub fn llm_ready<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    llm_ram_eligible(app) && app.path().app_data_dir().is_ok_and(|dir| any_model_downloaded(&dir))
+    llm_ram_eligible(app)
+        && app
+            .path()
+            .app_data_dir()
+            .is_ok_and(|dir| any_model_downloaded(&dir))
 }
 
 /// Why Layer 6 can or cannot run, for the UI: `ready`, `no_model` (eligible
@@ -63,7 +67,11 @@ pub fn llm_ready<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
 pub fn llm_state<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> &'static str {
     if !llm_ram_eligible(app) {
         "ineligible"
-    } else if app.path().app_data_dir().is_ok_and(|dir| any_model_downloaded(&dir)) {
+    } else if app
+        .path()
+        .app_data_dir()
+        .is_ok_and(|dir| any_model_downloaded(&dir))
+    {
         "ready"
     } else {
         "no_model"
@@ -172,7 +180,10 @@ mod tests {
         handle.manage(compute_llm_eligibility(4.0));
         handle.manage(LlmRamOverride::default());
         assert!(!llm_ram_eligible(handle));
-        handle.state::<LlmRamOverride>().0.store(true, Ordering::Relaxed);
+        handle
+            .state::<LlmRamOverride>()
+            .0
+            .store(true, Ordering::Relaxed);
         assert!(llm_ram_eligible(handle));
     }
 

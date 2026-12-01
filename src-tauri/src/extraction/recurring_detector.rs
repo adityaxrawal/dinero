@@ -264,8 +264,16 @@ mod tests {
         insert_occurrence(&conn, "tx_3", 49900, "2026-05-15");
         let event_time =
             NaiveDateTime::parse_from_str("2026-05-15 10:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
-        detect_and_update_recurring(&conn, "inst_1", Some("merch_1"), "tx_3", 49900, "debit", event_time)
-            .unwrap();
+        detect_and_update_recurring(
+            &conn,
+            "inst_1",
+            Some("merch_1"),
+            "tx_3",
+            49900,
+            "debit",
+            event_time,
+        )
+        .unwrap();
         assert!(
             recurring_payments::find_by_instrument_and_merchant(&conn, "inst_1", "merch_1")
                 .unwrap()

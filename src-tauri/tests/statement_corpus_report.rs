@@ -40,12 +40,17 @@ async fn report_statement_corpus() {
                 }
             }
             if password.is_none() {
-                println!("CORPUS #{i}: password-protected (set DINERO_CORPUS_PASSWORDS to read it)");
+                println!(
+                    "CORPUS #{i}: password-protected (set DINERO_CORPUS_PASSWORDS to read it)"
+                );
                 continue;
             }
         }
         match parse_in_memory_with_password(&bytes, password.as_deref()).await {
-            Err(e) => println!("CORPUS #{i}: did not open ({})", e.to_string().lines().next().unwrap_or("")),
+            Err(e) => println!(
+                "CORPUS #{i}: did not open ({})",
+                e.to_string().lines().next().unwrap_or("")
+            ),
             Ok(parsed) => {
                 let rows = extract_rows(&parsed.pages).unwrap_or_default();
                 let missed = missed_lines(&parsed.pages);

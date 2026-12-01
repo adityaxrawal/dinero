@@ -142,10 +142,15 @@ pub fn upsert_variant(
 
     // An identical live rule is already there: nothing to add.
     let live = live_variants(conn, &parent_id, &v.template_hash)?;
-    if let Some(same) = live.iter().find(|l| l.rule_payload_json == v.rule_payload_json) {
+    if let Some(same) = live
+        .iter()
+        .find(|l| l.rule_payload_json == v.rule_payload_json)
+    {
         return Ok(same.id.clone());
     }
-    let serving = live.iter().find(|l| l.status == "active" || l.status == "trusted");
+    let serving = live
+        .iter()
+        .find(|l| l.status == "active" || l.status == "trusted");
     let challenger = live.iter().find(|l| l.status == "pending");
 
     let mut stored = v.clone();
@@ -232,7 +237,15 @@ fn set_inactive(conn: &Connection, v: &FieldRuleVariant, reason: &str) -> Result
          WHERE id = ?1",
         params![v.id],
     )?;
-    insert_change_log(conn, Some(&v.id), "reverted", Some(&v.rule_payload_json), None, None, reason)
+    insert_change_log(
+        conn,
+        Some(&v.id),
+        "reverted",
+        Some(&v.rule_payload_json),
+        None,
+        None,
+        reason,
+    )
 }
 
 /// Promotes a challenger that has beaten the serving variant (review P2).
@@ -254,14 +267,20 @@ fn promote_challenger_if_better(conn: &Connection, id: &str) -> Result<()> {
         |r| r.get(0),
     )?;
     let live = live_variants(conn, &parent_id, &challenger.template_hash)?;
-    let Some(incumbent) = live.iter().find(|l| l.status == "active" || l.status == "trusted")
+    let Some(incumbent) = live
+        .iter()
+        .find(|l| l.status == "active" || l.status == "trusted")
     else {
         return Ok(());
     };
     if incumbent.learned_from == "user_edit" || challenger.confidence <= incumbent.confidence {
         return Ok(());
     }
-    set_inactive(conn, incumbent, "outperformed by a challenger in shadow evaluation")?;
+    set_inactive(
+        conn,
+        incumbent,
+        "outperformed by a challenger in shadow evaluation",
+    )?;
     conn.execute(
         "UPDATE field_rule_variants SET status = 'active', updated_at = CURRENT_TIMESTAMP
          WHERE id = ?1",
@@ -388,7 +407,10 @@ fn score_serving_in_shadow(
         |r| r.get(0),
     )?;
     let live = live_variants(conn, &parent_id, &challenger.template_hash)?;
-    let Some(serving) = live.iter().find(|l| l.status == "active" || l.status == "trusted") else {
+    let Some(serving) = live
+        .iter()
+        .find(|l| l.status == "active" || l.status == "trusted")
+    else {
         return Ok(());
     };
     if serving.learned_from == "user_edit" {

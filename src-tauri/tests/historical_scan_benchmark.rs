@@ -38,9 +38,7 @@ fn test_lock() -> &'static Mutex<()> {
 }
 
 fn mock_app() -> AppHandle<tauri::test::MockRuntime> {
-    let app = mock_builder()
-        .build(mock_context(noop_assets()))
-        .unwrap();
+    let app = mock_builder().build(mock_context(noop_assets())).unwrap();
     app.handle().clone()
 }
 

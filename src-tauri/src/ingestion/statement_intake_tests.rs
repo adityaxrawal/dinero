@@ -5,19 +5,25 @@ use tauri::test::{mock_builder, mock_context};
 /// leaves no `statements` row (which would mark the email processed).
 #[tokio::test]
 async fn failed_attachment_fetch_is_recorded_for_retry() {
-    let app = mock_builder().build(mock_context(tauri::test::noop_assets())).unwrap();
+    let app = mock_builder()
+        .build(mock_context(tauri::test::noop_assets()))
+        .unwrap();
     let dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let pool = crate::db::init_db(dir.join("t.db")).await.unwrap();
 
     let mut server = mockito::Server::new_async().await;
     let _fetch = server
-        .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages/msg_1/attachments/".into()))
+        .mock(
+            "GET",
+            mockito::Matcher::Regex("^/gmail/v1/users/me/messages/msg_1/attachments/".into()),
+        )
         .match_query(mockito::Matcher::Any)
         .with_status(404)
         .create_async()
         .await;
-    let client = GmailClient::new_with_base_url("fake_token".into(), pool.clone(), server.url(), None);
+    let client =
+        GmailClient::new_with_base_url("fake_token".into(), pool.clone(), server.url(), None);
     let attachments = vec![PdfAttachmentMeta {
         attachment_id: Some("att_1".into()),
         filename: "statement.pdf".into(),
@@ -26,7 +32,16 @@ async fn failed_attachment_fetch_is_recorded_for_retry() {
         inline_bytes: None,
     }];
 
-    intake_email_statement(app.handle(), &pool, &client, "acc", "msg_1", &attachments, None).await;
+    intake_email_statement(
+        app.handle(),
+        &pool,
+        &client,
+        "acc",
+        "msg_1",
+        &attachments,
+        None,
+    )
+    .await;
 
     let (failed, statements): (Vec<String>, i64) = pool
         .get()

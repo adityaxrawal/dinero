@@ -12,8 +12,8 @@ use crate::reconciliation::scorer::{score_candidates, ScoredCandidate};
 use anyhow::Result;
 use rusqlite::Connection;
 
-use serde::{Deserialize, Serialize};
 use crate::db::transaction_observations::TransactionObservationsRow;
+use serde::{Deserialize, Serialize};
 
 pub const BASE_VIABILITY_FLOOR: f64 = 0.55;
 pub const AMBIGUITY_MARGIN_THRESHOLD: f64 = 0.15;
@@ -99,7 +99,11 @@ pub fn fetch_candidates(
     Ok(candidates)
 }
 
-fn conflicts_with_same_source(conn: &Connection, canonical_id: &str, obs: &IncomingObservation) -> Result<bool> {
+fn conflicts_with_same_source(
+    conn: &Connection,
+    canonical_id: &str,
+    obs: &IncomingObservation,
+) -> Result<bool> {
     crate::db::transaction_observations::canonical_has_conflicting_same_source(
         conn,
         canonical_id,
@@ -129,8 +133,8 @@ fn to_canonical_candidate(r: crate::db::transactions::TransactionsRow) -> Canoni
 
 /// The single shared reconciliation entry point.
 ///
-/// Ensures the insertion of the observation and its canonicalization 
-/// occur atomically in the same transaction. A crash midway cannot leave 
+/// Ensures the insertion of the observation and its canonicalization
+/// occur atomically in the same transaction. A crash midway cannot leave
 /// an observation half-merged.
 /// Opens BEGIN IMMEDIATE, or a savepoint when a transaction is already open.
 fn begin_scope(conn: &Connection) -> rusqlite::Result<bool> {
@@ -144,7 +148,11 @@ fn begin_scope(conn: &Connection) -> rusqlite::Result<bool> {
 }
 
 fn commit_scope(conn: &Connection, nested: bool) -> rusqlite::Result<()> {
-    conn.execute_batch(if nested { "RELEASE ingest_observation" } else { "COMMIT" })
+    conn.execute_batch(if nested {
+        "RELEASE ingest_observation"
+    } else {
+        "COMMIT"
+    })
 }
 
 fn rollback_scope(conn: &Connection, nested: bool) -> rusqlite::Result<()> {
@@ -159,14 +167,18 @@ pub fn ingest_observation(
     conn: &Connection,
     row: &TransactionObservationsRow,
     unresolved_reason: &str,
-) -> Result<(crate::db::transaction_observations::InsertObservationOutcome, Option<DecisionType>)> {
+) -> Result<(
+    crate::db::transaction_observations::InsertObservationOutcome,
+    Option<DecisionType>,
+)> {
     // Inside a caller's transaction (a statement commit) this runs as a
     // savepoint, so the caller can make many observations all-or-nothing
     // (review H7); on its own it opens BEGIN IMMEDIATE as before.
     let nested = begin_scope(conn)?;
-    
-    let insert_outcome = crate::db::transaction_observations::insert_observation_idempotent(conn, row);
-    
+
+    let insert_outcome =
+        crate::db::transaction_observations::insert_observation_idempotent(conn, row);
+
     match insert_outcome {
         Ok(crate::db::transaction_observations::InsertObservationOutcome::Inserted) => {
             // Guard (audit A-2): an observation with no instrument cannot be
@@ -188,9 +200,12 @@ pub fn ingest_observation(
                     return Err(e);
                 }
                 commit_scope(conn, nested)?;
-                return Ok((crate::db::transaction_observations::InsertObservationOutcome::Inserted, None));
+                return Ok((
+                    crate::db::transaction_observations::InsertObservationOutcome::Inserted,
+                    None,
+                ));
             }
-            
+
             let incoming = IncomingObservation {
                 id: row.id.clone(),
                 instrument_id: row.instrument_id.clone().unwrap(),
@@ -212,7 +227,7 @@ pub fn ingest_observation(
                 event_time_confidence: row.event_time_confidence.clone(),
                 channel: row.channel.clone(),
             };
-            
+
             // Reconciliation runs inside a savepoint. If it fails -- most
             // often a missing or unparseable event time breaking the candidate
             // lookup -- only its writes are undone; the observation is kept and
@@ -231,7 +246,11 @@ pub fn ingest_observation(
                     Some(decision)
                 }
                 Err(e) => {
-                    tracing::warn!("Reconciliation failed for obs '{}', sending to review: {:#}", row.id, e);
+                    tracing::warn!(
+                        "Reconciliation failed for obs '{}', sending to review: {:#}",
+                        row.id,
+                        e
+                    );
                     let reason = if incoming.event_time.is_empty() {
                         "missing_event_time"
                     } else {
@@ -263,11 +282,17 @@ pub fn ingest_observation(
                 let _ = rollback_scope(conn, nested);
                 return Err(e.into());
             }
-            Ok((crate::db::transaction_observations::InsertObservationOutcome::Inserted, decision))
+            Ok((
+                crate::db::transaction_observations::InsertObservationOutcome::Inserted,
+                decision,
+            ))
         }
         Ok(crate::db::transaction_observations::InsertObservationOutcome::DuplicateSkipped) => {
             commit_scope(conn, nested)?;
-            Ok((crate::db::transaction_observations::InsertObservationOutcome::DuplicateSkipped, None))
+            Ok((
+                crate::db::transaction_observations::InsertObservationOutcome::DuplicateSkipped,
+                None,
+            ))
         }
         Err(e) => {
             let _ = rollback_scope(conn, nested);
@@ -330,8 +355,8 @@ pub fn complete_observation(
             event_time_confidence: row.event_time_confidence.clone(),
             channel: row.channel.clone(),
         };
-        let decision =
-            fetch_candidates(conn, &incoming).and_then(|candidates| reconcile(conn, &incoming, candidates))?;
+        let decision = fetch_candidates(conn, &incoming)
+            .and_then(|candidates| reconcile(conn, &incoming, candidates))?;
         crate::db::unassigned_transactions::settle_if_open(conn, unassigned_id, "resolved")?;
         Ok(Some(decision))
     })();

@@ -211,7 +211,10 @@ fn save_token(account_id: &str, token_store: &TokenStore) -> Result<()> {
 /// which may be temporary and must not be treated as a missing token.
 #[cfg(debug_assertions)]
 fn get_token(account_id: &str) -> Result<Option<String>> {
-    for path in [dev_token_path(account_id), legacy_dev_token_path(account_id)] {
+    for path in [
+        dev_token_path(account_id),
+        legacy_dev_token_path(account_id),
+    ] {
         match std::fs::read_to_string(&path) {
             Ok(token) => {
                 if path != dev_token_path(account_id)
@@ -525,7 +528,6 @@ pub async fn auth_google_disconnect(
     account_id: String,
     pool: tauri::State<'_, Pool>,
 ) -> Result<String, crate::error::AppError> {
-
     crate::licensing::gate::assert_write_allowed(pool.inner()).await?;
 
     let network = crate::network_client::NetworkClient::new(pool.inner().clone());
@@ -623,11 +625,7 @@ async fn assert_new_gmail_account_allowed(pool: &Pool) -> Result<()> {
 }
 
 /// Runs the full OAuth flow: consent, callback, token exchange.
-pub async fn start_oauth_flow_async(
-    app: AppHandle,
-    pool: Pool,
-    profile_id: i64,
-) -> Result<String> {
+pub async fn start_oauth_flow_async(app: AppHandle, pool: Pool, profile_id: i64) -> Result<String> {
     assert_new_gmail_account_allowed(&pool).await?;
 
     let server = Server::http("127.0.0.1:0")
@@ -976,7 +974,11 @@ async fn audited_oauth_http_client(
         }
     }
     let body = response.bytes().await?.to_vec();
-    Ok(oauth2::HttpResponse { status_code, headers, body })
+    Ok(oauth2::HttpResponse {
+        status_code,
+        headers,
+        body,
+    })
 }
 
 /// Returns a valid access token, refreshing it if expired.
@@ -1125,9 +1127,7 @@ pub async fn handle_invalid_history_id(
                 .and_then(|cp| cp.updated_at)
                 .or_else(|| account.as_ref().and_then(|a| a.created_at))
                 .map(|t| t.date())
-                .unwrap_or_else(|| {
-                    (chrono::Utc::now() - chrono::Duration::days(30)).date_naive()
-                });
+                .unwrap_or_else(|| (chrono::Utc::now() - chrono::Duration::days(30)).date_naive());
 
             crate::db::processing_checkpoints::upsert_checkpoint(
                 c,
@@ -1165,7 +1165,10 @@ pub async fn handle_invalid_history_id(
                     created_at: chrono::Utc::now(),
                 },
             ) {
-                tracing::warn!("Failed to record history_checkpoint_reset audit event: {}", e);
+                tracing::warn!(
+                    "Failed to record history_checkpoint_reset audit event: {}",
+                    e
+                );
             }
             Ok(since)
         })
@@ -1325,9 +1328,13 @@ mod tests {
             assert!(!reason_requires_reconnect(transient), "{transient}");
             assert!(!reason_indicates_invalid_token(transient), "{transient}");
         }
-        assert!(reason_indicates_invalid_token("refresh_request_failed: invalid_grant"));
+        assert!(reason_indicates_invalid_token(
+            "refresh_request_failed: invalid_grant"
+        ));
         assert!(!reason_indicates_invalid_token("token_missing"));
-        assert!(!reason_indicates_invalid_token("refresh_request_failed: unauthorized"));
+        assert!(!reason_indicates_invalid_token(
+            "refresh_request_failed: unauthorized"
+        ));
     }
 
     #[test]

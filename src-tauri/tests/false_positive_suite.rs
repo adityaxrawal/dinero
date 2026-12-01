@@ -189,7 +189,8 @@ async fn process_record(pool: &deadpool_sqlite::Pool, rec: &GoldenRecord) -> Pip
         None,
         &mut layer6_timed_out,
         None,
-        &mut dinero_app_lib::logging::EmailTrace::new("test"))
+        &mut dinero_app_lib::logging::EmailTrace::new("test"),
+    )
     .await
     .expect("run_extraction_ladder returned an Err, not a rejection");
     let Some(obs) = extracted else {
@@ -467,8 +468,10 @@ fn reconcile_in_transaction(
     obs: &IncomingObservation,
 ) -> anyhow::Result<dinero_app_lib::reconciliation::audit::DecisionType> {
     c.execute_batch("BEGIN IMMEDIATE")?;
-    let result = dinero_app_lib::reconciliation::engine::fetch_candidates(c, obs)
-        .and_then(|candidates| dinero_app_lib::reconciliation::engine::reconcile(c, obs, candidates));
+    let result =
+        dinero_app_lib::reconciliation::engine::fetch_candidates(c, obs).and_then(|candidates| {
+            dinero_app_lib::reconciliation::engine::reconcile(c, obs, candidates)
+        });
     c.execute_batch(if result.is_ok() { "COMMIT" } else { "ROLLBACK" })?;
     result
 }

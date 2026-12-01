@@ -185,7 +185,11 @@ pub(crate) async fn download_file_with_hash(
     const PROGRESS_EMIT_INTERVAL_BYTES: u64 = 1_000_000;
     const EMA_ALPHA: f64 = 0.3;
 
-    let is_cancelled = || cancel_token.as_ref().is_some_and(CancellationToken::is_cancelled);
+    let is_cancelled = || {
+        cancel_token
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+    };
     if is_cancelled() {
         cleanup_cancelled_download(dest_path, progress).await;
         return Ok(());
@@ -224,7 +228,10 @@ pub(crate) async fn download_file_with_hash(
         "GET",
         url,
         res.as_ref().ok().map(|r| r.status().as_u16()),
-        res.as_ref().ok().and_then(|r| r.content_length()).map(|l| l as i64),
+        res.as_ref()
+            .ok()
+            .and_then(|r| r.content_length())
+            .map(|l| l as i64),
     )
     .await;
     let mut res = res?.error_for_status()?;
@@ -751,7 +758,10 @@ mod tests {
             async move {
                 // Wait until the partial file has received the initial bytes.
                 for _ in 0..100 {
-                    if std::fs::metadata(&dest).map(|m| m.len() > 0).unwrap_or(false) {
+                    if std::fs::metadata(&dest)
+                        .map(|m| m.len() > 0)
+                        .unwrap_or(false)
+                    {
                         break;
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -769,7 +779,10 @@ mod tests {
         .expect("cancel must abort stalled download immediately, not wait for read_timeout");
 
         assert!(result.is_ok());
-        assert!(!dest.exists(), "cancelled download must remove partial file");
+        assert!(
+            !dest.exists(),
+            "cancelled download must remove partial file"
+        );
         assert!(cancel_handle.await.unwrap().is_some());
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -784,7 +797,9 @@ mod tests {
         let DownloadRegistration::InProgress(mut waiter) = registry.register("gemma4_e4b") else {
             panic!("duplicate registration should attach to existing download");
         };
-        let mut cancel_rx = registry.cancel("gemma4_e4b").expect("active download should cancel");
+        let mut cancel_rx = registry
+            .cancel("gemma4_e4b")
+            .expect("active download should cancel");
         assert!(token.is_cancelled());
         assert!(waiter.borrow().is_none());
 
@@ -817,9 +832,15 @@ mod download_audit_tests {
             .await;
         let hash = format!("{:x}", sha2::Sha256::digest(&body));
         let dest = dir.join("model.gguf");
-        super::download_file_with_hash(&format!("{}/model.gguf", server.url()), &dest, &hash, None, None)
-            .await
-            .unwrap();
+        super::download_file_with_hash(
+            &format!("{}/model.gguf", server.url()),
+            &dest,
+            &hash,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), body);
 
         let logged: i64 = pool

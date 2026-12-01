@@ -160,8 +160,5 @@ fn test_llm_output_parsed_with_hallucinated_json_rejected() {
     let json = r#"This is not JSON at all."#;
 
     let result = engine.parse_json_to_result(json, None);
-    assert!(
-        result.is_err(),
-        "Malformed JSON output must return None"
-    );
+    assert!(result.is_err(), "Malformed JSON output must return None");
 }

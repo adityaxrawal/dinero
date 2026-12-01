@@ -1,4 +1,6 @@
-use crate::ingestion::auth_results::{apply_auth_results_check, parse_authentication_results, sender_unverifiable};
+use crate::ingestion::auth_results::{
+    apply_auth_results_check, parse_authentication_results, sender_unverifiable,
+};
 use crate::ingestion::gmail_client::MessagePartHeader;
 use crate::ingestion::verified_senders::SenderVerificationResult;
 
@@ -148,7 +150,10 @@ fn test_sender_unverifiable_cases() {
     let no_header = vec![header("From", "alerts@hdfcbank.net")];
     assert!(sender_unverifiable(&no_header, "hdfcbank.net"));
 
-    let no_dmarc_from = vec![header("Authentication-Results", "mx.google.com; dkim=pass; spf=pass")];
+    let no_dmarc_from = vec![header(
+        "Authentication-Results",
+        "mx.google.com; dkim=pass; spf=pass",
+    )];
     assert!(sender_unverifiable(&no_dmarc_from, "hdfcbank.net"));
 
     let untrusted = vec![header(

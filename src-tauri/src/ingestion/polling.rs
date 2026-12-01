@@ -85,7 +85,9 @@ fn poll_status() -> &'static std::sync::Mutex<PollStatus> {
 }
 
 fn update_poll_status(f: impl FnOnce(&mut PollStatus)) {
-    f(&mut poll_status().lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    f(&mut poll_status()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner));
 }
 
 /// Records the outcome of a finished check.
@@ -101,8 +103,12 @@ pub(crate) fn record_poll_result(ok: bool) {
 /// Reports when Gmail was last checked and when the next check is due.
 #[tauri::command]
 pub async fn sync_poll_status() -> Result<PollStatus, crate::error::AppError> {
-    let mut status = poll_status().lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-    status.paused = crate::commands::debug::GMAIL_POLL_PAUSED.load(std::sync::atomic::Ordering::Relaxed);
+    let mut status = poll_status()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    status.paused =
+        crate::commands::debug::GMAIL_POLL_PAUSED.load(std::sync::atomic::Ordering::Relaxed);
     Ok(status)
 }
 
@@ -190,7 +196,9 @@ pub async fn sync_force_poll_now<R: tauri::Runtime>(
 
     let now = std::time::Instant::now();
     {
-        let mut last = last_force_poll_at().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut last = last_force_poll_at()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !is_force_poll_allowed(now, *last) {
             return Err(crate::error::AppError::Validation(
                 "Sync Now was used too recently -- please wait a few seconds and try again"
@@ -595,7 +603,9 @@ async fn retryable_failure(res: reqwest::Response) -> Option<bool> {
     };
     if crate::ingestion::gmail_client::is_rate_limited(status, &body) {
         gmail_gate()
-            .on_rate_limited(crate::ingestion::gmail_client::retry_after_hint(&headers, &body))
+            .on_rate_limited(crate::ingestion::gmail_client::retry_after_hint(
+                &headers, &body,
+            ))
             .await;
         Some(true)
     } else if status.is_server_error() {
@@ -632,8 +642,13 @@ async fn recover_from_expired_history<R: tauri::Runtime>(
     };
 
     let since = handle_invalid_history_id(pool, account_id, &new_history_id).await?;
-    let start = (since - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
-    let end = chrono::Utc::now().date_naive().format("%Y-%m-%d").to_string();
+    let start = (since - chrono::Duration::days(1))
+        .format("%Y-%m-%d")
+        .to_string();
+    let end = chrono::Utc::now()
+        .date_naive()
+        .format("%Y-%m-%d")
+        .to_string();
     match crate::ingestion::historical_scan::start_historical_scan(
         app.clone(),
         pool.clone(),
@@ -707,7 +722,10 @@ async fn run_pending_catch_up<R: tauri::Runtime>(
     }) else {
         return;
     };
-    let end = chrono::Utc::now().date_naive().format("%Y-%m-%d").to_string();
+    let end = chrono::Utc::now()
+        .date_naive()
+        .format("%Y-%m-%d")
+        .to_string();
     match crate::ingestion::historical_scan::start_historical_scan(
         app.clone(),
         pool.clone(),
@@ -719,8 +737,16 @@ async fn run_pending_catch_up<R: tauri::Runtime>(
     .await
     {
         Err(crate::error::AppError::ScanAlreadyRunning(_)) => return,
-        Ok(_) => tracing::info!("Started deferred catch-up scan from {} for {}", start, account_id),
-        Err(e) => tracing::error!("Deferred catch-up scan for {} failed to start: {}", account_id, e),
+        Ok(_) => tracing::info!(
+            "Started deferred catch-up scan from {} for {}",
+            start,
+            account_id
+        ),
+        Err(e) => tracing::error!(
+            "Deferred catch-up scan for {} failed to start: {}",
+            account_id,
+            e
+        ),
     }
     let acc = account_id.to_string();
     let _ = conn
@@ -774,7 +800,10 @@ pub async fn save_history_id(
 }
 
 /// Tells the UI a review entry was filed for this message (audit B-1).
-pub(crate) fn notify_unassigned_changed<R: tauri::Runtime>(app: &tauri::AppHandle<R>, msg_id: &str) {
+pub(crate) fn notify_unassigned_changed<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    msg_id: &str,
+) {
     let _ = crate::ipc::events::emit_event(
         app,
         crate::ipc::events::AppEvent::UnassignedChanged,
@@ -826,7 +855,10 @@ mod cursor_mirror_tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!((status.as_str(), cursor.as_str(), checkpoint.as_str()), ("degraded", "42", "42"));
+        assert_eq!(
+            (status.as_str(), cursor.as_str(), checkpoint.as_str()),
+            ("degraded", "42", "42")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

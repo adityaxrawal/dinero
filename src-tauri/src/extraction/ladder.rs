@@ -97,8 +97,12 @@ impl ExtractionResult {
         let has_instrument = self.instrument_type.is_some()
             && self.issuer_name.is_some()
             && self.masked_identifier.is_some();
-            
-        evaluate_gate3(self.amount_minor.is_some(), self.merchant_raw.is_some(), has_instrument)
+
+        evaluate_gate3(
+            self.amount_minor.is_some(),
+            self.merchant_raw.is_some(),
+            has_instrument,
+        )
     }
 
     /// Whether this result carries the mandatory fields a transaction needs.
@@ -147,16 +151,27 @@ static TEMPLATE_HASH_WHITESPACE_RE: OnceLock<Regex> = OnceLock::new();
 /// Whether a rule's capture for `field` agrees with a confirmed extraction,
 /// parsed the same way the ladder parses live rule output. `None` when the
 /// confirmed result has no value for that field (no evidence either way).
-pub fn rule_capture_agrees(field: &str, captured: &str, confirmed: &ExtractionResult) -> Option<bool> {
+pub fn rule_capture_agrees(
+    field: &str,
+    captured: &str,
+    confirmed: &ExtractionResult,
+) -> Option<bool> {
     let captured = captured.trim();
     match field {
         "merchant" => confirmed
             .merchant_raw
             .as_deref()
             .map(|m| m.trim().eq_ignore_ascii_case(captured)),
-        "amount" => confirmed.amount_minor.map(|v| parse_amount(captured) == Some(v)),
-        "balance" => confirmed.balance_after.map(|v| parse_amount(captured) == Some(v)),
-        "reference_id" => confirmed.reference_id.as_deref().map(|r| r.trim() == captured),
+        "amount" => confirmed
+            .amount_minor
+            .map(|v| parse_amount(captured) == Some(v)),
+        "balance" => confirmed
+            .balance_after
+            .map(|v| parse_amount(captured) == Some(v)),
+        "reference_id" => confirmed
+            .reference_id
+            .as_deref()
+            .map(|r| r.trim() == captured),
         "last4" => confirmed
             .masked_identifier
             .as_deref()
@@ -165,7 +180,10 @@ pub fn rule_capture_agrees(field: &str, captured: &str, confirmed: &ExtractionRe
             .direction
             .as_deref()
             .map(|d| normalize_direction(captured).as_deref() == Some(d)),
-        "currency" => confirmed.currency.as_deref().map(|c| normalize_currency(captured) == c),
+        "currency" => confirmed
+            .currency
+            .as_deref()
+            .map(|c| normalize_currency(captured) == c),
         _ => None,
     }
 }
@@ -471,8 +489,10 @@ static GENERIC_ACCOUNT_LEAD_RE: OnceLock<Regex> = OnceLock::new();
 /// ("credited to your account from Amazon Refund" -> "Amazon Refund").
 fn strip_account_lead(candidate: &str) -> &str {
     let re = GENERIC_ACCOUNT_LEAD_RE.get_or_init(|| {
-        Regex::new(r"(?i)^(?:your|my)\s+(?:\w+\s+){0,3}?(?:account|a/c|card)\s+(?:from|at|to|towards)\s+")
-            .unwrap()
+        Regex::new(
+            r"(?i)^(?:your|my)\s+(?:\w+\s+){0,3}?(?:account|a/c|card)\s+(?:from|at|to|towards)\s+",
+        )
+        .unwrap()
     });
     match re.find(candidate) {
         Some(m) => &candidate[m.end()..],
@@ -540,7 +560,9 @@ pub(crate) fn is_upi_vpa(s: &str) -> bool {
     !name.is_empty()
         && !name.contains('*')
         && handle.len() >= 2
-        && handle.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && handle
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 /// Derives a merchant name from a UPI VPA when nothing better was found.
@@ -799,7 +821,8 @@ fn moves_money_between_own_funds(body: &str) -> bool {
         Regex::new(r"(?is)paid\s+to\s+.{0,60}?([\w.\-]+@[\w.\-]+).{0,120}?\bfrom\s+.{0,40}?([\w.\-]+@[\w.\-]+)")
             .unwrap()
     });
-    vpas.captures(body).is_some_and(|c| c[1].eq_ignore_ascii_case(&c[2]))
+    vpas.captures(body)
+        .is_some_and(|c| c[1].eq_ignore_ascii_case(&c[2]))
 }
 
 /// Infers the payment channel -- UPI, card, NEFT, ATM and so on.
@@ -1388,13 +1411,20 @@ pub(crate) fn parse_date_generic(s: &str) -> Option<DateParseResult> {
     // left every such alert at the date-only placeholder (audit P3-I).
     // "%Y-%m-%d %H:%M:%S" is the shape learning writes back (in IST, see
     // enqueue_drift_candidates), so it round-trips exactly.
-    const DATETIME_FORMATS: &[&str] =
-        &["%a, %b %d, %Y, %I:%M %p", "%b %d, %Y, %I:%M %p", "%Y-%m-%d %H:%M:%S"];
+    const DATETIME_FORMATS: &[&str] = &[
+        "%a, %b %d, %Y, %I:%M %p",
+        "%b %d, %Y, %I:%M %p",
+        "%Y-%m-%d %H:%M:%S",
+    ];
     for fmt in DATETIME_FORMATS {
         if let Ok(local) = chrono::NaiveDateTime::parse_from_str(s.trim(), fmt) {
             let ist = chrono::FixedOffset::east_opt(5 * 3600 + 30 * 60)?;
             let dt = local.and_local_timezone(ist).single()?;
-            return Some(DateParseResult { timestamp: dt.timestamp(), ambiguous: false, date_only: false });
+            return Some(DateParseResult {
+                timestamp: dt.timestamp(),
+                ambiguous: false,
+                date_only: false,
+            });
         }
     }
 
@@ -2095,9 +2125,10 @@ async fn finalize_result(
     {
         obs.emi_installment_number = obs.emi_installment_number.take().or(Some(number));
         obs.emi_total_installments = obs.emi_total_installments.take().or(Some(total));
-        obs.emi_original_amount_minor = obs.emi_original_amount_minor.take().or_else(|| {
-            crate::extraction::emi_detector::detect_emi_original_amount_minor(body)
-        });
+        obs.emi_original_amount_minor = obs
+            .emi_original_amount_minor
+            .take()
+            .or_else(|| crate::extraction::emi_detector::detect_emi_original_amount_minor(body));
     }
     let settled_currency = obs.currency.clone().unwrap_or_else(|| "INR".to_string());
     let fx = crate::extraction::currency_handler::detect_fx_fields(body, &settled_currency);
@@ -2144,7 +2175,10 @@ pub async fn run_extraction_ladder(
 
     for layer in layers {
         let layer_name = layer.layer_name();
-        trace.info(format!("    ↳ 🪜 Executing Extraction Layer: [{}]", layer_name));
+        trace.info(format!(
+            "    ↳ 🪜 Executing Extraction Layer: [{}]",
+            layer_name
+        ));
         if let Some(mut obs) = layer.extract(pool, bank_name, body).await {
             if obs.is_valid() {
                 finalize_result(pool, bank_name, body, internal_date, &mut obs).await;
@@ -2164,11 +2198,20 @@ pub async fn run_extraction_ladder(
             }
         } else {
             if layer_name == "learned_fields" {
-                trace.info(format!("    ↳ ⏭️ Layer [{}] skipped (no learned rules).", layer_name));
+                trace.info(format!(
+                    "    ↳ ⏭️ Layer [{}] skipped (no learned rules).",
+                    layer_name
+                ));
             } else if layer_name == "bank_templates" && !bank_has_template(bank_name) {
-                trace.info(format!("    ↳ ⏭️ Layer [{}] skipped (no template for {}).", layer_name, bank_name));
+                trace.info(format!(
+                    "    ↳ ⏭️ Layer [{}] skipped (no template for {}).",
+                    layer_name, bank_name
+                ));
             } else {
-                trace.info(format!("    ↳ ❌ Layer [{}] failed to match or extract anything.", layer_name));
+                trace.info(format!(
+                    "    ↳ ❌ Layer [{}] failed to match or extract anything.",
+                    layer_name
+                ));
             }
         }
     }
@@ -2235,12 +2278,14 @@ pub async fn run_extraction_ladder(
             *layer6_timed_out = true;
             Err(anyhow::anyhow!("Layer 6 LLM extraction timed out"))
         }
-        Layer6Outcome::Failed | Layer6Outcome::Unavailable => {
-            Err(anyhow::anyhow!("Layer 6 LLM extraction failed due to infrastructure error"))
-        }
+        Layer6Outcome::Failed | Layer6Outcome::Unavailable => Err(anyhow::anyhow!(
+            "Layer 6 LLM extraction failed due to infrastructure error"
+        )),
         Layer6Outcome::Rejected => Ok(None),
         Layer6Outcome::NotATransaction => {
-            trace.info("    ↳ ⏭️ Layer 6 (LLM) explicitly classified this as a non-transaction email.");
+            trace.info(
+                "    ↳ ⏭️ Layer 6 (LLM) explicitly classified this as a non-transaction email.",
+            );
             Ok(None)
         }
     }
@@ -2299,7 +2344,10 @@ async fn enqueue_drift_candidates(
             chrono::DateTime::from_timestamp(ts, 0).map(|dt| {
                 (
                     "event_time",
-                    dt.with_timezone(&ist).naive_local().format("%Y-%m-%d %H:%M:%S").to_string(),
+                    dt.with_timezone(&ist)
+                        .naive_local()
+                        .format("%Y-%m-%d %H:%M:%S")
+                        .to_string(),
                 )
             })
         }),

@@ -167,7 +167,9 @@ fn test_metadata_gate_and_sighting_agree_on_first_from_header() {
     );
     assert_eq!(
         MessageProcessor::evaluate_metadata_gate(&msg, &[], &[]),
-        SenderVerificationResult::SpoofReject("Multiple From headers detected (RFC 5322 violation, possible header smuggling)".into())
+        SenderVerificationResult::SpoofReject(
+            "Multiple From headers detected (RFC 5322 violation, possible header smuggling)".into()
+        )
     );
 }
 
@@ -251,7 +253,10 @@ fn test_metadata_gate_rejects_dmarc_header_from_mismatch() {
     let msg = create_metadata_message(vec![
         ("From", "\"HDFC Bank\" <alerts@hdfcbank.net>"),
         ("Subject", "Your Transaction"),
-        ("Authentication-Results", "mx.google.com; spf=pass; dkim=pass; dmarc=pass header.from=evil.example"),
+        (
+            "Authentication-Results",
+            "mx.google.com; spf=pass; dkim=pass; dmarc=pass header.from=evil.example",
+        ),
     ]);
     assert!(matches!(
         MessageProcessor::evaluate_metadata_gate(&msg, &[], &[]),
@@ -340,17 +345,24 @@ fn test_gate3_fails_merchant_only() {
     );
 }
 
-
 /// Audit A-6: a merchant that is not an exact span of the message is dropped;
 /// a real span is kept; Layer 5 (merchant from the statement) is exempt.
 #[test]
 fn merchant_raw_must_be_a_span_of_the_message() {
     let body = "Rs 500 spent at AMAZON PAY on your card";
-    let mut kept = ExtractionResult { merchant_raw: Some("AMAZON PAY".into()), extraction_method: "nlp".into(), ..Default::default() };
+    let mut kept = ExtractionResult {
+        merchant_raw: Some("AMAZON PAY".into()),
+        extraction_method: "nlp".into(),
+        ..Default::default()
+    };
     MessageProcessor::drop_merchant_not_in_source(&mut kept, body);
     assert_eq!(kept.merchant_raw.as_deref(), Some("AMAZON PAY"));
 
-    let mut invented = ExtractionResult { merchant_raw: Some("Amazon".into()), extraction_method: "nlp".into(), ..Default::default() };
+    let mut invented = ExtractionResult {
+        merchant_raw: Some("Amazon".into()),
+        extraction_method: "nlp".into(),
+        ..Default::default()
+    };
     MessageProcessor::drop_merchant_not_in_source(&mut invented, body);
     assert_eq!(invented.merchant_raw, None);
 
@@ -363,7 +375,6 @@ fn merchant_raw_must_be_a_span_of_the_message() {
     assert!(crossref.merchant_raw.is_some());
 }
 
-
 /// Audit L4: a message costs exactly one Gmail request. Gate 1 rejects from the
 /// headers of the single `format=full` response, and `metadata_mock.assert`
 /// (one hit) fails if a second request is made.
@@ -373,10 +384,7 @@ async fn test_one_fetch_per_message_when_gate1_rejects() {
 
     let metadata_mock = server
         .mock("GET", "/gmail/v1/users/me/messages/msg1")
-        .match_query(mockito::Matcher::UrlEncoded(
-            "format".into(),
-            "full".into(),
-        ))
+        .match_query(mockito::Matcher::UrlEncoded("format".into(), "full".into()))
         .with_status(200)
         .with_header("content-type", "application/json")
         .with_body(
@@ -395,7 +403,6 @@ async fn test_one_fetch_per_message_when_gate1_rejects() {
         )
         .create_async()
         .await;
-
 
     let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
@@ -426,10 +433,7 @@ async fn test_gate2a_rejects_marketing_subject_without_full_fetch() {
 
     let metadata_mock = server
         .mock("GET", "/gmail/v1/users/me/messages/msg1")
-        .match_query(mockito::Matcher::UrlEncoded(
-            "format".into(),
-            "full".into(),
-        ))
+        .match_query(mockito::Matcher::UrlEncoded("format".into(), "full".into()))
         .with_status(200)
         .with_header("content-type", "application/json")
         .with_body(
@@ -449,7 +453,6 @@ async fn test_gate2a_rejects_marketing_subject_without_full_fetch() {
         )
         .create_async()
         .await;
-
 
     let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
@@ -480,10 +483,7 @@ async fn test_gate2a_noise_routes_to_ignored_table() {
 
     let _metadata_mock = server
         .mock("GET", "/gmail/v1/users/me/messages/msg1")
-        .match_query(mockito::Matcher::UrlEncoded(
-            "format".into(),
-            "full".into(),
-        ))
+        .match_query(mockito::Matcher::UrlEncoded("format".into(), "full".into()))
         .with_status(200)
         .with_header("content-type", "application/json")
         .with_body(
@@ -503,7 +503,6 @@ async fn test_gate2a_noise_routes_to_ignored_table() {
         )
         .create_async()
         .await;
-
 
     let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
@@ -598,8 +597,7 @@ async fn test_gate2a_proceeds_to_full_fetch_for_transactional_subject() {
     let client =
         GmailClient::new_with_base_url("fake_token".into(), pool.clone(), server.url(), None);
 
-    let result =
-        MessageProcessor::process_message(&pool, &client, "msg1", None, None, None).await;
+    let result = MessageProcessor::process_message(&pool, &client, "msg1", None, None, None).await;
     assert!(result.is_ok(), "must not error: {:?}", result.err());
 
     full_mock.assert_async().await;
@@ -717,7 +715,11 @@ async fn transaction_needing_layer6_enqueues_job_instead_of_blocking() {
         .unwrap()
         .unwrap();
     assert_eq!(jobs, 1, "the job row is written with the review row");
-    assert_eq!(listed.len(), 1, "listed in the Review Inbox while the AI works");
+    assert_eq!(
+        listed.len(),
+        1,
+        "listed in the Review Inbox while the AI works"
+    );
     assert!(listed[0].waiting_for_ai, "marked as waiting for the AI");
 
     let _ = std::fs::remove_dir_all(&temp_dir);
@@ -735,7 +737,10 @@ async fn unverifiable_sender_goes_to_review_without_an_llm_job() {
     ]);
     let _meta = server
         .mock("GET", "/gmail/v1/users/me/messages/msg1")
-        .match_query(mockito::Matcher::UrlEncoded("format".into(), "metadata".into()))
+        .match_query(mockito::Matcher::UrlEncoded(
+            "format".into(),
+            "metadata".into(),
+        ))
         .with_status(200)
         .with_body(
             serde_json::json!({"id": "msg1", "threadId": "t1",
@@ -761,17 +766,29 @@ async fn unverifiable_sender_goes_to_review_without_an_llm_job() {
     let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
     let pool = crate::db::init_db(temp_dir.join("test.db")).await.unwrap();
-    let client = GmailClient::new_with_base_url("fake_token".into(), pool.clone(), server.url(), None);
+    let client =
+        GmailClient::new_with_base_url("fake_token".into(), pool.clone(), server.url(), None);
     let (layer6_tx, mut layer6_rx) = tokio::sync::mpsc::channel(4);
 
     let result = MessageProcessor::process_message(
-        &pool, &client, "msg1", Some(temp_dir.clone()), Some(layer6_tx), None,
+        &pool,
+        &client,
+        "msg1",
+        Some(temp_dir.clone()),
+        Some(layer6_tx),
+        None,
     )
     .await
     .unwrap();
 
-    assert!(matches!(result, Some(ProcessResult::SentToReview)), "{result:?}");
-    assert!(layer6_rx.try_recv().is_err(), "no LLM job for a review-only sender");
+    assert!(
+        matches!(result, Some(ProcessResult::SentToReview)),
+        "{result:?}"
+    );
+    assert!(
+        layer6_rx.try_recv().is_err(),
+        "no LLM job for a review-only sender"
+    );
     let conn = pool.get().await.unwrap();
     let (jobs, visible) = conn
         .interact(|c| {
@@ -960,9 +977,18 @@ fn approved_but_unverified_senders_are_review_only() {
         status: "approved".into(),
         reject_count: 0,
     };
-    assert!(MessageProcessor::is_review_only_sender("newbank-alerts.in", &[approved("newbank-alerts.in")]));
-    assert!(!MessageProcessor::is_review_only_sender("hdfcbank.net", &[approved("hdfcbank.net")]));
-    assert!(!MessageProcessor::is_review_only_sender("newbank-alerts.in", &[]));
+    assert!(MessageProcessor::is_review_only_sender(
+        "newbank-alerts.in",
+        &[approved("newbank-alerts.in")]
+    ));
+    assert!(!MessageProcessor::is_review_only_sender(
+        "hdfcbank.net",
+        &[approved("hdfcbank.net")]
+    ));
+    assert!(!MessageProcessor::is_review_only_sender(
+        "newbank-alerts.in",
+        &[]
+    ));
 }
 
 /// Audit N-A1: when filing the review row fails, the message must not be
@@ -1006,7 +1032,13 @@ async fn failed_review_filing_leaves_message_retryable() {
     let exec = |sql: &'static str| {
         let pool = pool.clone();
         async move {
-            pool.get().await.unwrap().interact(move |c| c.execute_batch(sql)).await.unwrap().unwrap();
+            pool.get()
+                .await
+                .unwrap()
+                .interact(move |c| c.execute_batch(sql))
+                .await
+                .unwrap()
+                .unwrap();
         }
     };
     let count = |sql: &'static str| {
@@ -1022,12 +1054,17 @@ async fn failed_review_filing_leaves_message_retryable() {
         }
     };
 
-    exec("CREATE TRIGGER fail_review BEFORE INSERT ON unassigned_transactions \
-          BEGIN SELECT RAISE(ABORT, 'injected failure'); END;")
-        .await;
-    let first =
-        MessageProcessor::process_message(&pool, &client, "msg1", None, None, None).await;
-    assert!(first.is_err(), "the failed filing must surface, got {:?}", first.ok());
+    exec(
+        "CREATE TRIGGER fail_review BEFORE INSERT ON unassigned_transactions \
+          BEGIN SELECT RAISE(ABORT, 'injected failure'); END;",
+    )
+    .await;
+    let first = MessageProcessor::process_message(&pool, &client, "msg1", None, None, None).await;
+    assert!(
+        first.is_err(),
+        "the failed filing must surface, got {:?}",
+        first.ok()
+    );
     assert_eq!(
         count("SELECT COUNT(*) FROM processed_messages WHERE message_id = 'msg1'").await,
         0,
@@ -1035,8 +1072,7 @@ async fn failed_review_filing_leaves_message_retryable() {
     );
 
     exec("DROP TRIGGER fail_review;").await;
-    let retry =
-        MessageProcessor::process_message(&pool, &client, "msg1", None, None, None).await;
+    let retry = MessageProcessor::process_message(&pool, &client, "msg1", None, None, None).await;
     assert!(
         matches!(retry, Ok(Some(ProcessResult::SentToReview))),
         "the retry must file the message for review, got {:?}",
@@ -1091,7 +1127,11 @@ async fn review_filing_retries_while_the_write_lock_is_held() {
     )
     .await;
     hold.await.unwrap();
-    assert!(matches!(filed, Ok(Some(_))), "expected a filed review row, got {:?}", filed);
+    assert!(
+        matches!(filed, Ok(Some(_))),
+        "expected a filed review row, got {:?}",
+        filed
+    );
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
 
@@ -1129,11 +1169,13 @@ async fn transaction_alert_carries_the_rfc822_message_id() {
     let pool = crate::db::init_db(temp_dir.join("test.db")).await.unwrap();
     let client =
         GmailClient::new_with_base_url("fake_token".into(), pool.clone(), server.url(), None);
-    let result =
-        MessageProcessor::process_message(&pool, &client, "msg1", None, None, None).await;
+    let result = MessageProcessor::process_message(&pool, &client, "msg1", None, None, None).await;
     match result {
         Ok(Some(ProcessResult::TransactionAlert(_, _, meta))) => {
-            assert_eq!(meta.rfc822_message_id.as_deref(), Some("<alert-77@hdfcbank.net>"));
+            assert_eq!(
+                meta.rfc822_message_id.as_deref(),
+                Some("<alert-77@hdfcbank.net>")
+            );
         }
         other => panic!("expected a transaction alert, got {other:?}"),
     }

@@ -236,7 +236,10 @@ mod tests {
             )
             .await;
         assert!(res.is_err());
-        assert!(start.elapsed() < Duration::from_secs(5), "per-request timeout must win");
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "per-request timeout must win"
+        );
     }
 
     use super::*;

@@ -1,8 +1,7 @@
 use crate::db::transaction_observations::{insert_observation, TransactionObservationsRow};
 use crate::db::unassigned_transactions::{
-    insert as insert_unassigned, is_open, restore_dismissed, select_open,
-    select_open_with_context, settle_if_open, update_reason, update_status,
-    UnassignedTransactionRow,
+    insert as insert_unassigned, is_open, restore_dismissed, select_open, select_open_with_context,
+    settle_if_open, update_reason, update_status, UnassignedTransactionRow,
 };
 use chrono::Utc;
 use rusqlite::Connection;

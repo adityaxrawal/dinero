@@ -79,7 +79,12 @@ pub fn select_before(
     )?;
     let rows = stmt
         .query_map(params![cutoff, after_at, after_id, limit as i64], |r| {
-            Ok(PendingJob { id: r.get(0)?, kind: r.get(1)?, payload_json: r.get(2)?, created_at: r.get(3)? })
+            Ok(PendingJob {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                payload_json: r.get(2)?,
+                created_at: r.get(3)?,
+            })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)

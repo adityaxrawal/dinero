@@ -215,16 +215,24 @@ mod tests {
         let start = rust.find("pub fn code(&self)").expect("code() exists");
         let body = &rust[start..rust[start..].find("\n    }\n").map(|e| start + e).unwrap()];
         let ts = include_str!("../../src/types/ipc.ts");
-        let union_start = ts.find("export type AppErrorCode").expect("TS union exists");
+        let union_start = ts
+            .find("export type AppErrorCode")
+            .expect("TS union exists");
         let union = &ts[union_start..union_start + ts[union_start..].find(';').unwrap()];
         let mut checked = 0;
         for part in body.split('"').skip(1).step_by(2) {
             if part.chars().all(|c| c.is_ascii_uppercase() || c == '_') {
-                assert!(union.contains(&format!("'{part}'")), "{part} is missing from AppErrorCode in src/types/ipc.ts");
+                assert!(
+                    union.contains(&format!("'{part}'")),
+                    "{part} is missing from AppErrorCode in src/types/ipc.ts"
+                );
                 checked += 1;
             }
         }
-        assert!(checked > 20, "expected to find the error codes in code(), found {checked}");
+        assert!(
+            checked > 20,
+            "expected to find the error codes in code(), found {checked}"
+        );
     }
 
     use super::*;
@@ -555,7 +563,10 @@ mod classification_tests {
     /// not Unknown; the frontend contract (code) is unchanged.
     #[test]
     fn interact_failures_are_classified_and_the_code_is_unchanged() {
-        assert_eq!(AppError::Internal(String::new()).code(), AppError::Unknown(String::new()).code());
+        assert_eq!(
+            AppError::Internal(String::new()).code(),
+            AppError::Unknown(String::new()).code()
+        );
         assert_eq!(AppError::Io(String::new()).code(), "INTERNAL_ERROR");
         let re = regex::Regex::new(
             r"\.interact\([^;]*?\)\s*\.await\s*\.map_err\(\|e\|\s*(?:crate::error::)?AppError::Unknown\(e\.to_string\(\)\)\)",
@@ -571,9 +582,15 @@ mod classification_tests {
                 } else if path.extension().is_some_and(|e| e == "rs") {
                     let text = std::fs::read_to_string(&path).unwrap();
                     let prod = text.split("#[cfg(test)]").next().unwrap();
-                    assert!(!re.is_match(prod), "{} maps an interact failure to Unknown", path.display());
                     assert!(
-                        !prod.contains("AppError::Unknown(\"Failed to determine app data directory\""),
+                        !re.is_match(prod),
+                        "{} maps an interact failure to Unknown",
+                        path.display()
+                    );
+                    assert!(
+                        !prod.contains(
+                            "AppError::Unknown(\"Failed to determine app data directory\""
+                        ),
                         "{}: app-dir failures are Io",
                         path.display()
                     );

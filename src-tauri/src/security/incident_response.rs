@@ -78,7 +78,10 @@ fn record_trigger_at(
     scope: &str,
     now: std::time::Instant,
 ) -> bool {
-    let mut recent = monitor.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut recent = monitor
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let times = recent.entry((kind, scope.to_string())).or_default();
     times.retain(|t| now.duration_since(*t) < TRIGGER_WINDOW);
     times.push(now);
@@ -209,7 +212,9 @@ mod tests {
     /// flag is process-wide, so it is flipped for as short a window as possible.
     #[test]
     fn integrity_failure_pauses_ingestion() {
-        let _guard = INTEGRITY_FLAG.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = INTEGRITY_FLAG
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::db::maintenance::set_last_integrity_ok_for_test(false);
         let paused = ingestion_paused();
         let refused = assert_ingestion_allowed();
@@ -224,7 +229,9 @@ mod tests {
     /// does not lift the pause: only a restart does.
     #[test]
     fn a_later_passing_check_keeps_ingestion_paused() {
-        let _guard = INTEGRITY_FLAG.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = INTEGRITY_FLAG
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         crate::db::maintenance::record_integrity_result_for_test(false);
         crate::db::maintenance::record_integrity_result_for_test(true);
         let still_paused = ingestion_paused();
@@ -251,12 +258,27 @@ mod tests {
         let kind = TriggerKind::RepeatedOAuthFailure;
         assert!(!record_trigger_at(&monitor, kind, "a", t0));
         assert!(!record_trigger_at(&monitor, kind, "a", t0 + TRIGGER_WINDOW));
-        assert!(!record_trigger_at(&monitor, kind, "a", t0 + TRIGGER_WINDOW * 2));
+        assert!(!record_trigger_at(
+            &monitor,
+            kind,
+            "a",
+            t0 + TRIGGER_WINDOW * 2
+        ));
         // Three within the window do.
         let t1 = t0 + TRIGGER_WINDOW * 3;
         assert!(!record_trigger_at(&monitor, kind, "a", t1));
-        assert!(!record_trigger_at(&monitor, kind, "a", t1 + std::time::Duration::from_secs(60)));
-        assert!(record_trigger_at(&monitor, kind, "a", t1 + std::time::Duration::from_secs(120)));
+        assert!(!record_trigger_at(
+            &monitor,
+            kind,
+            "a",
+            t1 + std::time::Duration::from_secs(60)
+        ));
+        assert!(record_trigger_at(
+            &monitor,
+            kind,
+            "a",
+            t1 + std::time::Duration::from_secs(120)
+        ));
     }
 
     #[test]

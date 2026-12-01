@@ -203,7 +203,10 @@ pub async fn render_page_in_sidecar(
     }
     use base64::Engine;
     let pgm = base64::engine::general_purpose::STANDARD
-        .decode(resp.pgm_base64.ok_or_else(|| anyhow!("render_page: no image"))?)
+        .decode(
+            resp.pgm_base64
+                .ok_or_else(|| anyhow!("render_page: no image"))?,
+        )
         .map_err(|e| anyhow!("render_page: malformed base64: {}", e))?;
     Ok((resp.page_count.unwrap_or(0), pgm))
 }

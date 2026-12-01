@@ -596,7 +596,10 @@ mod tests {
             .create_async()
             .await;
         let _messages = server
-            .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages".into()))
+            .mock(
+                "GET",
+                mockito::Matcher::Regex("^/gmail/v1/users/me/messages".into()),
+            )
             .with_status(200)
             .with_header("content-type", "application/json")
             .with_body(serde_json::json!({ "resultSizeEstimate": 0 }).to_string())
@@ -619,7 +622,9 @@ mod tests {
         let (account_after, checkpoint, scan_cp) = conn
             .interact(move |c| {
                 (
-                    connected_accounts::get_account(c, &acc_id_clone).unwrap().unwrap(),
+                    connected_accounts::get_account(c, &acc_id_clone)
+                        .unwrap()
+                        .unwrap(),
                     processing_checkpoints::get_checkpoint(c, "gmail_history", &acc_id_clone)
                         .unwrap()
                         .unwrap(),
@@ -630,8 +635,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(account_after.last_history_id.as_deref(), Some("fresh_999"));
-        assert_eq!(checkpoint.last_processed_token.as_deref(), Some("fresh_999"));
-        assert!(scan_cp.is_some(), "a catch-up historical scan must be claimed");
+        assert_eq!(
+            checkpoint.last_processed_token.as_deref(),
+            Some("fresh_999")
+        );
+        assert!(
+            scan_cp.is_some(),
+            "a catch-up historical scan must be claimed"
+        );
 
         let conn = pool.get().await.unwrap();
         let reset_logged: i64 = conn
@@ -671,7 +682,9 @@ mod tests {
         write_dev_token(&account_id);
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("test.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("test.db"))
+            .await
+            .expect("DB init failed");
         setup_account_for_poll(&pool, &account_id, Some("h1")).await;
 
         let _history = server
@@ -689,16 +702,23 @@ mod tests {
             .create_async()
             .await;
         let _message = server
-            .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages/".into()))
+            .mock(
+                "GET",
+                mockito::Matcher::Regex("^/gmail/v1/users/me/messages/".into()),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(404)
             .create_async()
             .await;
 
-        let app = mock_builder().build(mock_context(tauri::test::noop_assets())).unwrap();
+        let app = mock_builder()
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
         app.manage(crate::security::incident_response::IncidentMonitor::default());
         app.manage(test_queue_handles());
-        poll_all_accounts(&app.handle().clone(), &pool, &server.url()).await.unwrap();
+        poll_all_accounts(&app.handle().clone(), &pool, &server.url())
+            .await
+            .unwrap();
 
         let conn = pool.get().await.unwrap();
         let acc = account_id.clone();
@@ -721,7 +741,9 @@ mod tests {
         write_dev_token(&account_id);
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("test.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("test.db"))
+            .await
+            .expect("DB init failed");
         setup_account_for_poll(&pool, &account_id, Some("h1")).await;
         let acc = account_id.clone();
         pool.get()
@@ -753,7 +775,10 @@ mod tests {
             .create_async()
             .await;
         let _messages = server
-            .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages".into()))
+            .mock(
+                "GET",
+                mockito::Matcher::Regex("^/gmail/v1/users/me/messages".into()),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(200)
             .with_header("content-type", "application/json")
@@ -761,10 +786,14 @@ mod tests {
             .create_async()
             .await;
 
-        let app = mock_builder().build(mock_context(tauri::test::noop_assets())).unwrap();
+        let app = mock_builder()
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
         app.manage(crate::security::incident_response::IncidentMonitor::default());
         app.manage(test_queue_handles());
-        poll_all_accounts(&app.handle().clone(), &pool, &server.url()).await.unwrap();
+        poll_all_accounts(&app.handle().clone(), &pool, &server.url())
+            .await
+            .unwrap();
 
         let acc = account_id.clone();
         let (marker, scan) = pool
@@ -779,7 +808,10 @@ mod tests {
             })
             .await
             .unwrap();
-        assert!(marker.is_none(), "pending marker must be cleared once the scan starts");
+        assert!(
+            marker.is_none(),
+            "pending marker must be cleared once the scan starts"
+        );
         assert!(scan.is_some(), "the deferred catch-up scan must be claimed");
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -792,7 +824,9 @@ mod tests {
         write_dev_token(&account_id);
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("test.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("test.db"))
+            .await
+            .expect("DB init failed");
         setup_account_for_poll(&pool, &account_id, Some("h1")).await;
         let conn = pool.get().await.unwrap();
         conn.interact(|c| {
@@ -823,10 +857,14 @@ mod tests {
             .expect(0)
             .create_async()
             .await;
-        let app = mock_builder().build(mock_context(tauri::test::noop_assets())).unwrap();
+        let app = mock_builder()
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
         app.manage(crate::security::incident_response::IncidentMonitor::default());
         app.manage(test_queue_handles());
-        poll_all_accounts(&app.handle().clone(), &pool, &server.url()).await.unwrap();
+        poll_all_accounts(&app.handle().clone(), &pool, &server.url())
+            .await
+            .unwrap();
         history.assert_async().await;
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -913,7 +951,9 @@ mod tests {
 
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("test.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("test.db"))
+            .await
+            .expect("DB init failed");
         setup_account_for_poll(&pool, &account_id, Some("history_403")).await;
 
         // Mockito uses the first mock that still expects requests: one 403
@@ -948,7 +988,9 @@ mod tests {
         app.manage(crate::security::incident_response::IncidentMonitor::default());
         app.manage(test_queue_handles());
 
-        poll_all_accounts(app.handle(), &pool, &server.url()).await.unwrap();
+        poll_all_accounts(app.handle(), &pool, &server.url())
+            .await
+            .unwrap();
 
         limited.assert_async().await;
         ok.assert_async().await;
@@ -965,7 +1007,9 @@ mod tests {
 
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("test.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("test.db"))
+            .await
+            .expect("DB init failed");
         setup_account_for_poll(&pool, &account_id, Some("history_403p")).await;
 
         let denied = server
@@ -989,7 +1033,9 @@ mod tests {
         app.manage(crate::security::incident_response::IncidentMonitor::default());
         app.manage(test_queue_handles());
 
-        poll_all_accounts(app.handle(), &pool, &server.url()).await.unwrap();
+        poll_all_accounts(app.handle(), &pool, &server.url())
+            .await
+            .unwrap();
 
         denied.assert_async().await;
         let _ = fs::remove_dir_all(&temp_dir);
@@ -1088,7 +1134,9 @@ mod tests {
         write_dev_token(&account_id);
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("test.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("test.db"))
+            .await
+            .expect("DB init failed");
         setup_account_for_poll(&pool, &account_id, Some("h1")).await;
         let _history = server
             .mock("GET", "/gmail/v1/users/me/history")
@@ -1105,7 +1153,10 @@ mod tests {
             .create_async()
             .await;
         let _message = server
-            .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages/".into()))
+            .mock(
+                "GET",
+                mockito::Matcher::Regex("^/gmail/v1/users/me/messages/".into()),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(status)
             .with_header("content-type", "application/json")
@@ -1115,9 +1166,17 @@ mod tests {
         let sql = format!(
             "CREATE TRIGGER fail_write BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT, 'injected failure'); END;"
         );
-        pool.get().await.unwrap().interact(move |c| c.execute_batch(&sql)).await.unwrap().unwrap();
+        pool.get()
+            .await
+            .unwrap()
+            .interact(move |c| c.execute_batch(&sql))
+            .await
+            .unwrap()
+            .unwrap();
 
-        let app = mock_builder().build(mock_context(tauri::test::noop_assets())).unwrap();
+        let app = mock_builder()
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
         app.manage(crate::security::incident_response::IncidentMonitor::default());
         app.manage(test_queue_handles());
         let _ = poll_all_accounts(&app.handle().clone(), &pool, &server.url()).await;
@@ -1155,7 +1214,8 @@ mod tests {
     /// cycle with the old cursor, so the next cycle reads the message again.
     #[tokio::test]
     async fn test_unsaved_job_keeps_the_cursor() {
-        let (cursor, queued, _) = poll_once_with_failing_table("pending_ingest_jobs", HDFC_ALERT, 200).await;
+        let (cursor, queued, _) =
+            poll_once_with_failing_table("pending_ingest_jobs", HDFC_ALERT, 200).await;
         assert_eq!(cursor, "h1", "cursor must not move past an unsaved job");
         assert!(!queued);
     }
@@ -1164,7 +1224,8 @@ mod tests {
     /// saved and the cursor moves on.
     #[tokio::test]
     async fn test_saved_job_advances_the_cursor() {
-        let (cursor, queued, _) = poll_once_with_failing_table("feedback_log", HDFC_ALERT, 200).await;
+        let (cursor, queued, _) =
+            poll_once_with_failing_table("feedback_log", HDFC_ALERT, 200).await;
         assert_eq!(cursor, "h2");
         assert!(queued);
     }
@@ -1191,7 +1252,10 @@ mod tests {
     async fn test_statement_without_attachment_is_recorded() {
         let (cursor, _, decision) =
             poll_once_with_failing_table("feedback_log", LINK_ONLY_STATEMENT, 200).await;
-        assert_eq!(decision.as_deref(), Some(crate::db::processed_messages::STATEMENT_NO_ATTACHMENT));
+        assert_eq!(
+            decision.as_deref(),
+            Some(crate::db::processed_messages::STATEMENT_NO_ATTACHMENT)
+        );
         assert_eq!(cursor, "h2");
     }
 

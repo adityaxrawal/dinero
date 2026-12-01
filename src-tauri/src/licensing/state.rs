@@ -51,7 +51,10 @@ impl LicenseStatus {
     pub fn is_entitled(&self) -> bool {
         matches!(
             self,
-            LicenseStatus::Active | LicenseStatus::Grace | LicenseStatus::PastDue | LicenseStatus::Trial
+            LicenseStatus::Active
+                | LicenseStatus::Grace
+                | LicenseStatus::PastDue
+                | LicenseStatus::Trial
         )
     }
 

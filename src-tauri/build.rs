@@ -32,8 +32,13 @@ fn main() {
     generate_bank_template_list();
     let commands = registered_app_commands();
     write_app_command_capability(&commands);
-    let commands: &'static [&'static str] =
-        Box::leak(commands.into_iter().map(|c| &*Box::leak(c.into_boxed_str())).collect::<Vec<_>>().into_boxed_slice());
+    let commands: &'static [&'static str] = Box::leak(
+        commands
+            .into_iter()
+            .map(|c| &*Box::leak(c.into_boxed_str()))
+            .collect::<Vec<_>>()
+            .into_boxed_slice(),
+    );
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(commands)),
@@ -48,7 +53,9 @@ fn main() {
 fn registered_app_commands() -> Vec<String> {
     println!("cargo:rerun-if-changed=src/commands/mod.rs");
     let src = std::fs::read_to_string("src/commands/mod.rs").expect("read src/commands/mod.rs");
-    let start = src.find("tauri::generate_handler![").expect("generate_handler! list");
+    let start = src
+        .find("tauri::generate_handler![")
+        .expect("generate_handler! list");
     let list = &src[start + "tauri::generate_handler![".len()..];
     // The list closes on a line holding only "]" (attributes like
     // #[cfg(debug_assertions)] contain brackets too).
@@ -57,7 +64,13 @@ fn registered_app_commands() -> Vec<String> {
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with("#["))
-        .map(|l| l.trim_end_matches(',').rsplit("::").next().unwrap_or(l).to_string())
+        .map(|l| {
+            l.trim_end_matches(',')
+                .rsplit("::")
+                .next()
+                .unwrap_or(l)
+                .to_string()
+        })
         .collect();
     commands.sort();
     commands.dedup();

@@ -52,10 +52,15 @@ enum PollOutcome {
 async fn register_server_trial(client: &LicensingClient, pool: &Pool) -> anyhow::Result<()> {
     let device_id = crate::licensing::device::get_device_id()?;
     let response = client
-        .start_trial(crate::licensing::client::StartTrialRequest { device_id: device_id.clone() })
+        .start_trial(crate::licensing::client::StartTrialRequest {
+            device_id: device_id.clone(),
+        })
         .await?;
     let claims = crate::licensing::jwt::verify_license_jwt(&response.jwt)?;
-    anyhow::ensure!(claims.device_id == device_id, "trial token is for a different device");
+    anyhow::ensure!(
+        claims.device_id == device_id,
+        "trial token is for a different device"
+    );
     let status = crate::licensing::state_machine::server_status(&claims, response.state.as_deref());
     let expires_at = chrono::DateTime::from_timestamp(claims.exp, 0).unwrap_or_else(Utc::now);
     let trial_ends_at = response
@@ -158,8 +163,9 @@ pub async fn start_background_validation<R: tauri::Runtime>(
                                             response.state.as_deref(),
                                         );
                                         let jwt = response.jwt.clone();
-                                        let expires_at = chrono::DateTime::from_timestamp(claims.exp, 0)
-                                            .unwrap_or_else(Utc::now);
+                                        let expires_at =
+                                            chrono::DateTime::from_timestamp(claims.exp, 0)
+                                                .unwrap_or_else(Utc::now);
                                         let write = conn
                                             .interact(move |c| {
                                                 crate::licensing::state_machine::apply_server_validation(
@@ -176,8 +182,14 @@ pub async fn start_background_validation<R: tauri::Runtime>(
                                                     crate::ipc::system_warnings::clear_system_warning(&app_handle, kind);
                                                 }
                                             }
-                                            Ok(Err(e)) => tracing::error!("Failed to store license validation: {:#}", e),
-                                            Err(e) => tracing::error!("Failed to store license validation: {}", e),
+                                            Ok(Err(e)) => tracing::error!(
+                                                "Failed to store license validation: {:#}",
+                                                e
+                                            ),
+                                            Err(e) => tracing::error!(
+                                                "Failed to store license validation: {}",
+                                                e
+                                            ),
                                         }
                                     }
                                     Err(e) => {
@@ -287,16 +299,26 @@ mod tests {
         let mut server = mockito::Server::new_async().await;
         for status in [403, 404, 401, 500, 503] {
             let path = format!("/s{status}");
-            let _m = server.mock("GET", path.as_str()).with_status(status).create_async().await;
+            let _m = server
+                .mock("GET", path.as_str())
+                .with_status(status)
+                .create_async()
+                .await;
             let err: anyhow::Error = reqwest::get(format!("{}{path}", server.url()))
                 .await
                 .unwrap()
                 .error_for_status()
                 .unwrap_err()
                 .into();
-            assert_eq!(is_explicit_rejection(&err), matches!(status, 403 | 404), "status {status}");
+            assert_eq!(
+                is_explicit_rejection(&err),
+                matches!(status, 403 | 404),
+                "status {status}"
+            );
         }
-        assert!(!is_explicit_rejection(&anyhow::anyhow!("connection refused")));
+        assert!(!is_explicit_rejection(&anyhow::anyhow!(
+            "connection refused"
+        )));
     }
 
     #[test]

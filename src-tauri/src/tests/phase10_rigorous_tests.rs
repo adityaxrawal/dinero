@@ -217,8 +217,13 @@ mod tests {
             "Missing spending limits help"
         );
 
-        let runbook = fs::read_to_string(docs_dir.parent().unwrap().join("operations/internal-runbook.md"))
-            .expect("operations/internal-runbook.md missing");
+        let runbook = fs::read_to_string(
+            docs_dir
+                .parent()
+                .unwrap()
+                .join("operations/internal-runbook.md"),
+        )
+        .expect("operations/internal-runbook.md missing");
         assert!(
             runbook.contains("**Version:**") && runbook.contains("**Release Date:**"),
             "Missing tags in Runbook"
@@ -259,9 +264,10 @@ mod tests {
             "Must reference dinero-benchmarks repository"
         );
 
-        let runbook_content =
-            fs::read_to_string(PathBuf::from("../dinero-docs/operations/internal-runbook.md"))
-                .unwrap();
+        let runbook_content = fs::read_to_string(PathBuf::from(
+            "../dinero-docs/operations/internal-runbook.md",
+        ))
+        .unwrap();
         assert!(
             runbook_content.contains("5%") && runbook_content.contains("spot-check"),
             "Manual review must be operationalized with a 5% spot-check"
@@ -279,7 +285,8 @@ mod tests {
             !benchmark_yml.contains("lfs: true"),
             "the private corpus must not be checked out in CI"
         );
-        let gate = fs::read_to_string(PathBuf::from("src/tests/phase10_quality_gates_tests.rs")).unwrap();
+        let gate =
+            fs::read_to_string(PathBuf::from("src/tests/phase10_quality_gates_tests.rs")).unwrap();
         assert!(
             gate.contains("real-test-data/benchmark"),
             "the quality gate must read the local corpus"

@@ -65,12 +65,13 @@ pub fn looks_like_a_transaction_table(text: &str) -> bool {
     static DATES: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static AMOUNTS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
 
-    let dates_re = DATES.get_or_init(|| regex::Regex::new(r"\d{1,2}[/\-][A-Za-z0-9]{2,3}[/\-]\d{2,4}").unwrap());
+    let dates_re = DATES
+        .get_or_init(|| regex::Regex::new(r"\d{1,2}[/\-][A-Za-z0-9]{2,3}[/\-]\d{2,4}").unwrap());
     let amounts_re = AMOUNTS.get_or_init(|| regex::Regex::new(r"\d[\d,]*\.\d{2}").unwrap());
 
     let dates = dates_re.find_iter(text).count();
     let amounts = amounts_re.find_iter(text).count();
-    
+
     dates >= MIN_TABLE_SIGNALS && amounts >= MIN_TABLE_SIGNALS
 }
 
@@ -80,7 +81,8 @@ pub fn looks_like_a_transaction_table(text: &str) -> bool {
 /// guarantees shape rather than truth -- and a fabricated transaction reaching
 /// the ledger is the failure that matters most here.
 pub fn validate(raw_output: &str, page_text: &str, start_index: usize) -> Vec<StatementRow> {
-    let json_text = crate::extraction::llm::LlmEngine::extract_json_block(raw_output).unwrap_or(raw_output);
+    let json_text =
+        crate::extraction::llm::LlmEngine::extract_json_block(raw_output).unwrap_or(raw_output);
     let Ok(parsed) = serde_json::from_str::<serde_json::Value>(json_text) else {
         tracing::debug!("row_llm: output was not valid JSON");
         return Vec::new();
@@ -160,9 +162,8 @@ pub async fn extract_unparsed_pages(
             );
             break;
         }
-        let already =
-            crate::statements::row_extractor::extract_rows(std::slice::from_ref(page))
-                .unwrap_or_default();
+        let already = crate::statements::row_extractor::extract_rows(std::slice::from_ref(page))
+            .unwrap_or_default();
         if !already.is_empty() || !looks_like_a_transaction_table(&page.text) {
             continue;
         }
@@ -179,7 +180,7 @@ pub async fn extract_unparsed_pages(
                 crate::logging::llm_logger::LlmCallType::StatementRowExtraction,
                 1,
             );
-            
+
             // Interactive priority and a timeout that starts only once a slot
             // is held both live in the sidecar call (review P7).
             let result = crate::llama_sidecar::complete_with_optional_schema_and_context(
@@ -202,7 +203,10 @@ pub async fn extract_unparsed_pages(
                         retry_delay = std::cmp::min(retry_delay * 2, max_delay);
                         continue;
                     }
-                    tracing::warn!("row_llm: inference failed on page {}: {e}", page.page_number);
+                    tracing::warn!(
+                        "row_llm: inference failed on page {}: {e}",
+                        page.page_number
+                    );
                     break None;
                 }
             }

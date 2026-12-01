@@ -150,12 +150,19 @@ mod tests {
             crate::db::processed_messages::record(&conn, id, "rejected:Suspicious domain").unwrap();
         }
         assert_eq!(readmit_sender(&conn, "mail.hsbc.bank.in").unwrap(), 1);
-        let left: Vec<String> = select_recent(&conn, 10).unwrap().into_iter().map(|r| r.message_id).collect();
+        let left: Vec<String> = select_recent(&conn, 10)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.message_id)
+            .collect();
         assert_eq!(left, vec!["m2".to_string()]);
         let processed: i64 = conn
             .query_row("SELECT COUNT(*) FROM processed_messages", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(processed, 1, "only the trusted sender's rejection mark is cleared");
+        assert_eq!(
+            processed, 1,
+            "only the trusted sender's rejection mark is cleared"
+        );
     }
 
     use super::*;

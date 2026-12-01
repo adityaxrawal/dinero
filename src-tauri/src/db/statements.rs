@@ -190,7 +190,11 @@ mod source_filename_tests {
         super::insert_queued(&conn, "s1", "gmail_email", Some("m1"), None).unwrap();
         super::set_source_filename(&conn, "s1", "HDFC_Nov.pdf").unwrap();
         let name: Option<String> = conn
-            .query_row("SELECT source_filename FROM statements WHERE id = 's1'", [], |r| r.get(0))
+            .query_row(
+                "SELECT source_filename FROM statements WHERE id = 's1'",
+                [],
+                |r| r.get(0),
+            )
             .unwrap();
         assert_eq!(name.as_deref(), Some("HDFC_Nov.pdf"));
     }

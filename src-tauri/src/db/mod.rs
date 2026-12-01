@@ -13,6 +13,8 @@
 //! skipped that step would fail on first use, so the hook rather than a
 //! one-time setup is what makes pooling safe here.
 
+pub mod active_warnings;
+pub mod activity_log;
 pub mod alerts;
 pub mod audit_log;
 #[cfg(test)]
@@ -30,9 +32,9 @@ pub mod feedback_log;
 #[cfg(test)]
 mod feedback_log_tests;
 pub mod field_rules;
-pub mod health;
 #[cfg(test)]
 mod field_rules_tests;
+pub mod health;
 pub mod ignored_messages;
 pub mod instrument_rules;
 pub mod instruments;
@@ -47,16 +49,14 @@ pub mod merchant_cleanup;
 mod merchant_cleanup_tests;
 pub mod merchants;
 pub mod migrations;
-pub mod pending_ingest_jobs;
-pub mod processed_messages;
-pub mod active_warnings;
-pub mod activity_log;
 pub mod network_activity_log;
 #[cfg(test)]
 mod network_activity_log_tests;
 pub mod pdf_passwords;
 #[cfg(test)]
 mod pdf_passwords_tests;
+pub mod pending_ingest_jobs;
+pub mod processed_messages;
 pub mod processing_checkpoints;
 #[cfg(test)]
 mod processing_checkpoints_tests;
@@ -343,7 +343,8 @@ pub async fn init_db(db_path: PathBuf) -> Result<Pool, DbInitError> {
     };
 
     if let Some(backup_path) = backup_path {
-        if let Err(source) = migrations::run_migrations(&db_path, Some(&db_key_for_migration)).await {
+        if let Err(source) = migrations::run_migrations(&db_path, Some(&db_key_for_migration)).await
+        {
             return Err(DbInitError::MigrationFailed {
                 source,
                 backup_path,
@@ -450,14 +451,22 @@ mod migration_rollback_tests {
             std::fs::read_dir(&dir)
                 .unwrap()
                 .flatten()
-                .filter(|e| e.file_name().to_string_lossy().starts_with("finance.db.bak."))
+                .filter(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .starts_with("finance.db.bak.")
+                })
                 .count()
         };
         let pool = super::init_db(dir.join("finance.db")).await.unwrap();
         let after_first = count_baks();
         pool.close();
         let pool = super::init_db(dir.join("finance.db")).await.unwrap();
-        assert_eq!(count_baks(), after_first, "second start must not copy the database");
+        assert_eq!(
+            count_baks(),
+            after_first,
+            "second start must not copy the database"
+        );
         let conn = pool.get().await.unwrap();
         let pending = conn
             .interact(|c| super::migrations::has_pending_migrations(c))
@@ -514,7 +523,8 @@ mod busy_retry_tests {
     use super::*;
 
     fn busy() -> anyhow::Error {
-        rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None).into()
+        rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None)
+            .into()
     }
 
     /// Audit D-1: a busy database is retried; other errors are not; and a
@@ -525,7 +535,11 @@ mod busy_retry_tests {
         let mut calls = 0;
         let result = retry_on_busy(&conn, || {
             calls += 1;
-            if calls < 3 { Err(busy()) } else { Ok(calls) }
+            if calls < 3 {
+                Err(busy())
+            } else {
+                Ok(calls)
+            }
         });
         assert_eq!(result.unwrap(), 3);
 
@@ -566,11 +580,21 @@ mod busy_retry_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let pool = init_db(dir.join("t.db")).await.unwrap();
         let holder = pool.get().await.unwrap();
-        holder.interact(|c| c.execute_batch("BEGIN IMMEDIATE")).await.unwrap().unwrap();
+        holder
+            .interact(|c| c.execute_batch("BEGIN IMMEDIATE"))
+            .await
+            .unwrap()
+            .unwrap();
 
         let started = std::time::Instant::now();
-        let fresh = pool.get().await.expect("a new connection must open under a held write lock");
-        assert!(started.elapsed() < std::time::Duration::from_secs(4), "it must not wait for the lock");
+        let fresh = pool
+            .get()
+            .await
+            .expect("a new connection must open under a held write lock");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(4),
+            "it must not wait for the lock"
+        );
         let mode: i64 = fresh
             .interact(|c| c.query_row("PRAGMA auto_vacuum", [], |r| r.get(0)))
             .await
@@ -578,7 +602,11 @@ mod busy_retry_tests {
             .unwrap();
         assert_eq!(mode, 2, "incremental auto-vacuum");
 
-        holder.interact(|c| c.execute_batch("COMMIT")).await.unwrap().unwrap();
+        holder
+            .interact(|c| c.execute_batch("COMMIT"))
+            .await
+            .unwrap()
+            .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -119,7 +119,10 @@ pub fn body_chunks(body: &str) -> (&str, Option<&str>) {
     if chars <= BODY_BUDGET_CHARS {
         return (body, None);
     }
-    let first_end = body.char_indices().nth(BODY_BUDGET_CHARS).map_or(body.len(), |(i, _)| i);
+    let first_end = body
+        .char_indices()
+        .nth(BODY_BUDGET_CHARS)
+        .map_or(body.len(), |(i, _)| i);
     let last_start = body
         .char_indices()
         .nth(chars - BODY_BUDGET_CHARS)
@@ -193,7 +196,8 @@ impl LlmEngine {
     /// Near the budget on purpose: the timeout must cover the longest prompt
     /// Layer 6 sends, not the average one.
     pub fn calibration_prompt() -> String {
-        const ALERT: &str = "Dear Customer, Thank you for using your HDFC Bank Credit Card ending 4521. \
+        const ALERT: &str =
+            "Dear Customer, Thank you for using your HDFC Bank Credit Card ending 4521. \
             Rs. 12,499.00 has been spent on your card at AMAZON PAY INDIA PRIVATE LIMITED on \
             14-11-2026 at 21:43:17. Authorization code: 004512. Available credit limit: \
             Rs. 1,87,501.00. Total credit limit: Rs. 2,00,000.00. If you have not done this \
@@ -313,12 +317,17 @@ impl LlmEngine {
         fallback_event_time: Option<i64>,
     ) -> Layer6Outcome {
         let (first, last) = body_chunks(body_text);
-        let outcome = self.extract_chunk(bank_name, first, fallback_event_time).await;
+        let outcome = self
+            .extract_chunk(bank_name, first, fallback_event_time)
+            .await;
         match (outcome, last) {
             (Layer6Outcome::Extracted(result), _) => Layer6Outcome::Extracted(result),
             (outcome, None) => outcome,
             (first_outcome, Some(last)) => {
-                match self.extract_chunk(bank_name, last, fallback_event_time).await {
+                match self
+                    .extract_chunk(bank_name, last, fallback_event_time)
+                    .await
+                {
                     Layer6Outcome::Extracted(result) => Layer6Outcome::Extracted(result),
                     // Neither chunk had a transaction: report the more
                     // retryable outcome so a timeout is not finalised.
@@ -480,7 +489,11 @@ impl LlmEngine {
         if result.amount_minor.is_some() {
             score += 0.15;
         }
-        if result.merchant_raw.as_deref().is_some_and(|m| !m.is_empty()) {
+        if result
+            .merchant_raw
+            .as_deref()
+            .is_some_and(|m| !m.is_empty())
+        {
             score += 0.20;
         }
         if result.direction.is_some() {
@@ -506,10 +519,17 @@ impl LlmEngine {
     /// use at all.
     pub fn validate_against_source(result: &ExtractionResult, source_body: &str) -> bool {
         let source_lower = source_body.to_lowercase();
-        let s_norm: String = source_lower.chars().filter(|c| !c.is_whitespace()).collect();
+        let s_norm: String = source_lower
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
         if let Some(merchant) = &result.merchant_raw {
             if !merchant.is_empty() {
-                let m_norm: String = merchant.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+                let m_norm: String = merchant
+                    .to_lowercase()
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
                 if !s_norm.contains(&m_norm) {
                     return false;
                 }
@@ -517,7 +537,11 @@ impl LlmEngine {
         }
         if let Some(reference_id) = &result.reference_id {
             if !reference_id.is_empty() {
-                let r_norm: String = reference_id.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
+                let r_norm: String = reference_id
+                    .to_lowercase()
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
                 if !s_norm.contains(&r_norm) {
                     return false;
                 }
@@ -703,7 +727,6 @@ impl LlmEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
 
     /// Audit M3: the score comes from the fields found, not the model's number.
     #[test]
@@ -721,7 +744,10 @@ mod tests {
             _ => panic!("expected accepted"),
         };
         let (full, sparse) = (score(full), score(sparse));
-        assert!(full > sparse, "same model confidence, different completeness: {full} vs {sparse}");
+        assert!(
+            full > sparse,
+            "same model confidence, different completeness: {full} vs {sparse}"
+        );
         assert!((full - 1.0).abs() < 1e-9, "{full}");
         assert!(sparse < 0.95, "{sparse}");
     }
@@ -982,14 +1008,22 @@ mod tests {
         assert!(case(r#"{"amount": 500.00, "currency": "", "direction": "debit", "merchant": "Swiggy", "datetime": "22 Feb 2024"}"#).is_err());
 
         let far_future = chrono::Utc::now().timestamp() + 365 * 24 * 60 * 60;
-        let far_future_dt = chrono::DateTime::from_timestamp(far_future, 0).unwrap().naive_utc().format("%d-%b-%y").to_string();
+        let far_future_dt = chrono::DateTime::from_timestamp(far_future, 0)
+            .unwrap()
+            .naive_utc()
+            .format("%d-%b-%y")
+            .to_string();
         assert!(case(&format!(
             r#"{{"amount": 500.00, "currency": "INR", "direction": "debit", "merchant": "Swiggy", "datetime": "{far_future_dt}"}}"#
         ))
         .is_err());
 
         let slightly_ahead = chrono::Utc::now().timestamp() + 6 * 60 * 60;
-        let slightly_ahead_dt = chrono::DateTime::from_timestamp(slightly_ahead, 0).unwrap().naive_utc().format("%d-%b-%y").to_string();
+        let slightly_ahead_dt = chrono::DateTime::from_timestamp(slightly_ahead, 0)
+            .unwrap()
+            .naive_utc()
+            .format("%d-%b-%y")
+            .to_string();
         assert!(case(&format!(
             r#"{{"amount": 500.00, "currency": "INR", "direction": "debit", "merchant": "Swiggy", "datetime": "{slightly_ahead_dt}"}}"#
         ))
@@ -1103,10 +1137,16 @@ mod body_chunk_tests {
         assert!(check(120000, "INR 1,200 debited"));
         assert!(!check(10000, "Rs 1000 spent"), "100 is not inside 1000");
         assert!(!check(10000, "Call 1800 2100"), "nor inside 2100");
-        assert!(!check(10000, "Rs 100.50 spent"), "nor the whole part of 100.50");
+        assert!(
+            !check(10000, "Rs 100.50 spent"),
+            "nor the whole part of 100.50"
+        );
         assert!(!check(500, "OTP 456789 for txn"), "₹5 is not any digit 5");
         assert!(check(500, "Rs 5 cashback on 12-05"));
-        assert!(check(50000, "Rs 500 1200"), "whitespace still separates numbers");
+        assert!(
+            check(50000, "Rs 500 1200"),
+            "whitespace still separates numbers"
+        );
     }
 
     /// Audit A-10: a short body is sent whole; a long one as its first and
@@ -1123,7 +1163,10 @@ mod body_chunk_tests {
 
         let odd = raw.replace("credit_card", "crypto_wallet");
         let r = engine.parse_json_to_result(&odd, None).unwrap();
-        assert_eq!(r.instrument_type, None, "a type outside the known set is treated as absent");
+        assert_eq!(
+            r.instrument_type, None,
+            "a type outside the known set is treated as absent"
+        );
     }
 
     #[test]
@@ -1135,16 +1178,31 @@ mod body_chunk_tests {
         let masked = "Rs 500 spent on your card XX4521 at Amazon.";
         assert!(LlmEngine::validate_against_source(&with("4521"), masked));
         let full = "Rs 500 debited from A/c 0012345678 at Amazon.";
-        assert!(LlmEngine::validate_against_source(&with("5678"), full), "last digits of an unmasked number");
-        assert!(!LlmEngine::validate_against_source(&with("1234"), full), "digits from the middle of a number");
-        assert!(!LlmEngine::validate_against_source(&with("9999"), masked), "digits the email does not contain");
+        assert!(
+            LlmEngine::validate_against_source(&with("5678"), full),
+            "last digits of an unmasked number"
+        );
+        assert!(
+            !LlmEngine::validate_against_source(&with("1234"), full),
+            "digits from the middle of a number"
+        );
+        assert!(
+            !LlmEngine::validate_against_source(&with("9999"), masked),
+            "digits the email does not contain"
+        );
     }
 
     #[test]
     fn a_null_amount_is_kept_absent_but_a_negative_one_is_rejected() {
         let engine = LlmEngine::new(&std::path::PathBuf::from("dummy"), "dummy");
         let absent = r#"{"is_transaction": true, "amount": null, "merchant": "Amazon"}"#;
-        assert_eq!(engine.parse_json_to_result(absent, None).unwrap().amount_minor, None);
+        assert_eq!(
+            engine
+                .parse_json_to_result(absent, None)
+                .unwrap()
+                .amount_minor,
+            None
+        );
         let negative = r#"{"is_transaction": true, "amount": -5, "merchant": "Amazon"}"#;
         assert!(engine.parse_json_to_result(negative, None).is_err());
     }
@@ -1163,7 +1221,12 @@ mod body_chunk_tests {
     fn long_bodies_are_chunked_first_and_last() {
         assert_eq!(body_chunks("Rs 500 at Amazon"), ("Rs 500 at Amazon", None));
 
-        let body = format!("{}{}{}", "₹".repeat(BODY_BUDGET_CHARS), "middle", "z".repeat(BODY_BUDGET_CHARS));
+        let body = format!(
+            "{}{}{}",
+            "₹".repeat(BODY_BUDGET_CHARS),
+            "middle",
+            "z".repeat(BODY_BUDGET_CHARS)
+        );
         let (first, last) = body_chunks(&body);
         assert_eq!(first.chars().count(), BODY_BUDGET_CHARS);
         assert!(first.chars().all(|c| c == '₹'));

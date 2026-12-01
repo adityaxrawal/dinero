@@ -17,12 +17,20 @@ pub fn log_base_dir() -> std::path::PathBuf {
     if cfg!(debug_assertions) {
         let mut dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
         if dir.ends_with("src-tauri") {
-            dir = dir.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
+            dir = dir
+                .parent()
+                .unwrap_or(std::path::Path::new("."))
+                .to_path_buf();
         }
         return dir;
     }
     let dir = std::env::var_os("HOME")
-        .map(|h| std::path::PathBuf::from(h).join("Library").join("Logs").join("com.dinero.app"))
+        .map(|h| {
+            std::path::PathBuf::from(h)
+                .join("Library")
+                .join("Logs")
+                .join("com.dinero.app")
+        })
         .unwrap_or_else(std::env::temp_dir);
     let _ = std::fs::create_dir_all(&dir);
     dir
@@ -115,12 +123,24 @@ pub fn redact(text: &str) -> String {
     static NUMBERS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     let patterns = PATTERNS.get_or_init(|| {
         [
-            (Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").unwrap(), "[REDACTED_EMAIL]"),
+            (
+                Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").unwrap(),
+                "[REDACTED_EMAIL]",
+            ),
             // UPI handles have no TLD ("name@okhdfcbank").
-            (Regex::new(r"\b[A-Za-z0-9._-]{2,}@[A-Za-z]{2,}\b").unwrap(), "[REDACTED_VPA]"),
-            (Regex::new(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b").unwrap(), "[REDACTED_CARD]"),
+            (
+                Regex::new(r"\b[A-Za-z0-9._-]{2,}@[A-Za-z]{2,}\b").unwrap(),
+                "[REDACTED_VPA]",
+            ),
+            (
+                Regex::new(r"\b\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}\b").unwrap(),
+                "[REDACTED_CARD]",
+            ),
             // Masked cards and accounts ("XX1234", "xxxx-1234", "**1234").
-            (Regex::new(r"(?i)(?:x|\*){2,}[\s-]?\d{3,6}\b").unwrap(), "[REDACTED_CARD]"),
+            (
+                Regex::new(r"(?i)(?:x|\*){2,}[\s-]?\d{3,6}\b").unwrap(),
+                "[REDACTED_CARD]",
+            ),
             // Amounts as Indian bank mail writes them: ₹, Rs, Rs., INR.
             (
                 Regex::new(r"(?i)(?:₹|\bRs\.?|\bINR)\s?[\d,]+(?:\.\d{1,2})?").unwrap(),
@@ -137,9 +157,8 @@ pub fn redact(text: &str) -> String {
             ),
         ]
     });
-    let secrets = SECRETS.get_or_init(|| {
-        Regex::new(r"(?i)(bearer|token|password|secret)\s*[:=]\s*\S+").unwrap()
-    });
+    let secrets = SECRETS
+        .get_or_init(|| Regex::new(r"(?i)(bearer|token|password|secret)\s*[:=]\s*\S+").unwrap());
     // A run of digits is a number to hide, unless it sits inside a Gmail
     // message id (16 hex digits) or a UUID: those are not personal and must
     // stay whole to trace one email across the logs (audit M1).
@@ -155,7 +174,11 @@ pub fn redact(text: &str) -> String {
             let hex_id = tok.len() >= 16
                 && !tok.contains('-')
                 && tok.chars().any(|c| c.is_ascii_alphabetic());
-            if uuid || hex_id { tok.to_string() } else { "[REDACTED_NUMBER]".to_string() }
+            if uuid || hex_id {
+                tok.to_string()
+            } else {
+                "[REDACTED_NUMBER]".to_string()
+            }
         })
         .into_owned();
     secrets.replace_all(&out, "$1: [REDACTED]").into_owned()
@@ -269,9 +292,11 @@ impl CategorizedLogWriters {
             tracing_appender::rolling::never(&logs_folder, format!("{}_combined.md", ts_prefix)),
         ));
 
-        let (ingestion_extraction_w, g7) = tracing_appender::non_blocking(RedactingWriter::new(
-            tracing_appender::rolling::never(&logs_folder, format!("{}_ingestion_extraction.md", ts_prefix)),
-        ));
+        let (ingestion_extraction_w, g7) =
+            tracing_appender::non_blocking(RedactingWriter::new(tracing_appender::rolling::never(
+                &logs_folder,
+                format!("{}_ingestion_extraction.md", ts_prefix),
+            )));
 
         let writers = Self {
             backend: backend_w,
@@ -336,7 +361,11 @@ mod tests {
         }
         assert!(out.contains("[REDACTED_AMOUNT]") && out.contains("[REDACTED_VPA]"));
         assert!(out.contains("[REDACTED_CARD]"));
-        assert_eq!(redact("polled 3 accounts"), "polled 3 accounts", "ordinary text is untouched");
+        assert_eq!(
+            redact("polled 3 accounts"),
+            "polled 3 accounts",
+            "ordinary text is untouched"
+        );
     }
 
     #[test]
@@ -355,15 +384,26 @@ mod tests {
     /// Audit M1: Gmail message ids and UUIDs survive redaction; numbers do not.
     #[test]
     fn redact_keeps_message_ids_and_uuids_but_not_numbers() {
-        let out = redact("msg_id='1a2129f7a0c871cc' id=3f2b8a1c-5d4e-4f6a-9b7c-1d2e3f4a5b6c ref 123456789012");
+        let out = redact(
+            "msg_id='1a2129f7a0c871cc' id=3f2b8a1c-5d4e-4f6a-9b7c-1d2e3f4a5b6c ref 123456789012",
+        );
         assert!(out.contains("1a2129f7a0c871cc"), "{out}");
-        assert!(out.contains("3f2b8a1c-5d4e-4f6a-9b7c-1d2e3f4a5b6c"), "{out}");
-        assert!(!out.contains("123456789012") && out.contains("[REDACTED_NUMBER]"), "{out}");
+        assert!(
+            out.contains("3f2b8a1c-5d4e-4f6a-9b7c-1d2e3f4a5b6c"),
+            "{out}"
+        );
+        assert!(
+            !out.contains("123456789012") && out.contains("[REDACTED_NUMBER]"),
+            "{out}"
+        );
         assert!(!redact("account 12345678901234567890").contains("12345678901234567890"));
         // A message id that happens to contain a long digit run is still kept whole.
         assert_eq!(redact("17b1234567c98b9d"), "17b1234567c98b9d");
         // A dashed digit run is a phone number, not an id.
-        assert!(!redact("call 022-6160-6160-1234").contains("6160"), "dashed numbers are redacted");
+        assert!(
+            !redact("call 022-6160-6160-1234").contains("6160"),
+            "dashed numbers are redacted"
+        );
     }
 
     /// Audit M2: structured fields printed by `{:#?}` are redacted.

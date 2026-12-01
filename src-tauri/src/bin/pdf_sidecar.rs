@@ -118,8 +118,7 @@ fn run() -> anyhow::Result<()> {
 fn unlock_check(pdf_bytes: &[u8], password: &str) -> UnlockCheckResponse {
     use pdfium_render::prelude::*;
 
-    let bindings = match bind_pdfium()
-    {
+    let bindings = match bind_pdfium() {
         Ok(b) => b,
         Err(e) => {
             return UnlockCheckResponse {
@@ -147,8 +146,7 @@ fn unlock_check(pdf_bytes: &[u8], password: &str) -> UnlockCheckResponse {
 fn extract_text(pdf_bytes: &[u8], password: Option<&str>) -> ExtractTextResponse {
     use pdfium_render::prelude::*;
 
-    let bindings = match bind_pdfium()
-    {
+    let bindings = match bind_pdfium() {
         Ok(b) => b,
         Err(e) => {
             return ExtractTextResponse {
@@ -241,7 +239,10 @@ fn render_page(pdf_bytes: &[u8], password: Option<&str>, page_number: usize) -> 
     };
     let page_count = doc.pages().len() as usize;
     if page_number == 0 || page_number > page_count {
-        return fail(format!("page {} out of range (1..={})", page_number, page_count));
+        return fail(format!(
+            "page {} out of range (1..={})",
+            page_number, page_count
+        ));
     }
     let page = match doc.pages().get((page_number - 1) as u16) {
         Ok(p) => p,
@@ -253,7 +254,12 @@ fn render_page(pdf_bytes: &[u8], password: Option<&str>, page_number: usize) -> 
             .set_maximum_height(2339),
     ) {
         Ok(b) => b,
-        Err(e) => return fail(format!("pdfium render error for page {}: {:?}", page_number, e)),
+        Err(e) => {
+            return fail(format!(
+                "pdfium render error for page {}: {:?}",
+                page_number, e
+            ))
+        }
     };
     let gray = bitmap.as_image().into_luma8();
     let mut pgm = format!("P5\n{} {}\n255\n", gray.width(), gray.height()).into_bytes();
@@ -272,8 +278,7 @@ fn render_page(pdf_bytes: &[u8], password: Option<&str>, page_number: usize) -> 
 fn decrypt(pdf_bytes: &[u8], password: Option<&str>) -> DecryptResponse {
     use pdfium_render::prelude::*;
 
-    let bindings = match bind_pdfium()
-    {
+    let bindings = match bind_pdfium() {
         Ok(b) => b,
         Err(e) => {
             return DecryptResponse {
@@ -339,7 +344,10 @@ impl<R: std::io::BufRead> ReadLineInto for R {
 /// the working directory, which is set to the sidecar's folder), its `build/`
 /// subfolder (dev builds, where build.rs leaves it in target/<profile>/build),
 /// or the app bundle's Resources folder; then the system library.
-fn bind_pdfium() -> Result<Box<dyn pdfium_render::prelude::PdfiumLibraryBindings>, pdfium_render::prelude::PdfiumError> {
+fn bind_pdfium() -> Result<
+    Box<dyn pdfium_render::prelude::PdfiumLibraryBindings>,
+    pdfium_render::prelude::PdfiumError,
+> {
     use pdfium_render::prelude::*;
     let exe_dir = std::env::current_exe()
         .ok()

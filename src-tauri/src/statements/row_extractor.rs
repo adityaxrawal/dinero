@@ -5,8 +5,8 @@
 //! the form the reconciliation pipeline consumes.
 use crate::statements::parser::ParsedPage;
 use anyhow::Result;
-use std::sync::OnceLock;
 use regex::Regex;
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StatementRow {
@@ -217,8 +217,8 @@ pub fn missed_lines(pages: &[ParsedPage]) -> Vec<MissedLine> {
         Regex::new(r"\b(\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{1,2}[\s\-/][A-Za-z]{3}[\s\-/]?,?\s?\d{2,4})\b")
             .expect("static regex must compile")
     });
-    let amount_re = AMOUNT
-        .get_or_init(|| Regex::new(r"\d[\d,]*\.\d{2}\b").expect("static regex must compile"));
+    let amount_re =
+        AMOUNT.get_or_init(|| Regex::new(r"\d[\d,]*\.\d{2}\b").expect("static regex must compile"));
     let rows = parse_universal(
         &pages
             .iter()
@@ -231,8 +231,13 @@ pub fn missed_lines(pages: &[ParsedPage]) -> Vec<MissedLine> {
     );
     let mut missed = Vec::new();
     for page in pages {
-        for line in merge_broken_line_boundaries(&page.text).lines().map(str::trim) {
-            let Some(date) = date_re.find(line) else { continue };
+        for line in merge_broken_line_boundaries(&page.text)
+            .lines()
+            .map(str::trim)
+        {
+            let Some(date) = date_re.find(line) else {
+                continue;
+            };
             // A standalone amount: not part of a date ("11.02.1985") and not
             // glued to one.
             let dates: Vec<_> = date_re.find_iter(line).map(|d| d.range()).collect();
@@ -244,7 +249,9 @@ pub fn missed_lines(pages: &[ParsedPage]) -> Vec<MissedLine> {
                     && !matches!(after, Some('.' | '/' | '-'))
                     && !before.is_some_and(|c| c.is_ascii_digit())
             };
-            let Some(amount) = amount_re.find_iter(line).filter(standalone).last() else { continue };
+            let Some(amount) = amount_re.find_iter(line).filter(standalone).last() else {
+                continue;
+            };
             if is_excluded_row(line) || !has_description_word(line, date_re, amount_re) {
                 continue;
             }
@@ -395,9 +402,8 @@ fn merchant_column(description: &str) -> String {
 fn has_description_word(line: &str, date_re: &Regex, amount_re: &Regex) -> bool {
     let without_dates = date_re.replace_all(line, " ");
     let rest = amount_re.replace_all(&without_dates, " ");
-    rest.split(|c: char| !c.is_alphabetic()).any(|w| {
-        w.chars().count() >= 3 && !matches!(w.to_ascii_uppercase().as_str(), "DR" | "CR")
-    })
+    rest.split(|c: char| !c.is_alphabetic())
+        .any(|w| w.chars().count() >= 3 && !matches!(w.to_ascii_uppercase().as_str(), "DR" | "CR"))
 }
 
 fn has_enough_letters(description: &str) -> bool {
@@ -558,7 +564,11 @@ mod tests {
              20/Nov/2025             6,283.37                0.000              05/Dec/2025\n\
              A.B. Name       11.02.1985             ABNA1102\n",
         )];
-        assert!(missed_lines(&pages).is_empty(), "got {:?}", missed_lines(&pages));
+        assert!(
+            missed_lines(&pages).is_empty(),
+            "got {:?}",
+            missed_lines(&pages)
+        );
     }
 
     #[test]
@@ -747,5 +757,4 @@ mod tests {
         let ref_id = extract_reference_id(desc);
         assert_eq!(ref_id, None);
     }
-
 }

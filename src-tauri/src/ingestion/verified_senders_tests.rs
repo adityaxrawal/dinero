@@ -353,7 +353,11 @@ fn test_unlisted_bank_subdomain_is_rejected_with_its_own_reason() {
 fn marketing_subdomains_are_noise_and_alert_senders_still_pass() {
     let v = SenderValidator::new();
     for marketing in ["offers@offers.sbicard.com", "news@updates.indmoney.com"] {
-        assert_eq!(v.verify_sender(marketing, None), SenderVerificationResult::VerifiedNoise, "{marketing}");
+        assert_eq!(
+            v.verify_sender(marketing, None),
+            SenderVerificationResult::VerifiedNoise,
+            "{marketing}"
+        );
     }
     assert!(matches!(
         v.verify_sender("alerts@emailer.sbicard.com", None),

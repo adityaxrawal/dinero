@@ -210,7 +210,11 @@ pub(crate) fn gmail_gate() -> &'static GmailGate {
         if cfg!(test) {
             GmailGate::new(1_000_000.0, 1_000_000.0, 64)
         } else {
-            GmailGate::new(GATE_MAX_UNITS_PER_SEC, GATE_MIN_UNITS_PER_SEC, GATE_MAX_IN_FLIGHT)
+            GmailGate::new(
+                GATE_MAX_UNITS_PER_SEC,
+                GATE_MIN_UNITS_PER_SEC,
+                GATE_MAX_IN_FLIGHT,
+            )
         }
     })
 }
@@ -248,7 +252,10 @@ pub(crate) fn is_rate_limited(status: reqwest::StatusCode, body: &str) -> bool {
 ///
 /// Either a `Retry-After` header in seconds, or the timestamp Gmail puts in a
 /// `userRateLimitExceeded` message ("... Retry after 2026-11-25T10:00:00.000Z").
-pub(crate) fn retry_after_hint(headers: &reqwest::header::HeaderMap, body: &str) -> Option<Duration> {
+pub(crate) fn retry_after_hint(
+    headers: &reqwest::header::HeaderMap,
+    body: &str,
+) -> Option<Duration> {
     if let Some(secs) = headers
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|v| v.to_str().ok())
@@ -468,7 +475,8 @@ impl GmailClient {
                     );
                 }
                 crate::ingestion::gmail_telemetry::gmail_telemetry().record_quota_exhausted();
-                gate.on_rate_limited(retry_after_hint(&headers, &error_text)).await;
+                gate.on_rate_limited(retry_after_hint(&headers, &error_text))
+                    .await;
                 continue;
             }
 
@@ -515,7 +523,9 @@ impl GmailClient {
 
         loop {
             attempts += 1;
-            let res = self.execute_with_retry(operation, cost, make_req.clone()).await?;
+            let res = self
+                .execute_with_retry(operation, cost, make_req.clone())
+                .await?;
 
             let text = match res.text().await {
                 Ok(t) => t,
@@ -584,10 +594,14 @@ impl GmailClient {
             }
 
             let search_response = self
-                .execute_with_retry_and_parse::<_, _, SearchResponse>("search_messages", quota_cost::MESSAGES_LIST, |token| {
-                    let url = url.clone();
-                    async move { self.network.client().get(&url).bearer_auth(token) }
-                })
+                .execute_with_retry_and_parse::<_, _, SearchResponse>(
+                    "search_messages",
+                    quota_cost::MESSAGES_LIST,
+                    |token| {
+                        let url = url.clone();
+                        async move { self.network.client().get(&url).bearer_auth(token) }
+                    },
+                )
                 .await?;
 
             if let Some(messages) = search_response.messages {
@@ -626,17 +640,21 @@ impl GmailClient {
             data: Option<String>,
         }
         let att: AttachmentResponse = self
-            .execute_with_retry_and_parse("fetch_attachment", quota_cost::ATTACHMENTS_GET, |token| {
-                let url = url.clone();
-                // Statement PDFs can take longer than the 15s default.
-                async move {
-                    self.network
-                        .client()
-                        .get(&url)
-                        .bearer_auth(token)
-                        .timeout(ATTACHMENT_TIMEOUT)
-                }
-            })
+            .execute_with_retry_and_parse(
+                "fetch_attachment",
+                quota_cost::ATTACHMENTS_GET,
+                |token| {
+                    let url = url.clone();
+                    // Statement PDFs can take longer than the 15s default.
+                    async move {
+                        self.network
+                            .client()
+                            .get(&url)
+                            .bearer_auth(token)
+                            .timeout(ATTACHMENT_TIMEOUT)
+                    }
+                },
+            )
             .await?;
 
         let data_str = att.data.unwrap_or_default();
@@ -695,7 +713,10 @@ mod gmail_gate_tests {
         drop(gate.acquire(GATE_MAX_BURST_UNITS).await);
         let start = Instant::now();
         drop(gate.acquire(1.0).await);
-        assert!(start.elapsed() > Duration::ZERO, "the bucket must cap at the burst ceiling");
+        assert!(
+            start.elapsed() > Duration::ZERO,
+            "the bucket must cap at the burst ceiling"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -704,7 +725,10 @@ mod gmail_gate_tests {
         let _a = gate.acquire(1.0).await;
         let _b = gate.acquire(1.0).await;
         let third = tokio::time::timeout(Duration::from_secs(1), gate.acquire(1.0)).await;
-        assert!(third.is_err(), "a third request must wait while two are in flight");
+        assert!(
+            third.is_err(),
+            "a third request must wait while two are in flight"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -727,7 +751,11 @@ mod gmail_gate_tests {
         for _ in 0..100 {
             gate.on_success().await;
         }
-        assert_eq!(gate.rate_for_test().await, 100.0, "recovery stops at the ceiling");
+        assert_eq!(
+            gate.rate_for_test().await,
+            100.0,
+            "recovery stops at the ceiling"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -755,7 +783,10 @@ mod gmail_gate_tests {
     fn retry_after_header_in_seconds_is_read() {
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(reqwest::header::RETRY_AFTER, "17".parse().unwrap());
-        assert_eq!(retry_after_hint(&headers, ""), Some(Duration::from_secs(17)));
+        assert_eq!(
+            retry_after_hint(&headers, ""),
+            Some(Duration::from_secs(17))
+        );
     }
 
     #[test]
@@ -766,11 +797,17 @@ mod gmail_gate_tests {
             at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
         );
         let hint = retry_after_hint(&reqwest::header::HeaderMap::new(), &body).unwrap();
-        assert!(hint > Duration::from_secs(80) && hint <= Duration::from_secs(90), "{hint:?}");
+        assert!(
+            hint > Duration::from_secs(80) && hint <= Duration::from_secs(90),
+            "{hint:?}"
+        );
     }
 
     #[test]
     fn no_hint_when_gmail_gives_none() {
-        assert_eq!(retry_after_hint(&reqwest::header::HeaderMap::new(), "rateLimitExceeded"), None);
+        assert_eq!(
+            retry_after_hint(&reqwest::header::HeaderMap::new(), "rateLimitExceeded"),
+            None
+        );
     }
 }

@@ -169,7 +169,9 @@ pub(crate) async fn process_feedback_job(job: FeedbackJob, pool: &Pool) -> bool 
     let feedback_id = job.feedback_log_id.clone();
     let field_for_log = job.field_name.clone();
     let bank_for_log = job.bank_name.clone();
-    let Ok(conn) = pool.get().await else { return false };
+    let Ok(conn) = pool.get().await else {
+        return false;
+    };
     let stored = conn
         .interact(move |c| {
             let feedback_ref = if feedback_id.is_empty() {

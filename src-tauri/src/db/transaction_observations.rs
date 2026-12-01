@@ -299,7 +299,12 @@ pub fn canonical_has_conflicting_same_source(
           WHERE canonical_transaction_id = ?1 AND source_pipeline = ?2
             AND id != ?3 AND is_deleted = 0
             AND (?4 IS NULL OR reference_id IS NULL OR TRIM(reference_id) != ?4))",
-        params![canonical_transaction_id, source_pipeline, exclude_observation_id, reference_id],
+        params![
+            canonical_transaction_id,
+            source_pipeline,
+            exclude_observation_id,
+            reference_id
+        ],
         |r| r.get(0),
     )?)
 }

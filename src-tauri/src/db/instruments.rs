@@ -449,9 +449,11 @@ fn non_canonical_instruments(conn: &Connection) -> Result<Vec<InstrumentKeyRow>>
 
 /// Whether any instrument is stored under a non-canonical key.
 pub fn needs_key_canonicalization(conn: &Connection) -> Result<bool> {
-    Ok(non_canonical_instruments(conn)?.iter().any(|(_, _, issuer, masked, _, _)| {
-        canonical_issuer(issuer) != *issuer || clean_masked_identifier(masked) != *masked
-    }))
+    Ok(non_canonical_instruments(conn)?
+        .iter()
+        .any(|(_, _, issuer, masked, _, _)| {
+            canonical_issuer(issuer) != *issuer || clean_masked_identifier(masked) != *masked
+        }))
 }
 
 /// One-time repair for the split instrument keys (audit A-3, owner decision).
@@ -467,9 +469,16 @@ pub fn canonicalize_instrument_keys(conn: &Connection) -> Result<usize> {
     let mut groups: std::collections::BTreeMap<(String, String, String), Vec<KeyMember>> =
         Default::default();
     for (id, itype, issuer, masked, deleted, created) in rows {
-        let key = (itype, canonical_issuer(&issuer), clean_masked_identifier(&masked));
+        let key = (
+            itype,
+            canonical_issuer(&issuer),
+            clean_masked_identifier(&masked),
+        );
         let canonical = key.1 == issuer && key.2 == masked;
-        groups.entry(key).or_default().push((id, deleted, created, canonical));
+        groups
+            .entry(key)
+            .or_default()
+            .push((id, deleted, created, canonical));
     }
 
     let mut merged = 0;
@@ -642,7 +651,11 @@ mod tests {
         assert_eq!(from_email, from_statement);
         assert_eq!(canonical_issuer("State Bank of India"), "SBI");
         assert_eq!(canonical_issuer("SBI Card"), "SBI");
-        assert_eq!(canonical_issuer(" Citibank India "), "Citibank India", "unknown names are kept");
+        assert_eq!(
+            canonical_issuer(" Citibank India "),
+            "Citibank India",
+            "unknown names are kept"
+        );
         assert_eq!(
             find_instrument_by_key(&conn, "credit_card", "HDFC Bank", "xx1234").unwrap(),
             Some(from_email)
@@ -658,9 +671,13 @@ mod tests {
         delete_instrument(&conn, &id).unwrap();
         let err = get_or_create_instrument(&conn, "credit_card", "HDFC Bank", "XXXX1234", None)
             .unwrap_err();
-        let archived = err.downcast_ref::<InstrumentArchived>().expect("typed archived error");
+        let archived = err
+            .downcast_ref::<InstrumentArchived>()
+            .expect("typed archived error");
         assert_eq!(archived.instrument_id, id);
-        let count: i64 = conn.query_row("SELECT COUNT(*) FROM instruments", [], |r| r.get(0)).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM instruments", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(count, 1);
     }
 
@@ -669,7 +686,10 @@ mod tests {
     fn issuer_alone_does_not_resolve_an_instrument() {
         let conn = setup_test_db();
         get_or_create_instrument(&conn, "credit_card", "HDFC", "1234", None).unwrap();
-        assert_eq!(resolve_instrument(&conn, None, Some("HDFC Bank"), None, None).unwrap(), None);
+        assert_eq!(
+            resolve_instrument(&conn, None, Some("HDFC Bank"), None, None).unwrap(),
+            None
+        );
     }
 
     /// Audit A-3: the one-time repair merges split instruments and moves

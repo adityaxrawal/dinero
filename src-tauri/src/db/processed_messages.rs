@@ -51,7 +51,9 @@ mod tests {
         super::record(&conn, "s1", super::STATEMENT_NO_ATTACHMENT).unwrap();
         assert_eq!(super::forget_rejections(&conn).unwrap(), 2);
         let left: String = conn
-            .query_row("SELECT message_id FROM processed_messages", [], |r| r.get(0))
+            .query_row("SELECT message_id FROM processed_messages", [], |r| {
+                r.get(0)
+            })
             .unwrap();
         assert_eq!(left, "m1");
     }

@@ -38,7 +38,11 @@ fn production_sources() -> Vec<(String, String)> {
         .map(|p| {
             let text = fs::read_to_string(&p).unwrap();
             let prod = text.split("#[cfg(test)]").next().unwrap().to_string();
-            let rel = p.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+            let rel = p
+                .strip_prefix(&src)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
             (rel, prod)
         })
         .collect()
@@ -85,7 +89,10 @@ fn canonical_transactions_are_created_only_by_the_engine_and_cluster_resolution(
         .collect();
     assert_eq!(
         callers,
-        vec!["reconciliation/cluster.rs".to_string(), "reconciliation/engine.rs".to_string()],
+        vec![
+            "reconciliation/cluster.rs".to_string(),
+            "reconciliation/engine.rs".to_string()
+        ],
         "create_canonical_transaction may only be called from the engine or cluster resolution"
     );
 }

@@ -140,7 +140,6 @@ pub async fn check_billing_cycle_duplicate(
     }
 }
 
-
 /// Extracts a billing period from a statement filename.
 ///
 /// Filenames frequently encode the period, which is often the only period signal

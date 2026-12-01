@@ -324,8 +324,13 @@ mod tests {
             "datetime": "05-Jan-24"
         }"#;
 
-        let r = engine.parse_json_to_result(json_missing_currency, None).unwrap();
-        assert!(r.currency.is_none() && !r.is_valid(), "missing currency stays absent, unbookable");
+        let r = engine
+            .parse_json_to_result(json_missing_currency, None)
+            .unwrap();
+        assert!(
+            r.currency.is_none() && !r.is_valid(),
+            "missing currency stays absent, unbookable"
+        );
 
         let json_missing_amount = r#"{
             "currency": "USD",
@@ -334,8 +339,13 @@ mod tests {
             "datetime": "05-Jan-24"
         }"#;
 
-        let r = engine.parse_json_to_result(json_missing_amount, None).unwrap();
-        assert!(r.amount_minor.is_none() && !r.is_valid(), "missing amount stays absent, unbookable");
+        let r = engine
+            .parse_json_to_result(json_missing_amount, None)
+            .unwrap();
+        assert!(
+            r.amount_minor.is_none() && !r.is_valid(),
+            "missing amount stays absent, unbookable"
+        );
 
         let json_missing_direction = r#"{
             "amount": 50.0,
@@ -344,7 +354,9 @@ mod tests {
             "datetime": "05-Jan-24"
         }"#;
 
-        let r = engine.parse_json_to_result(json_missing_direction, None).unwrap();
+        let r = engine
+            .parse_json_to_result(json_missing_direction, None)
+            .unwrap();
         assert!(
             r.direction.is_none() && !r.is_valid(),
             "missing direction stays absent, never defaulted to debit"

@@ -161,7 +161,10 @@ async fn run_migrations_with(
         );
     }
     if violations_after > 0 {
-        tracing::warn!("{} foreign-key violation(s) predate this migration run", violations_after);
+        tracing::warn!(
+            "{} foreign-key violation(s) predate this migration run",
+            violations_after
+        );
     }
 
     let _ = conn.close().await;
@@ -232,7 +235,10 @@ mod tests {
             "INSERT INTO unassigned_transactions (id, observation_id, reason, status) VALUES ('u3', 'o1', 'r', 'open')",
             [],
         );
-        assert!(dup.is_err(), "a second open entry for one observation is rejected");
+        assert!(
+            dup.is_err(),
+            "a second open entry for one observation is rejected"
+        );
         let bad = conn.execute(
             "INSERT INTO unassigned_transactions (id, observation_id, reason, status) VALUES ('u4', 'o2', 'r', 'dismissed')",
             [],
@@ -310,7 +316,9 @@ mod tests {
         )
         .unwrap();
         let path = dir.join("t.db");
-        let migrator = sqlx::migrate::Migrator::new(migrations.as_path()).await.unwrap();
+        let migrator = sqlx::migrate::Migrator::new(migrations.as_path())
+            .await
+            .unwrap();
         run_migrations_with(&path, None, migrator).await.unwrap();
 
         let children: i64 = Connection::open(&path)

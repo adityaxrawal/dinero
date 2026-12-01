@@ -90,14 +90,27 @@ mod tests {
         )
         .unwrap();
         upsert(&conn, "Jupiter", "credit_card", "rupay").unwrap();
-        assert_eq!(lookup(&conn, "Jupiter", "credit_card").unwrap().as_deref(), Some("rupay"));
-        assert_eq!(lookup(&conn, "Jupiter", "UPI").unwrap(), None, "other card types never match");
+        assert_eq!(
+            lookup(&conn, "Jupiter", "credit_card").unwrap().as_deref(),
+            Some("rupay")
+        );
+        assert_eq!(
+            lookup(&conn, "Jupiter", "UPI").unwrap(),
+            None,
+            "other card types never match"
+        );
 
         // Through the resolver: only when the number is missing.
         assert_eq!(
-            crate::db::instruments::resolve_instrument(&conn, Some("credit_card"), Some("Jupiter"), None, None)
-                .unwrap()
-                .as_deref(),
+            crate::db::instruments::resolve_instrument(
+                &conn,
+                Some("credit_card"),
+                Some("Jupiter"),
+                None,
+                None
+            )
+            .unwrap()
+            .as_deref(),
             Some("rupay")
         );
 

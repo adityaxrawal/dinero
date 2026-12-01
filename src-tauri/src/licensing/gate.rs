@@ -15,7 +15,11 @@ pub const TRIAL_WINDOW_DAYS: i64 = 14;
 /// LOCKED-state token must not pass because the column says ACTIVE. Tokens
 /// minted before the claim existed fall back to the cached-row check above.
 fn signed_state_entitles(claims: &crate::licensing::jwt::LicenseClaims) -> Result<(), AppError> {
-    match claims.state.as_deref().map(LicenseStatus::from_server_state) {
+    match claims
+        .state
+        .as_deref()
+        .map(LicenseStatus::from_server_state)
+    {
         Some(status) if !status.is_entitled() => Err(AppError::LicenseLocked(format!(
             "License is {} — writes are blocked until it is renewed or refreshed",
             status.as_str()
@@ -45,7 +49,8 @@ pub async fn assert_write_allowed(pool: &deadpool_sqlite::Pool) -> Result<(), Ap
         // A trial the server never registered (offline first launch) falls
         // back to the local window; a registered one is a signed licence like
         // any other, and the server signs it LOCKED once it ends (M15).
-        if state.subscription_status_cached == LicenseStatus::Trial && state.license_jwt.is_empty() {
+        if state.subscription_status_cached == LicenseStatus::Trial && state.license_jwt.is_empty()
+        {
             return assert_within_trial_window(c);
         }
         // Only entitling states pass; Locked, Canceled and Expired used to be
@@ -145,7 +150,8 @@ mod tests {
             .await
             .unwrap()
             .interact(move |c| {
-                c.execute("INSERT OR IGNORE INTO local_profile (id) VALUES (1)", []).unwrap();
+                c.execute("INSERT OR IGNORE INTO local_profile (id) VALUES (1)", [])
+                    .unwrap();
                 let now = Utc::now();
                 upsert_license_state(
                     c,
@@ -175,7 +181,9 @@ mod tests {
     /// the trial ends), so a forged or broken token does not pass.
     #[tokio::test]
     async fn trial_gate_uses_local_window_only_when_unregistered() {
-        assert!(assert_write_allowed(&pool_with_trial("").await).await.is_ok());
+        assert!(assert_write_allowed(&pool_with_trial("").await)
+            .await
+            .is_ok());
         assert!(matches!(
             assert_write_allowed(&pool_with_trial("not-a-real-token").await).await,
             Err(AppError::LicenseLocked(_))

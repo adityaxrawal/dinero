@@ -801,11 +801,21 @@ mod tests {
             .is_none());
 
         // Undo (audit F12-1): only a manual row comes back, and only once.
-        conn.execute("UPDATE transactions SET source_mix = 'email_only' WHERE id = 'tx_1'", []).unwrap();
+        conn.execute(
+            "UPDATE transactions SET source_mix = 'email_only' WHERE id = 'tx_1'",
+            [],
+        )
+        .unwrap();
         assert!(!transactions::restore_transaction(&conn, "tx_1").unwrap());
-        conn.execute("UPDATE transactions SET source_mix = 'manual' WHERE id = 'tx_1'", []).unwrap();
+        conn.execute(
+            "UPDATE transactions SET source_mix = 'manual' WHERE id = 'tx_1'",
+            [],
+        )
+        .unwrap();
         assert!(transactions::restore_transaction(&conn, "tx_1").unwrap());
-        assert!(transactions::get_transaction(&conn, "tx_1").unwrap().is_some());
+        assert!(transactions::get_transaction(&conn, "tx_1")
+            .unwrap()
+            .is_some());
         assert!(!transactions::restore_transaction(&conn, "tx_1").unwrap());
     }
 

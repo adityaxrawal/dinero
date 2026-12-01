@@ -152,7 +152,6 @@ pub async fn license_activate(
     pool: State<'_, deadpool_sqlite::Pool>,
     app_handle: tauri::AppHandle,
 ) -> Result<LicenseActivateResponse, AppError> {
-
     let device_id = get_device_id().map_err(|e| AppError::Auth(e.to_string()))?;
 
     let client = LicensingClient::new(LICENSING_BASE_URL.to_string(), pool.inner().clone());
@@ -201,7 +200,9 @@ async fn stored_license_jwt(pool: &deadpool_sqlite::Pool) -> Result<String, AppE
         .map(|s| s.license_jwt)
         .filter(|j| !j.is_empty())
         .ok_or_else(|| {
-            AppError::Auth("No license token on this device — activate the license again".to_string())
+            AppError::Auth(
+                "No license token on this device — activate the license again".to_string(),
+            )
         })
 }
 
@@ -241,7 +242,6 @@ pub async fn license_refresh(
     pool: State<'_, deadpool_sqlite::Pool>,
     app_handle: tauri::AppHandle,
 ) -> Result<LicenseRefreshResponse, AppError> {
-
     let device_id = get_device_id().map_err(|e| AppError::Auth(e.to_string()))?;
 
     let client = LicensingClient::new(LICENSING_BASE_URL.to_string(), pool.inner().clone());
@@ -269,7 +269,12 @@ pub async fn license_refresh(
 
     let conn = pool.get().await.map_err(|e| AppError::Db(e.to_string()))?;
     conn.interact(move |c| {
-        crate::licensing::state_machine::apply_server_validation(c, &status, &response.jwt, expires_at)
+        crate::licensing::state_machine::apply_server_validation(
+            c,
+            &status,
+            &response.jwt,
+            expires_at,
+        )
     })
     .await
     .map_err(|e| AppError::Internal(e.to_string()))?
@@ -296,7 +301,6 @@ pub async fn billing_start_checkout(
     plan_id: String,
     pool: State<'_, deadpool_sqlite::Pool>,
 ) -> Result<CheckoutCompletedResponse, AppError> {
-
     let client = LicensingClient::new(LICENSING_BASE_URL.to_string(), pool.inner().clone());
     let order = client
         .create_order(crate::licensing::client::CreateOrderRequest { email, plan_id })

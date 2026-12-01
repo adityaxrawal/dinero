@@ -134,12 +134,27 @@ mod tests {
     /// value) is never an entitlement.
     #[test]
     fn server_status_prefers_signed_claim_and_fails_closed() {
-        assert_eq!(server_status(&claims(Some("LOCKED")), Some("ACTIVE")), LicenseStatus::Locked);
-        assert_eq!(server_status(&claims(Some("ACTIVE")), None), LicenseStatus::Active);
-        assert_eq!(server_status(&claims(None), Some("PAST_DUE")), LicenseStatus::PastDue);
-        assert_eq!(server_status(&claims(None), Some("TRIAL")), LicenseStatus::Trial);
+        assert_eq!(
+            server_status(&claims(Some("LOCKED")), Some("ACTIVE")),
+            LicenseStatus::Locked
+        );
+        assert_eq!(
+            server_status(&claims(Some("ACTIVE")), None),
+            LicenseStatus::Active
+        );
+        assert_eq!(
+            server_status(&claims(None), Some("PAST_DUE")),
+            LicenseStatus::PastDue
+        );
+        assert_eq!(
+            server_status(&claims(None), Some("TRIAL")),
+            LicenseStatus::Trial
+        );
         assert_eq!(server_status(&claims(None), None), LicenseStatus::Locked);
-        assert_eq!(server_status(&claims(Some("validated")), None), LicenseStatus::Locked);
+        assert_eq!(
+            server_status(&claims(Some("validated")), None),
+            LicenseStatus::Locked
+        );
     }
 
     /// Review C4: a successful validation is stored (the old raw write of
@@ -158,7 +173,10 @@ mod tests {
 
         apply_server_validation(&conn, &LicenseStatus::Locked, "locked-jwt", exp).unwrap();
         assert_eq!(
-            get_license_state(&conn).unwrap().unwrap().subscription_status_cached,
+            get_license_state(&conn)
+                .unwrap()
+                .unwrap()
+                .subscription_status_cached,
             LicenseStatus::Locked
         );
     }

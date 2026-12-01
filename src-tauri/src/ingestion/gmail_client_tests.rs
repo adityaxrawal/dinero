@@ -213,11 +213,18 @@ async fn test_429_retry_after_is_honoured_before_retrying() {
     let client = client_with_temp_db(server.url()).await;
     let start = std::time::Instant::now();
     let message = client
-        .fetch_message("msg1", crate::ingestion::gmail_client::FetchFormat::Metadata)
+        .fetch_message(
+            "msg1",
+            crate::ingestion::gmail_client::FetchFormat::Metadata,
+        )
         .await
         .expect("the fetch must succeed after the hinted wait");
     assert_eq!(message.id, "msg1");
-    assert!(start.elapsed() >= Duration::from_millis(900), "{:?}", start.elapsed());
+    assert!(
+        start.elapsed() >= Duration::from_millis(900),
+        "{:?}",
+        start.elapsed()
+    );
     limited.assert_async().await;
     ok.assert_async().await;
 }
@@ -249,7 +256,10 @@ async fn test_rate_limit_does_not_fail_the_message_after_six_attempts() {
 
     let client = client_with_temp_db(server.url()).await;
     let message = client
-        .fetch_message("msg1", crate::ingestion::gmail_client::FetchFormat::Metadata)
+        .fetch_message(
+            "msg1",
+            crate::ingestion::gmail_client::FetchFormat::Metadata,
+        )
         .await
         .expect("seven rate limits in a row must still end in success");
     assert_eq!(message.id, "msg1");
@@ -335,7 +345,10 @@ async fn test_403_rate_limit_is_retried_beyond_normal_attempts() {
 
     let client = client_with_temp_db(server.url()).await;
     let message = client
-        .fetch_message("msg1", crate::ingestion::gmail_client::FetchFormat::Metadata)
+        .fetch_message(
+            "msg1",
+            crate::ingestion::gmail_client::FetchFormat::Metadata,
+        )
         .await
         .expect("a rate-limited fetch must succeed once Gmail stops throttling");
     assert_eq!(message.id, "msg1");
@@ -364,7 +377,10 @@ async fn test_403_permission_error_is_not_retried() {
 
     let client = client_with_temp_db(server.url()).await;
     let res = client
-        .fetch_message("msg1", crate::ingestion::gmail_client::FetchFormat::Metadata)
+        .fetch_message(
+            "msg1",
+            crate::ingestion::gmail_client::FetchFormat::Metadata,
+        )
         .await;
     assert!(res.is_err());
     forbidden.assert_async().await;

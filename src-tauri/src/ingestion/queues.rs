@@ -144,7 +144,8 @@ pub struct Layer6Job {
 
 pub(crate) const LAYER6_QUEUE_CAPACITY: usize = 256;
 
-pub static ACTIVE_LAYER6_JOBS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static ACTIVE_LAYER6_JOBS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 
 /// Entries a worker is running right now. "Ask the AI now" can put a second
 /// copy of a queued job on the priority channel; this keeps two workers from
@@ -197,7 +198,10 @@ pub(crate) fn offer_layer6_job(tx: &mpsc::Sender<Layer6Job>, job: Layer6Job) -> 
             match e {
                 mpsc::error::TrySendError::Full(_) => {
                     LAYER6_OVERFLOW.store(true, std::sync::atomic::Ordering::SeqCst);
-                    tracing::debug!("Layer 6 queue full — unassigned_id='{}' waits in the table", id);
+                    tracing::debug!(
+                        "Layer 6 queue full — unassigned_id='{}' waits in the table",
+                        id
+                    );
                 }
                 mpsc::error::TrySendError::Closed(_) => tracing::error!("Layer 6 Queue closed"),
             }
@@ -222,7 +226,10 @@ async fn refill_layer6_queue(pool: &Pool, tx: &mpsc::Sender<Layer6Job>, app_dir:
         Err(_) => Vec::new(),
     };
     for job in pending {
-        let claimed = LAYER6_CLAIMED.lock().map(|c| c.contains(&job.id)).unwrap_or(true);
+        let claimed = LAYER6_CLAIMED
+            .lock()
+            .map(|c| c.contains(&job.id))
+            .unwrap_or(true);
         if claimed {
             continue;
         }
@@ -264,7 +271,9 @@ pub async fn recover_queued_statements<R: tauri::Runtime>(
                      WHERE parse_status = 'queued' AND created_at < ?1",
                 )?;
                 let rows = stmt
-                    .query_map([cutoff], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                    .query_map([cutoff], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                    })?
                     .collect();
                 rows
             })
@@ -277,14 +286,20 @@ pub async fn recover_queued_statements<R: tauri::Runtime>(
     if rows.is_empty() {
         return;
     }
-    tracing::info!("Recovering {} statement(s) left queued before this launch", rows.len());
+    tracing::info!(
+        "Recovering {} statement(s) left queued before this launch",
+        rows.len()
+    );
 
     for (stmt_id, file_hash, source_type, source_filename) in rows {
         let bytes = crate::statements::pdf_storage::read_pdf(app_dir, &stmt_id)
             .ok()
             .flatten();
         let Some(bytes) = bytes else {
-            tracing::warn!("Queued statement '{}' has no staged PDF — removing so it can be reprocessed", stmt_id);
+            tracing::warn!(
+                "Queued statement '{}' has no staged PDF — removing so it can be reprocessed",
+                stmt_id
+            );
             delete_queued_statement(pool, &stmt_id).await;
             continue;
         };
@@ -306,11 +321,19 @@ pub async fn recover_queued_statements<R: tauri::Runtime>(
                 continue;
             }
             Err(e) => {
-                tracing::error!("Password resolution failed for queued statement '{}': {}", stmt_id, e);
+                tracing::error!(
+                    "Password resolution failed for queued statement '{}': {}",
+                    stmt_id,
+                    e
+                );
                 continue;
             }
         };
-        let origin = if source_type == "manual_upload" { "manual_upload" } else { "email_scan" };
+        let origin = if source_type == "manual_upload" {
+            "manual_upload"
+        } else {
+            "email_scan"
+        };
         let job = StatementJob {
             filename,
             file_hash,
@@ -442,9 +465,6 @@ async fn wait_while_statement_queue_paused() {
     }
 }
 
-
-
-
 #[derive(serde::Serialize)]
 pub struct TransactionQueueStatus {
     pub state: String,
@@ -536,10 +556,22 @@ pub fn spawn_queues<R: tauri::Runtime>(
     let (layer6_tx, layer6_rx) = mpsc::channel::<Layer6Job>(LAYER6_QUEUE_CAPACITY);
     let (layer6_priority_tx, layer6_priority_rx) = mpsc::channel::<Layer6Job>(LAYER6_WORKERS);
 
-    spawn_transaction_workers(transaction_rx, transaction_tx.clone(), pool.clone(), app.clone());
+    spawn_transaction_workers(
+        transaction_rx,
+        transaction_tx.clone(),
+        pool.clone(),
+        app.clone(),
+    );
     spawn_statement_dispatcher(statement_rx, pool.clone(), app.clone());
     spawn_mandate_workers(mandate_rx, mandate_tx.clone(), pool.clone());
-    spawn_layer6_workers(app.clone(), layer6_rx, layer6_priority_rx, layer6_tx.clone(), pool, learning);
+    spawn_layer6_workers(
+        app.clone(),
+        layer6_rx,
+        layer6_priority_rx,
+        layer6_tx.clone(),
+        pool,
+        learning,
+    );
 
     let handles = QueueHandles {
         transaction_tx,
@@ -555,10 +587,7 @@ pub fn spawn_queues<R: tauri::Runtime>(
 }
 
 /// Spawns a monitor that reads the queue depths and reports them to the background task registry.
-fn spawn_queue_monitor<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    handles: QueueHandles,
-) {
+fn spawn_queue_monitor<R: tauri::Runtime>(app: tauri::AppHandle<R>, handles: QueueHandles) {
     tauri::async_runtime::spawn(async move {
         use tauri::Manager;
         let mut tx_peak = 0;
@@ -680,9 +709,17 @@ fn spawn_layer6_workers<R: tauri::Runtime>(
                     // held (owner decision Q-2 lets them): drop the job
                     // instead of re-offering it forever.
                     delete_persisted_layer6_job(&pool, &id).await;
-                    Layer6Done { completed: true, booked: false, retry_after: None }
+                    Layer6Done {
+                        completed: true,
+                        booked: false,
+                        retry_after: None,
+                    }
                 } else {
-                    Layer6Done { completed: false, booked: false, retry_after: Some(LAYER6_NO_MODEL_RECHECK) }
+                    Layer6Done {
+                        completed: false,
+                        booked: false,
+                        retry_after: Some(LAYER6_NO_MODEL_RECHECK),
+                    }
                 };
                 // Offered again after the delay; the claim is kept meanwhile so
                 // a refill cannot queue it twice (owner decision, audit N-A3).
@@ -731,13 +768,16 @@ fn spawn_layer6_workers<R: tauri::Runtime>(
 /// Layer 6 workers, matching the documented queue design.
 const LAYER6_WORKERS: usize = 6;
 
-const LAYER6_AUTO_RESOLVE_CONFIDENCE_THRESHOLD: f64 = crate::extraction::ladder::MIN_LEDGER_CONFIDENCE;
+const LAYER6_AUTO_RESOLVE_CONFIDENCE_THRESHOLD: f64 =
+    crate::extraction::ladder::MIN_LEDGER_CONFIDENCE;
 
 /// Whether a review entry is still open. A read failure counts as open, so
 /// a job is never dropped on a transient error.
 async fn review_entry_open(pool: &Pool, unassigned_id: &str) -> bool {
     let id = unassigned_id.to_string();
-    let Ok(conn) = pool.get().await else { return true };
+    let Ok(conn) = pool.get().await else {
+        return true;
+    };
     conn.interact(move |c| crate::db::unassigned_transactions::is_open(c, &id))
         .await
         .ok()
@@ -931,7 +971,8 @@ async fn process_layer6_job(
                 Err(e) => {
                     tracing::error!(
                         "Layer 6 background worker: failed to ignore unassigned_id='{}': {}",
-                        job.unassigned_id, e
+                        job.unassigned_id,
+                        e
                     );
                     false
                 }
@@ -952,14 +993,22 @@ async fn process_layer6_job(
                 "Layer 6 background worker: no model available for observation_id='{}' — waiting",
                 job.observation_id
             );
-            return Layer6Done { completed: false, booked: false, retry_after: Some(LAYER6_NO_MODEL_RECHECK) };
+            return Layer6Done {
+                completed: false,
+                booked: false,
+                retry_after: Some(LAYER6_NO_MODEL_RECHECK),
+            };
         }
     };
 
     if completed {
         delete_persisted_layer6_job(pool, &job.unassigned_id).await;
         record_ai_result(pool, &job, booked).await;
-        Layer6Done { completed: true, booked, retry_after: None }
+        Layer6Done {
+            completed: true,
+            booked,
+            retry_after: None,
+        }
     } else {
         // A timeout, a dead sidecar or a failed write says nothing about the
         // message: keep the row and retry it this session after a growing
@@ -981,7 +1030,11 @@ async fn process_layer6_job(
             job.unassigned_id,
             delay
         );
-        Layer6Done { completed: false, booked: false, retry_after: Some(delay) }
+        Layer6Done {
+            completed: false,
+            booked: false,
+            retry_after: Some(delay),
+        }
     }
 }
 
@@ -989,8 +1042,11 @@ async fn process_layer6_job(
 /// F19-3). Read from the entry's state after the job, so an entry the user
 /// had already handled (dropped result) is not logged. Retries never are.
 async fn record_ai_result(pool: &Pool, job: &Layer6Job, booked: bool) {
-    let (unassigned_id, observation_id, bank) =
-        (job.unassigned_id.clone(), job.observation_id.clone(), job.bank_name.clone());
+    let (unassigned_id, observation_id, bank) = (
+        job.unassigned_id.clone(),
+        job.observation_id.clone(),
+        job.bank_name.clone(),
+    );
     let Ok(conn) = pool.get().await else { return };
     let _ = conn
         .interact(move |c| -> anyhow::Result<()> {
@@ -1003,10 +1059,14 @@ async fn record_ai_result(pool: &Pool, job: &Layer6Job, booked: bool) {
                 .ok();
             let what = crate::db::activity_log::describe_observation(c, &observation_id);
             let (outcome, summary) = match (booked, state) {
-                (true, _) => ("booked", format!("Local AI read a {bank} email: booked {what}")),
-                (false, Some((status, _))) if status == "open" => {
-                    ("needs_review", format!("Local AI read a {bank} email: needs review"))
-                }
+                (true, _) => (
+                    "booked",
+                    format!("Local AI read a {bank} email: booked {what}"),
+                ),
+                (false, Some((status, _))) if status == "open" => (
+                    "needs_review",
+                    format!("Local AI read a {bank} email: needs review"),
+                ),
                 (false, Some((_, reason))) if reason == "not_a_transaction" => (
                     "skipped",
                     format!("Local AI read a {bank} email: skipped, not a transaction"),
@@ -1043,7 +1103,11 @@ async fn mark_llm_rejected(pool: &Pool, unassigned_id: &str) -> bool {
                     )
                     .optional()?;
                 if current_reason.as_deref() == Some("pending_llm_enrichment") {
-                    crate::db::unassigned_transactions::update_reason(c, &id, LLM_VALUE_NOT_IN_EMAIL)?;
+                    crate::db::unassigned_transactions::update_reason(
+                        c,
+                        &id,
+                        LLM_VALUE_NOT_IN_EMAIL,
+                    )?;
                 }
                 Ok(())
             })
@@ -1055,7 +1119,8 @@ async fn mark_llm_rejected(pool: &Pool, unassigned_id: &str) -> bool {
     if let Err(e) = &result {
         tracing::error!(
             "Layer 6 background worker: failed to update reason for unassigned_id='{}': {}",
-            unassigned_id, e
+            unassigned_id,
+            e
         );
     }
     result.is_ok()
@@ -1275,23 +1340,36 @@ async fn persist_job(
     kind: &'static str,
     payload: anyhow::Result<String>,
 ) -> anyhow::Result<()> {
-    let payload = payload.map_err(|e| anyhow::anyhow!("could not serialise {kind} job '{id}': {e}"))?;
-    let conn = pool.get().await.map_err(|e| anyhow::anyhow!("pool error: {e}"))?;
+    let payload =
+        payload.map_err(|e| anyhow::anyhow!("could not serialise {kind} job '{id}': {e}"))?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| anyhow::anyhow!("pool error: {e}"))?;
     // Retried while a long statement commit holds the write lock (audit N-D2).
     conn.interact(move |c| {
-        crate::db::retry_on_busy(c, || crate::db::pending_ingest_jobs::upsert(c, &id, kind, &payload))
+        crate::db::retry_on_busy(c, || {
+            crate::db::pending_ingest_jobs::upsert(c, &id, kind, &payload)
+        })
     })
-        .await
-        .map_err(|e| anyhow::anyhow!("interact error: {e}"))?
-        .map_err(|e| e.context(format!("could not persist {kind} job")))
+    .await
+    .map_err(|e| anyhow::anyhow!("interact error: {e}"))?
+    .map_err(|e| e.context(format!("could not persist {kind} job")))
 }
 
 /// Counts a failed attempt for a persisted job; after MAX_ATTEMPTS it is
 /// marked dead and no longer replayed (H4 follow-up). A dead job is also
 /// recorded in `scan_failed_messages` for its Gmail message, so it shows up
 /// under "Retry failed" instead of disappearing (audit A-1).
-async fn record_failed_job_attempt(pool: &Pool, id: String, account_id: String, msg_id: String) -> bool {
-    let Ok(conn) = pool.get().await else { return false };
+async fn record_failed_job_attempt(
+    pool: &Pool,
+    id: String,
+    account_id: String,
+    msg_id: String,
+) -> bool {
+    let Ok(conn) = pool.get().await else {
+        return false;
+    };
     let key = id.clone();
     let dead = conn
         .interact(move |c| -> anyhow::Result<bool> {
@@ -1335,8 +1413,12 @@ const INGEST_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(3
 /// wait for the next launch. Read back from `pending_ingest_jobs`, so a job
 /// finished, retried or marked dead meanwhile is not sent again. If the app
 /// quits first, launch replay picks it up as before.
-fn schedule_ingest_retry<J>(pool: Pool, tx: mpsc::Sender<J>, key: String, delay: std::time::Duration)
-where
+fn schedule_ingest_retry<J>(
+    pool: Pool,
+    tx: mpsc::Sender<J>,
+    key: String,
+    delay: std::time::Duration,
+) where
     J: serde::de::DeserializeOwned + Send + 'static,
 {
     tauri::async_runtime::spawn(async move {
@@ -1406,7 +1488,9 @@ pub async fn dispatch_transaction_alert<R: tauri::Runtime>(
         raw_body,
         email_meta: Some(email_meta),
     };
-    let tx = tauri::Manager::state::<QueueHandles>(app).transaction_tx.clone();
+    let tx = tauri::Manager::state::<QueueHandles>(app)
+        .transaction_tx
+        .clone();
     send_transaction_job(pool, &tx, job).await
 }
 
@@ -1428,7 +1512,9 @@ pub async fn dispatch_mandate_event<R: tauri::Runtime>(
         connected_account_id: account_id.to_string(),
         raw_body,
     };
-    let tx = tauri::Manager::state::<QueueHandles>(app).mandate_tx.clone();
+    let tx = tauri::Manager::state::<QueueHandles>(app)
+        .mandate_tx
+        .clone();
     send_mandate_job(pool, &tx, job).await
 }
 
@@ -1509,12 +1595,19 @@ pub async fn replay_pending_ingest_jobs(
         }
     }
     if replayed > 0 {
-        tracing::info!("Replayed {} ingest job(s) persisted before the last restart", replayed);
+        tracing::info!(
+            "Replayed {} ingest job(s) persisted before the last restart",
+            replayed
+        );
     }
 }
 
 /// Spawns the mandate-processing workers.
-fn spawn_mandate_workers(mut rx: mpsc::Receiver<MandateJob>, tx: mpsc::Sender<MandateJob>, pool: Pool) {
+fn spawn_mandate_workers(
+    mut rx: mpsc::Receiver<MandateJob>,
+    tx: mpsc::Sender<MandateJob>,
+    pool: Pool,
+) {
     tauri::async_runtime::spawn(async move {
         while let Some(job) = rx.recv().await {
             crate::security::incident_response::wait_while_ingestion_paused().await;
@@ -1531,10 +1624,7 @@ fn spawn_mandate_workers(mut rx: mpsc::Receiver<MandateJob>, tx: mpsc::Sender<Ma
 }
 
 /// Processes one mandate event.
-async fn process_mandate_job(
-    job: MandateJob,
-    pool: &Pool,
-) -> bool {
+async fn process_mandate_job(job: MandateJob, pool: &Pool) -> bool {
     let extraction = job.extraction.clone();
     let event_type = job.event_type.clone();
 
@@ -1573,7 +1663,8 @@ async fn process_mandate_job(
                     extraction.issuer_name.as_deref(),
                     extraction.masked_identifier.as_deref(),
                     None,
-                ).unwrap_or(None);
+                )
+                .unwrap_or(None);
                 let merchant_entity_id = extraction
                     .merchant
                     .as_deref()
@@ -1616,8 +1707,11 @@ async fn process_mandate_job(
                             1 => {
                                 check(
                                     "cancelling the mandate",
-                                    crate::db::recurring_payments::mark_cancelled(c, &candidates[0].id)
-                                        .map(|_| ()),
+                                    crate::db::recurring_payments::mark_cancelled(
+                                        c,
+                                        &candidates[0].id,
+                                    )
+                                    .map(|_| ()),
                                 );
                             }
                             _ => {
@@ -1691,8 +1785,15 @@ fn spawn_transaction_workers<R: tauri::Runtime>(
                         let msg_id = job.source_record_id.clone();
                         if process_transaction_job(job, &pool, &app).await {
                             delete_persisted_job(&pool, key).await;
-                        } else if !record_failed_job_attempt(&pool, key.clone(), account_id, msg_id).await {
-                            schedule_ingest_retry(pool.clone(), tx.clone(), key, INGEST_RETRY_DELAY);
+                        } else if !record_failed_job_attempt(&pool, key.clone(), account_id, msg_id)
+                            .await
+                        {
+                            schedule_ingest_retry(
+                                pool.clone(),
+                                tx.clone(),
+                                key,
+                                INGEST_RETRY_DELAY,
+                            );
                         }
                     }
                     None => break,
@@ -1859,7 +1960,10 @@ async fn process_transaction_job<R: tauri::Runtime>(
 
     let outcome = conn
         .interact(
-            move |c| -> Result<Option<(crate::reconciliation::audit::DecisionType, String)>, String> {
+            move |c| -> Result<
+                Option<(crate::reconciliation::audit::DecisionType, String)>,
+                String,
+            > {
                 let mut unresolved_reason = crate::db::unassigned_transactions::MISSING_INSTRUMENT;
                 match crate::db::instruments::resolve_instrument(
                     c,
@@ -1874,7 +1978,10 @@ async fn process_transaction_job<R: tauri::Runtime>(
                     Ok(None) => {}
                     // An archived card's new alert goes to review (owner
                     // decision, audit A-2); ingest_observation files it.
-                    Err(e) if e.downcast_ref::<crate::db::instruments::InstrumentArchived>().is_some() => {
+                    Err(e)
+                        if e.downcast_ref::<crate::db::instruments::InstrumentArchived>()
+                            .is_some() =>
+                    {
                         unresolved_reason = "instrument_archived";
                     }
                     Err(e) => return Err(format!("instrument resolution failed: {e}")),
@@ -1991,7 +2098,6 @@ async fn process_transaction_job<R: tauri::Runtime>(
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
-
 
     #[tokio::test]
     async fn test_concurrency_cap_enforced_at_5() {
@@ -2131,7 +2237,11 @@ mod layer6_tests {
     async fn reason_of(conn: &deadpool_sqlite::Object, unassigned_id: &str) -> String {
         let id = unassigned_id.to_string();
         conn.interact(move |c| {
-            c.query_row("SELECT reason FROM unassigned_transactions WHERE id = ?1", [id], |r| r.get(0))
+            c.query_row(
+                "SELECT reason FROM unassigned_transactions WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
         })
         .await
         .unwrap()
@@ -2174,7 +2284,10 @@ mod layer6_tests {
         .await
         .unwrap()
         .unwrap();
-        assert!(!visible_ids(&conn).await.contains(&"u-dir".to_string()), "hidden while the job is live");
+        assert!(
+            !visible_ids(&conn).await.contains(&"u-dir".to_string()),
+            "hidden while the job is live"
+        );
 
         let enriched = crate::extraction::ladder::ExtractionResult {
             amount_minor: Some(50000),
@@ -2189,12 +2302,23 @@ mod layer6_tests {
             masked_identifier: Some("1234".into()),
             ..Default::default()
         };
-        let booked = apply_layer6_success(&pool, "obs-dir", "u-dir", enriched, None).await.unwrap();
-        assert!(!booked, "a missing direction must never be booked as a default debit");
-        assert_eq!(reason_of(&conn, "u-dir").await, "gate3_failed:missing_direction");
+        let booked = apply_layer6_success(&pool, "obs-dir", "u-dir", enriched, None)
+            .await
+            .unwrap();
+        assert!(
+            !booked,
+            "a missing direction must never be booked as a default debit"
+        );
+        assert_eq!(
+            reason_of(&conn, "u-dir").await,
+            "gate3_failed:missing_direction"
+        );
 
         delete_persisted_layer6_job(&pool, "u-dir").await;
-        assert!(visible_ids(&conn).await.contains(&"u-dir".to_string()), "visible once the verdict is in");
+        assert!(
+            visible_ids(&conn).await.contains(&"u-dir".to_string()),
+            "visible once the verdict is in"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2225,8 +2349,14 @@ mod layer6_tests {
             .unwrap()
             .unwrap();
         assert_eq!(entries.len(), 1);
-        assert_eq!((entries[0].kind.as_str(), entries[0].outcome.as_str()), ("ai", "needs_review"));
-        assert_eq!(entries[0].summary, "Local AI read a HDFC Bank email: needs review");
+        assert_eq!(
+            (entries[0].kind.as_str(), entries[0].outcome.as_str()),
+            ("ai", "needs_review")
+        );
+        assert_eq!(
+            entries[0].summary,
+            "Local AI read a HDFC Bank email: needs review"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -2934,13 +3064,20 @@ mod layer6_tests {
             .interact({
                 let id = updated.canonical_transaction_id.clone().unwrap();
                 move |c| {
-                    c.query_row("SELECT merchant_display_name FROM transactions WHERE id = ?1", [id], |r| r.get(0))
+                    c.query_row(
+                        "SELECT merchant_display_name FROM transactions WHERE id = ?1",
+                        [id],
+                        |r| r.get(0),
+                    )
                 }
             })
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(display, "Internal Transfer (A/c 1527)", "the ledger shows the label");
+        assert_eq!(
+            display, "Internal Transfer (A/c 1527)",
+            "the ledger shows the label"
+        );
 
         let open = conn
             .interact(|c| crate::db::unassigned_transactions::select_open(c))
@@ -2987,7 +3124,10 @@ mod layer6_tests {
         // Without a model replay is skipped (review H8).
         let (replay_tx, mut replay_rx) = mpsc::channel::<Layer6Job>(4);
         replay_pending_layer6_jobs(&pool, &replay_tx, temp_dir.clone()).await;
-        assert!(replay_rx.try_recv().is_err(), "no model: nothing may be replayed");
+        assert!(
+            replay_rx.try_recv().is_err(),
+            "no model: nothing may be replayed"
+        );
 
         // A downloaded, verified model enables replay.
         let models = temp_dir.join("models");
@@ -3035,7 +3175,9 @@ mod queued_statement_recovery_tests {
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
         let pool = crate::db::init_db(temp_dir.join("test.db")).await.unwrap();
-        let app = mock_builder().build(mock_context(tauri::test::noop_assets())).unwrap();
+        let app = mock_builder()
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
 
         let conn = pool.get().await.unwrap();
         conn.interact(|c| {
@@ -3051,14 +3193,17 @@ mod queued_statement_recovery_tests {
         .await
         .unwrap();
         let pdf = fs::read(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/statements/hdfc_plain.pdf"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/statements/hdfc_plain.pdf"),
         )
         .unwrap();
         crate::statements::pdf_storage::store_pdf(&temp_dir, "with_pdf", &pdf).unwrap();
-        conn.interact(|c| crate::db::statements::set_source_filename(c, "with_pdf", "HDFC_Nov.pdf"))
-            .await
-            .unwrap()
-            .unwrap();
+        conn.interact(|c| {
+            crate::db::statements::set_source_filename(c, "with_pdf", "HDFC_Nov.pdf")
+        })
+        .await
+        .unwrap()
+        .unwrap();
 
         let (tx, mut rx) = mpsc::channel::<StatementJob>(4);
         let launched = chrono::Utc::now().naive_utc() - chrono::Duration::minutes(1);
@@ -3067,7 +3212,10 @@ mod queued_statement_recovery_tests {
         let remaining: Vec<String> = conn
             .interact(|c| {
                 let mut s = c.prepare("SELECT id FROM statements ORDER BY id").unwrap();
-                s.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+                s.query_map([], |r| r.get(0))
+                    .unwrap()
+                    .map(|r| r.unwrap())
+                    .collect()
             })
             .await
             .unwrap();
@@ -3076,7 +3224,9 @@ mod queued_statement_recovery_tests {
         // the statement is re-enqueued; where it cannot (the PDF looks locked),
         // it is handed to the awaiting-password flow like a first ingest.
         if crate::statements::password::is_pdf_unencrypted(&pdf).await {
-            let job = rx.try_recv().expect("statement with a staged PDF must be re-enqueued");
+            let job = rx
+                .try_recv()
+                .expect("statement with a staged PDF must be re-enqueued");
             assert_eq!(job.stmt_id, "with_pdf");
             assert_eq!(job.origin, "email_scan");
             assert_eq!(job.filename, "HDFC_Nov.pdf", "original filename is kept");
@@ -3084,7 +3234,9 @@ mod queued_statement_recovery_tests {
         } else {
             assert_eq!(remaining, vec!["fresh".to_string()]);
             assert!(
-                crate::statements::pdf_storage::read_pdf(&temp_dir, "with_pdf").unwrap().is_some(),
+                crate::statements::pdf_storage::read_pdf(&temp_dir, "with_pdf")
+                    .unwrap()
+                    .is_some(),
                 "the staged PDF must stay for the awaiting-password entry"
             );
         }
@@ -3124,7 +3276,9 @@ mod ingest_failure_tests {
         let dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let pool = crate::db::init_db(dir.join("t.db")).await.unwrap();
-        let app = mock_builder().build(mock_context(tauri::test::noop_assets())).unwrap();
+        let app = mock_builder()
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
         let conn = pool.get().await.unwrap();
         conn.interact(|c| {
             c.execute_batch(
@@ -3150,7 +3304,8 @@ mod ingest_failure_tests {
         }
         let (jobs, failed): (i64, Vec<String>) = conn
             .interact(|c| {
-                let jobs = c.query_row("SELECT COUNT(*) FROM pending_ingest_jobs", [], |r| r.get(0))?;
+                let jobs =
+                    c.query_row("SELECT COUNT(*) FROM pending_ingest_jobs", [], |r| r.get(0))?;
                 let failed = crate::db::scan_failed_messages::distinct_msg_ids(c, "acc").unwrap();
                 Ok::<_, rusqlite::Error>((jobs, failed))
             })
@@ -3158,22 +3313,31 @@ mod ingest_failure_tests {
             .unwrap()
             .unwrap();
         assert_eq!(jobs, 1, "the job is kept, not deleted");
-        assert_eq!(failed, vec!["msg_fail".to_string()], "a dead job is listed under Retry failed");
+        assert_eq!(
+            failed,
+            vec!["msg_fail".to_string()],
+            "a dead job is listed under Retry failed"
+        );
 
         // A retry re-enqueues the job with a fresh attempt count, and once the
         // cause is gone it is ingested.
         send_transaction_job(&pool, &tx, job()).await.unwrap();
         let (attempts, dead): (i64, bool) = conn
             .interact(|c| {
-                c.query_row("SELECT attempts, dead_at IS NOT NULL FROM pending_ingest_jobs", [], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
+                c.query_row(
+                    "SELECT attempts, dead_at IS NOT NULL FROM pending_ingest_jobs",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
             })
             .await
             .unwrap()
             .unwrap();
         assert_eq!((attempts, dead), (0, false));
-        conn.interact(|c| c.execute_batch("DROP TRIGGER force_fail")).await.unwrap().unwrap();
+        conn.interact(|c| c.execute_batch("DROP TRIGGER force_fail"))
+            .await
+            .unwrap()
+            .unwrap();
         assert!(process_transaction_job(job(), &pool, app.handle()).await);
         let stored: i64 = conn
             .interact(|c| {
@@ -3202,8 +3366,15 @@ mod ingest_failure_tests {
         rx.try_recv().unwrap();
         let key = transaction_job_key(&job());
 
-        assert!(!record_failed_job_attempt(&pool, key.clone(), "acc".into(), "msg_fail".into()).await);
-        schedule_ingest_retry(pool.clone(), tx.clone(), key.clone(), std::time::Duration::from_millis(10));
+        assert!(
+            !record_failed_job_attempt(&pool, key.clone(), "acc".into(), "msg_fail".into()).await
+        );
+        schedule_ingest_retry(
+            pool.clone(),
+            tx.clone(),
+            key.clone(),
+            std::time::Duration::from_millis(10),
+        );
         let retried = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
             .await
             .expect("retried in session")
@@ -3213,9 +3384,16 @@ mod ingest_failure_tests {
         for _ in 0..crate::db::pending_ingest_jobs::MAX_ATTEMPTS {
             record_failed_job_attempt(&pool, key.clone(), "acc".into(), "msg_fail".into()).await;
         }
-        schedule_ingest_retry(pool.clone(), tx.clone(), key, std::time::Duration::from_millis(10));
+        schedule_ingest_retry(
+            pool.clone(),
+            tx.clone(),
+            key,
+            std::time::Duration::from_millis(10),
+        );
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await.is_err(),
+            tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv())
+                .await
+                .is_err(),
             "a dead job is not retried"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -3228,10 +3406,18 @@ mod ingest_failure_tests {
         let dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let pool = crate::db::init_db(dir.join("t.db")).await.unwrap();
-        let app = mock_builder().build(mock_context(tauri::test::noop_assets())).unwrap();
+        let app = mock_builder()
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
         let conn = pool.get().await.unwrap();
         conn.interact(|c| {
-            let id = crate::db::instruments::get_or_create_instrument(c, "credit_card", "HDFC", "1234", None)?;
+            let id = crate::db::instruments::get_or_create_instrument(
+                c,
+                "credit_card",
+                "HDFC",
+                "1234",
+                None,
+            )?;
             crate::db::instruments::delete_instrument(c, &id)
         })
         .await
@@ -3276,13 +3462,21 @@ mod dispatch_tests {
         let dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let pool = crate::db::init_db(dir.join("t.db")).await.unwrap();
-        let app = mock_builder().build(mock_context(tauri::test::noop_assets())).unwrap();
+        let app = mock_builder()
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
         let (transaction_tx, mut transaction_rx) = mpsc::channel(1);
         let (statement_tx, _) = mpsc::channel(1);
         let (mandate_tx, _) = mpsc::channel(1);
         let (layer6_tx, _) = mpsc::channel(1);
         let (layer6_priority_tx, _) = mpsc::channel(1);
-        app.manage(QueueHandles { transaction_tx, statement_tx, mandate_tx, layer6_tx, layer6_priority_tx });
+        app.manage(QueueHandles {
+            transaction_tx,
+            statement_tx,
+            mandate_tx,
+            layer6_tx,
+            layer6_priority_tx,
+        });
 
         dispatch_transaction_alert(
             app.handle(),
@@ -3290,7 +3484,10 @@ mod dispatch_tests {
             "acc",
             "msg_f3",
             Some("body".into()),
-            crate::extraction::ladder::ExtractionResult { amount_minor: Some(100), ..Default::default() },
+            crate::extraction::ladder::ExtractionResult {
+                amount_minor: Some(100),
+                ..Default::default()
+            },
             crate::ingestion::message_processor::EmailMetadata {
                 sender: "alerts@hdfcbank.net".into(),
                 recipient: "me@example.com".into(),
@@ -3310,13 +3507,23 @@ mod dispatch_tests {
         .unwrap();
 
         let job = transaction_rx.try_recv().expect("queued");
-        assert_eq!((job.source_record_id.as_str(), job.connected_account_id.as_str()), ("msg_f3", "acc"));
+        assert_eq!(
+            (
+                job.source_record_id.as_str(),
+                job.connected_account_id.as_str()
+            ),
+            ("msg_f3", "acc")
+        );
         let persisted: i64 = pool
             .get()
             .await
             .unwrap()
             .interact(|c| {
-                c.query_row("SELECT COUNT(*) FROM pending_ingest_jobs WHERE id = 'transaction:msg_f3'", [], |r| r.get(0))
+                c.query_row(
+                    "SELECT COUNT(*) FROM pending_ingest_jobs WHERE id = 'transaction:msg_f3'",
+                    [],
+                    |r| r.get(0),
+                )
             })
             .await
             .unwrap()
@@ -3359,7 +3566,10 @@ mod layer6_overflow_tests {
         .expect("enqueue must not wait for a queue slot");
 
         assert_eq!(rx.recv().await.unwrap().unassigned_id, "a7-first");
-        assert!(rx.try_recv().is_err(), "the overflow job is not in the queue yet");
+        assert!(
+            rx.try_recv().is_err(),
+            "the overflow job is not in the queue yet"
+        );
         refill_layer6_queue(&pool, &tx, &dir).await;
         assert_eq!(rx.try_recv().unwrap().unassigned_id, "a7-overflow");
         let _ = std::fs::remove_dir_all(&dir);
@@ -3432,7 +3642,11 @@ mod layer6_attempt_policy_tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!((attempts, dead), (0, false), "no attempt is used without a model");
+        assert_eq!(
+            (attempts, dead),
+            (0, false),
+            "no attempt is used without a model"
+        );
         assert_eq!(reason, "pending_llm_enrichment");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3460,7 +3674,11 @@ mod layer6_attempt_policy_tests {
         })
         .await;
         assert!(out.is_err());
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 4, "first try + one per pause");
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            4,
+            "first try + one per pause"
+        );
     }
 
     /// Owner decision 2026-11-25: retries wait 1 minute, then 5, then 15
@@ -3504,7 +3722,10 @@ mod pending_ingest_job_tests {
         replay_pending_ingest_jobs(&pool, &tx2, &mtx, later).await;
         let mut seen = std::collections::HashSet::new();
         while let Ok(job) = rx2.try_recv() {
-            assert!(seen.insert(job.source_record_id), "no job is replayed twice");
+            assert!(
+                seen.insert(job.source_record_id),
+                "no job is replayed twice"
+            );
         }
         assert_eq!(seen.len(), 250);
         let _ = std::fs::remove_dir_all(&dir);

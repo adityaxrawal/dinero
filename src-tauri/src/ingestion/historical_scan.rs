@@ -37,12 +37,18 @@ fn cancelled_scans() -> &'static std::sync::Mutex<std::collections::HashSet<Stri
 
 /// Whether this account's scan has been cancelled.
 fn is_scan_cancelled(account_id: &str) -> bool {
-    cancelled_scans().lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(account_id)
+    cancelled_scans()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains(account_id)
 }
 
 /// Clears a cancellation once the scan has actually stopped.
 fn clear_scan_cancellation(account_id: &str) {
-    cancelled_scans().lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(account_id);
+    cancelled_scans()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(account_id);
 }
 
 /// Sleeps for `delay`, returning early with `true` if the scan is cancelled.
@@ -84,7 +90,10 @@ async fn wait_while_paused(account_id: &str) -> bool {
 /// checkpoint, so it halts at a consistent point rather than mid-write.
 pub async fn scans_cancel(account_id: String) -> Result<String, crate::error::AppError> {
     crate::ipc::validation::validate_account_id("account_id", &account_id)?;
-    cancelled_scans().lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(account_id);
+    cancelled_scans()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(account_id);
     Ok("cancel_requested".to_string())
 }
 
@@ -151,7 +160,6 @@ pub async fn scans_status(
         .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     Ok(checkpoint_to_status(checkpoint))
 }
-
 
 /// Whether enough messages have been processed to warrant a checkpoint.
 ///
@@ -664,7 +672,10 @@ pub(crate) async fn start_historical_scan<R: tauri::Runtime>(
                     })
                     .await;
                 if !matches!(marked, Ok(Ok(()))) {
-                    tracing::error!("Could not mark the failed scan for '{}' as failed", account_id);
+                    tracing::error!(
+                        "Could not mark the failed scan for '{}' as failed",
+                        account_id
+                    );
                 }
             }
 
@@ -682,7 +693,11 @@ pub(crate) async fn start_historical_scan<R: tauri::Runtime>(
                 error_message: Some(e.to_string()),
             };
             record_scan_activity(&pool, crate::db::activity_log::SCAN_FAILED, &failed).await;
-            let _ = crate::ipc::events::emit_event(&app, crate::ipc::events::AppEvent::ScanFailed, failed);
+            let _ = crate::ipc::events::emit_event(
+                &app,
+                crate::ipc::events::AppEvent::ScanFailed,
+                failed,
+            );
         }
     });
 
@@ -747,8 +762,7 @@ async fn run_scan<R: tauri::Runtime>(
         // rather than re-scanning the entire date range from scratch.
         // `paused` is written by scans_retry_failed to seed a retry run.
         // There is no `cancelled` status: cancel deletes the checkpoint.
-        if cp.status == "paused" || cp.status == "failed" || cp.status == "in_progress"
-        {
+        if cp.status == "paused" || cp.status == "failed" || cp.status == "in_progress" {
             // Only a run over the same date range is resumed. A different
             // range (for example a catch-up scan after a stale paused scan)
             // starts fresh rather than silently scanning the old range.
@@ -902,7 +916,10 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
         .started_at
         .get_or_insert_with(|| Utc::now().format("%Y-%m-%d %H:%M:%S").to_string())
         .clone();
-    let resume_from = state.resume_from.unwrap_or(state.processed_count).min(total);
+    let resume_from = state
+        .resume_from
+        .unwrap_or(state.processed_count)
+        .min(total);
     // On resume the counter restarts at the low-water mark, since ids between
     // it and the old count are processed (and counted) again.
     let mut processed_count = resume_from;
@@ -936,7 +953,9 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
     let mut storage_lost = false;
     let mut batch_count = 0;
     // Statement attachment downloads in flight at once (follow-up to C1).
-    let attachment_slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_ATTACHMENT_FETCHES));
+    let attachment_slots = Arc::new(tokio::sync::Semaphore::new(
+        MAX_CONCURRENT_ATTACHMENT_FETCHES,
+    ));
 
     let mut batch_start_time = std::time::Instant::now();
 
@@ -1091,7 +1110,13 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
                         tracing::info!("Classified msg_id='{}' as Transaction", msg_id);
                         state.transactions_found += 1;
                         if let Err(e) = crate::ingestion::queues::dispatch_transaction_alert(
-                            &app, &pool, &account_id, &msg_id, extracted.text_body, *boxed_obs, email_meta,
+                            &app,
+                            &pool,
+                            &account_id,
+                            &msg_id,
+                            extracted.text_body,
+                            *boxed_obs,
+                            email_meta,
                         )
                         .await
                         {
@@ -1113,8 +1138,10 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
                             // (audit N-F3); a failed write is a failed message
                             // (audit N-A2).
                             if let Err(e) =
-                                crate::db::processed_messages::record_statement_without_attachment(&pool, &msg_id)
-                                    .await
+                                crate::db::processed_messages::record_statement_without_attachment(
+                                    &pool, &msg_id,
+                                )
+                                .await
                             {
                                 failure = Some(format!("{e:#}"));
                             }
@@ -1155,7 +1182,13 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
                         tracing::info!("Classified msg_id='{}' as Mandate", msg_id);
                         state.mandate_events_found += 1;
                         if let Err(e) = crate::ingestion::queues::dispatch_mandate_event(
-                            &app, &pool, &account_id, &msg_id, extracted.text_body, mandate_extraction, event_type,
+                            &app,
+                            &pool,
+                            &account_id,
+                            &msg_id,
+                            extracted.text_body,
+                            mandate_extraction,
+                            event_type,
                         )
                         .await
                         {
@@ -1182,7 +1215,9 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
                     }
                     Err(e) => failure = Some(e.to_string()),
                 }
-                if failure.as_deref().is_some_and(crate::db::health::is_fatal_text)
+                if failure
+                    .as_deref()
+                    .is_some_and(crate::db::health::is_fatal_text)
                     && crate::db::health::recover(&pool).await.is_err()
                 {
                     storage_lost = true;
@@ -1196,7 +1231,9 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
                         if let Ok(conn) = pool.get().await {
                             let _ = conn
                                 .interact(move |c| {
-                                    crate::db::scan_failed_messages::delete_for_message(c, &acc, &id)
+                                    crate::db::scan_failed_messages::delete_for_message(
+                                        c, &acc, &id,
+                                    )
                                 })
                                 .await;
                         }
@@ -1413,7 +1450,11 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
                 Err(e) => Some(e.to_string()),
             };
             if let Some(e) = failed {
-                tracing::error!("Cancel cleanup for '{}' was rolled back: {}", acct_for_fallback, e);
+                tracing::error!(
+                    "Cancel cleanup for '{}' was rolled back: {}",
+                    acct_for_fallback,
+                    e
+                );
                 // Leave a resumable state instead of an in_progress claim that
                 // would refuse new scans until the next restart.
                 if let Ok(conn) = pool.get().await {
@@ -1464,11 +1505,20 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
         error_message: storage_lost.then(|| crate::db::health::STORAGE_LOST_MESSAGE.to_string()),
     };
     let (outcome, event) = if was_cancelled {
-        (crate::db::activity_log::SCAN_CANCELLED, crate::ipc::events::AppEvent::ScanCancelled)
+        (
+            crate::db::activity_log::SCAN_CANCELLED,
+            crate::ipc::events::AppEvent::ScanCancelled,
+        )
     } else if storage_lost {
-        (crate::db::activity_log::SCAN_FAILED, crate::ipc::events::AppEvent::ScanFailed)
+        (
+            crate::db::activity_log::SCAN_FAILED,
+            crate::ipc::events::AppEvent::ScanFailed,
+        )
     } else {
-        (crate::db::activity_log::SCAN_COMPLETED, crate::ipc::events::AppEvent::ScanCompleted)
+        (
+            crate::db::activity_log::SCAN_COMPLETED,
+            crate::ipc::events::AppEvent::ScanCompleted,
+        )
     };
     record_scan_activity(&pool, outcome, &final_payload).await;
     let _ = crate::ipc::events::emit_event(&app, event, final_payload);
@@ -1497,7 +1547,10 @@ async fn export_unassigned_transactions_for_dev<R: tauri::Runtime>(
         .await
         .map_err(|e| anyhow::anyhow!("Interact error: {}", e))??;
 
-    tracing::info!("DEV ONLY: export_unassigned_transactions_for_dev called, found {} unassigned transactions", unassigned.len());
+    tracing::info!(
+        "DEV ONLY: export_unassigned_transactions_for_dev called, found {} unassigned transactions",
+        unassigned.len()
+    );
 
     if unassigned.is_empty() {
         tracing::info!("DEV ONLY: No unassigned transactions to export");
@@ -1506,14 +1559,16 @@ async fn export_unassigned_transactions_for_dev<R: tauri::Runtime>(
 
     match app.path().app_data_dir() {
         Ok(app_dir) => {
-            let file_path = app_dir.join("logs").join("unassigned_transactions_dump.json");
+            let file_path = app_dir
+                .join("logs")
+                .join("unassigned_transactions_dump.json");
             if let Some(parent) = file_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            
+
             let json_data = serde_json::to_string_pretty(&unassigned)?;
             std::fs::write(&file_path, json_data)?;
-            
+
             tracing::info!(
                 "DEV ONLY: Exported {} unassigned transactions to {:?}",
                 unassigned.len(),
@@ -1524,7 +1579,7 @@ async fn export_unassigned_transactions_for_dev<R: tauri::Runtime>(
             tracing::error!("DEV ONLY: Failed to get app_data_dir: {}", e);
         }
     }
-    
+
     Ok(())
 }
 
@@ -1538,7 +1593,10 @@ mod tests {
     async fn mock_gmail(status: usize) -> mockito::ServerGuard {
         let mut server = mockito::Server::new_async().await;
         server
-            .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages/".into()))
+            .mock(
+                "GET",
+                mockito::Matcher::Regex("^/gmail/v1/users/me/messages/".into()),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(status)
             .with_header("content-type", "application/json")
@@ -1560,7 +1618,9 @@ mod tests {
         app.manage(test_queue_handles());
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("t.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("t.db"))
+            .await
+            .expect("DB init failed");
         pool.get()
             .await
             .unwrap()
@@ -1576,14 +1636,18 @@ mod tests {
 
         let mut gmail = mockito::Server::new_async().await;
         gmail
-            .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages/".into()))
+            .mock(
+                "GET",
+                mockito::Matcher::Regex("^/gmail/v1/users/me/messages/".into()),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(200)
             .with_header("content-type", "application/json")
             .with_body(HDFC_ALERT)
             .create_async()
             .await;
-        let client = GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
+        let client =
+            GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
         let account_id = "acc_na2_scan".to_string();
         let state = ScanCheckpointState {
             start_date: "2026-06-01".into(),
@@ -1607,9 +1671,17 @@ mod tests {
             })
             .await
             .unwrap();
-        assert_eq!(failed.len(), 1, "the unsaved message must be listed for retry");
+        assert_eq!(
+            failed.len(),
+            1,
+            "the unsaved message must be listed for retry"
+        );
         assert_eq!(failed[0].msg_id, "msg_ok");
-        assert!(failed[0].error.contains("persist"), "got: {}", failed[0].error);
+        assert!(
+            failed[0].error.contains("persist"),
+            "got: {}",
+            failed[0].error
+        );
         assert_eq!(status, "completed_with_errors");
         let _ = fs::remove_dir_all(&temp_dir);
     }
@@ -1963,7 +2035,8 @@ mod tests {
         };
 
         let gmail = mock_gmail(200).await;
-        let client = GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
+        let client =
+            GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
 
         run_scan_batches(app, pool.clone(), account_id.clone(), state, client)
             .await
@@ -2001,13 +2074,18 @@ mod tests {
         app.manage(test_queue_handles());
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("test_scan.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("test_scan.db"))
+            .await
+            .expect("DB init failed");
 
         let events = Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
         for name in ["scan_failed", "scan_completed"] {
             let events = Arc::clone(&events);
             app.listen(name, move |e| {
-                events.lock().unwrap().push((name.to_string(), e.payload().to_string()));
+                events
+                    .lock()
+                    .unwrap()
+                    .push((name.to_string(), e.payload().to_string()));
             });
         }
 
@@ -2028,16 +2106,27 @@ mod tests {
             started_at: None,
         };
         let gmail = mock_gmail(200).await;
-        let client = GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
+        let client =
+            GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
 
         // Every connection request now fails, as it does once storage is gone.
         pool.close();
         let _ = run_scan_batches(app, pool, "acc_lost".into(), state, client).await;
 
         let events = events.lock().unwrap();
-        assert!(events.iter().all(|(n, _)| n != "scan_completed"), "reported success: {events:?}");
-        let failed = events.iter().find(|(n, _)| n == "scan_failed").expect("no scan_failed event");
-        assert!(failed.1.contains("lost access to its database"), "{}", failed.1);
+        assert!(
+            events.iter().all(|(n, _)| n != "scan_completed"),
+            "reported success: {events:?}"
+        );
+        let failed = events
+            .iter()
+            .find(|(n, _)| n == "scan_failed")
+            .expect("no scan_failed event");
+        assert!(
+            failed.1.contains("lost access to its database"),
+            "{}",
+            failed.1
+        );
         let _ = fs::remove_dir_all(&temp_dir);
     }
 
@@ -2065,7 +2154,8 @@ mod tests {
         };
 
         let gmail = mock_gmail(401).await;
-        let client = GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
+        let client =
+            GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
 
         run_scan_batches(app, pool.clone(), account_id.clone(), state, client)
             .await
@@ -2118,11 +2208,16 @@ mod tests {
         app.manage(test_queue_handles());
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("test_lowwater.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("test_lowwater.db"))
+            .await
+            .expect("DB init failed");
 
         let mut server = mockito::Server::new_async().await;
         let fetches = server
-            .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages/m[2-5]".into()))
+            .mock(
+                "GET",
+                mockito::Matcher::Regex("^/gmail/v1/users/me/messages/m[2-5]".into()),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(200)
             .with_header("content-type", "application/json")
@@ -2131,7 +2226,10 @@ mod tests {
             .create_async()
             .await;
         let untouched = server
-            .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages/m[01]".into()))
+            .mock(
+                "GET",
+                mockito::Matcher::Regex("^/gmail/v1/users/me/messages/m[01]".into()),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(500)
             .expect(0)
@@ -2154,11 +2252,19 @@ mod tests {
 
         let conn = pool.get().await.unwrap();
         let cp = conn
-            .interact(|c| get_checkpoint(c, "historical_scan", "acc_lw").unwrap().unwrap())
+            .interact(|c| {
+                get_checkpoint(c, "historical_scan", "acc_lw")
+                    .unwrap()
+                    .unwrap()
+            })
             .await
             .unwrap();
-        let final_state: ScanCheckpointState = serde_json::from_str(&cp.checkpoint_state_json).unwrap();
-        assert_eq!(final_state.processed_count, 6, "counter restarts at the low-water mark");
+        let final_state: ScanCheckpointState =
+            serde_json::from_str(&cp.checkpoint_state_json).unwrap();
+        assert_eq!(
+            final_state.processed_count, 6,
+            "counter restarts at the low-water mark"
+        );
         assert_eq!(final_state.resume_from, Some(6));
         fetches.assert_async().await;
         untouched.assert_async().await;
@@ -2177,7 +2283,9 @@ mod tests {
         app.manage(test_queue_handles());
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("test_retry.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("test_retry.db"))
+            .await
+            .expect("DB init failed");
 
         let mut server = mockito::Server::new_async().await;
         let path = mockito::Matcher::Regex("^/gmail/v1/users/me/messages/".into());
@@ -2221,9 +2329,13 @@ mod tests {
             })
             .await
             .unwrap();
-        assert!(failed.is_empty(), "recovered message must leave no failure row");
+        assert!(
+            failed.is_empty(),
+            "recovered message must leave no failure row"
+        );
         assert_eq!(cp.status, "completed");
-        let final_state: ScanCheckpointState = serde_json::from_str(&cp.checkpoint_state_json).unwrap();
+        let final_state: ScanCheckpointState =
+            serde_json::from_str(&cp.checkpoint_state_json).unwrap();
         assert_eq!(final_state.errors, 0);
         assert_eq!(final_state.processed_count, 1);
         fail_once.assert_async().await;
@@ -2244,7 +2356,9 @@ mod tests {
         app.manage(test_queue_handles());
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("test_manual_retry.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("test_manual_retry.db"))
+            .await
+            .expect("DB init failed");
         let account_id = "acc_manual".to_string();
 
         let conn = pool.get().await.unwrap();
@@ -2269,13 +2383,19 @@ mod tests {
 
         let mut server = mockito::Server::new_async().await;
         let _bad = server
-            .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages/msg_bad".into()))
+            .mock(
+                "GET",
+                mockito::Matcher::Regex("^/gmail/v1/users/me/messages/msg_bad".into()),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(404)
             .create_async()
             .await;
         let _ok = server
-            .mock("GET", mockito::Matcher::Regex("^/gmail/v1/users/me/messages/msg_ok".into()))
+            .mock(
+                "GET",
+                mockito::Matcher::Regex("^/gmail/v1/users/me/messages/msg_ok".into()),
+            )
             .match_query(mockito::Matcher::Any)
             .with_status(200)
             .with_header("content-type", "application/json")
@@ -2311,7 +2431,8 @@ mod tests {
         let ids: Vec<_> = failed.iter().map(|r| r.msg_id.as_str()).collect();
         assert_eq!(ids, vec!["msg_bad"]);
         assert_eq!(cp.status, "completed_with_errors");
-        let final_state: ScanCheckpointState = serde_json::from_str(&cp.checkpoint_state_json).unwrap();
+        let final_state: ScanCheckpointState =
+            serde_json::from_str(&cp.checkpoint_state_json).unwrap();
         assert_eq!(final_state.errors, 1);
         assert_eq!(final_state.processed_count, 2);
         let _ = fs::remove_dir_all(&temp_dir);
@@ -2330,7 +2451,9 @@ mod tests {
         app.manage(test_queue_handles());
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("t.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("t.db"))
+            .await
+            .expect("DB init failed");
         let account_id = format!("gmail_{}", uuid::Uuid::new_v4());
 
         let conn = pool.get().await.unwrap();
@@ -2366,12 +2489,19 @@ mod tests {
         let gmail = mock_gmail(200).await;
         let client =
             GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
-        run_scan_batches(app, pool.clone(), account_id, state, client).await.unwrap();
+        run_scan_batches(app, pool.clone(), account_id, state, client)
+            .await
+            .unwrap();
 
         let left: Vec<String> = conn
             .interact(|c| {
-                let mut s = c.prepare("SELECT message_id FROM processed_messages").unwrap();
-                s.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+                let mut s = c
+                    .prepare("SELECT message_id FROM processed_messages")
+                    .unwrap();
+                s.query_map([], |r| r.get(0))
+                    .unwrap()
+                    .map(|r| r.unwrap())
+                    .collect()
             })
             .await
             .unwrap();
@@ -2381,12 +2511,20 @@ mod tests {
         // an untouched one is rolled back.
         let triage: Vec<(String, String)> = conn
             .interact(|c| {
-                let mut s = c.prepare("SELECT id, status FROM unassigned_transactions ORDER BY id").unwrap();
-                s.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap()).collect()
+                let mut s = c
+                    .prepare("SELECT id, status FROM unassigned_transactions ORDER BY id")
+                    .unwrap();
+                s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .unwrap()
+                    .map(|r| r.unwrap())
+                    .collect()
             })
             .await
             .unwrap();
-        assert_eq!(triage, vec![("u_resolved".to_string(), "resolved".to_string())]);
+        assert_eq!(
+            triage,
+            vec![("u_resolved".to_string(), "resolved".to_string())]
+        );
         let _ = fs::remove_dir_all(&temp_dir);
     }
 
@@ -2403,7 +2541,9 @@ mod tests {
         app.manage(test_queue_handles());
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
-        let pool = init_db(temp_dir.join("t.db")).await.expect("DB init failed");
+        let pool = init_db(temp_dir.join("t.db"))
+            .await
+            .expect("DB init failed");
         let account_id = format!("gmail_{}", uuid::Uuid::new_v4());
 
         let conn = pool.get().await.unwrap();
@@ -2445,14 +2585,18 @@ mod tests {
         let gmail = mock_gmail(200).await;
         let client =
             GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
-        run_scan_batches(app, pool.clone(), account_id.clone(), state, client).await.unwrap();
+        run_scan_batches(app, pool.clone(), account_id.clone(), state, client)
+            .await
+            .unwrap();
 
         let acc = account_id.clone();
         let (processed, cp) = conn
             .interact(move |c| {
                 (
-                    c.query_row("SELECT COUNT(*) FROM processed_messages", [], |r| r.get::<_, i64>(0))
-                        .unwrap(),
+                    c.query_row("SELECT COUNT(*) FROM processed_messages", [], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .unwrap(),
                     get_checkpoint(c, "historical_scan", &acc).unwrap(),
                 )
             })
@@ -2502,7 +2646,8 @@ mod tests {
         };
 
         let gmail = mock_gmail(200).await;
-        let client = GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
+        let client =
+            GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
 
         let captured_events = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let captured_clone = captured_events.clone();
@@ -2586,7 +2731,8 @@ mod tests {
         };
 
         let gmail = mock_gmail(200).await;
-        let client = GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
+        let client =
+            GmailClient::new_with_base_url("fake_token".into(), pool.clone(), gmail.url(), None);
 
         run_scan_batches(app, pool.clone(), account_id.clone(), state, client)
             .await

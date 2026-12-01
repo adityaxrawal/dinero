@@ -149,7 +149,10 @@ pub fn sync_watch(
            ON cp.job_type = 'gmail_history' AND cp.job_key = a.id",
     )?;
     let rows = stmt.query_map([], |r| {
-        Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<NaiveDateTime>>(1)?))
+        Ok((
+            r.get::<_, Option<String>>(0)?,
+            r.get::<_, Option<NaiveDateTime>>(1)?,
+        ))
     })?;
     let mut watch = SyncWatch::default();
     for row in rows {
@@ -185,7 +188,8 @@ mod tests {
         let conn = crate::db::test_helpers::setup_test_db();
         let now = Utc::now().naive_utc();
         let started = now - chrono::Duration::hours(3);
-        conn.execute("INSERT INTO local_profile (id) VALUES (1)", []).unwrap();
+        conn.execute("INSERT INTO local_profile (id) VALUES (1)", [])
+            .unwrap();
         let insert = |id: &str, status: &str, last_ok: Option<NaiveDateTime>| {
             conn.execute(
                 "INSERT INTO connected_accounts (id, profile_id, account_status, created_at) VALUES (?1, 1, ?2, ?3)",
@@ -208,11 +212,23 @@ mod tests {
         insert("gone", "disconnected", None);
 
         let watch = sync_watch(&conn, now, started).unwrap();
-        assert_eq!(watch, SyncWatch { stale: 2, degraded: 1 });
+        assert_eq!(
+            watch,
+            SyncWatch {
+                stale: 2,
+                degraded: 1
+            }
+        );
 
         // Right after launch nothing is stale yet, however old the last poll.
         let watch = sync_watch(&conn, now, now - chrono::Duration::minutes(1)).unwrap();
-        assert_eq!(watch, SyncWatch { stale: 0, degraded: 1 });
+        assert_eq!(
+            watch,
+            SyncWatch {
+                stale: 0,
+                degraded: 1
+            }
+        );
     }
 
     #[test]
