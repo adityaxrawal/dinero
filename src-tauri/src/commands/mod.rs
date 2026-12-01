@@ -2602,6 +2602,48 @@ pub struct TransactionUpdatePayload {
     pub direction: Option<String>,
     pub event_time: Option<String>,
     pub instrument_id: Option<String>,
+    /// merchant / person / own_account / bank / government / employer /
+    /// unknown (plan F3, owner decision D10).
+    #[serde(default)]
+    pub counterparty_kind: Option<String>,
+}
+
+/// Saves the user's correction of a transaction's counterparty kind and logs
+/// it as feedback (D10), like a category change.
+fn apply_counterparty_kind_update(
+    conn: &rusqlite::Connection,
+    tx_id: &str,
+    kind: &str,
+) -> Result<(), crate::error::AppError> {
+    if !crate::extraction::counterparty::KINDS.contains(&kind) {
+        return Err(crate::error::AppError::Validation(format!(
+            "unknown counterparty kind '{kind}'"
+        )));
+    }
+    let old: Option<String> = conn
+        .query_row(
+            "SELECT counterparty_kind FROM transactions WHERE id = ?1",
+            [tx_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    let old = old.unwrap_or_else(|| "unknown".to_string());
+    if old == kind {
+        return Ok(());
+    }
+    conn.execute(
+        "UPDATE transactions SET counterparty_kind = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
+        rusqlite::params![kind, tx_id],
+    )
+    .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    let _ = crate::reconciliation::audit::log_user_correction(
+        conn,
+        tx_id,
+        "counterparty_kind",
+        &old,
+        kind,
+    );
+    Ok(())
 }
 
 const CORRECTABLE_FIELDS: &[(&str, &str)] = &[
@@ -2832,6 +2874,9 @@ fn apply_transaction_update(
         payload.event_time,
         payload.instrument_id,
     )?;
+    if let Some(kind) = payload.counterparty_kind.as_deref() {
+        apply_counterparty_kind_update(conn, &tx_id.to_string(), kind)?;
+    }
 
     if let Some(tag_names) = payload.tags {
         let existing_tags = crate::db::tags::select_all(conn)
@@ -4044,6 +4089,38 @@ mod tests {
         conn
     }
 
+    /// D10: the user can correct a transaction's counterparty kind; the
+    /// correction is logged as feedback for the learning loop.
+    #[test]
+    fn counterparty_kind_correction_is_saved_and_logged() {
+        let conn = setup_tx_test_db();
+        apply_counterparty_kind_update(&conn, "tx_1", "person").unwrap();
+        let (kind, logged): (Option<String>, i64) = conn
+            .query_row(
+                "SELECT counterparty_kind, (SELECT COUNT(*) FROM feedback_log
+                    WHERE transaction_id = 'tx_1' AND field_name = 'counterparty_kind')
+                 FROM transactions WHERE id = 'tx_1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(kind.as_deref(), Some("person"));
+        assert_eq!(logged, 1);
+
+        // Unchanged value: no new feedback row.
+        apply_counterparty_kind_update(&conn, "tx_1", "person").unwrap();
+        let logged: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM feedback_log WHERE transaction_id = 'tx_1' AND field_name = 'counterparty_kind'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(logged, 1);
+
+        assert!(apply_counterparty_kind_update(&conn, "tx_1", "alien").is_err());
+    }
+
     #[test]
     fn test_category_update_writes_feedback_log() {
         let conn = setup_tx_test_db();
@@ -5091,6 +5168,7 @@ mod tests {
                 direction: None,
                 event_time: None,
                 instrument_id: None,
+                counterparty_kind: None,
             },
         );
         assert!(res.is_err(), "the failure must be reported, not swallowed");

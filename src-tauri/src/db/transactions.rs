@@ -294,6 +294,19 @@ pub fn search_transactions_with_filters(
             sql.push_str(" AND t.status = ?");
             query_params.push(Box::new(status.clone()));
         }
+        if let Some((clause, values)) = f
+            .counterparty_kind
+            .as_deref()
+            .and_then(|g| crate::commands::data::counterparty_kind_clause(g, "t.counterparty_kind"))
+        {
+            sql.push_str(" AND ");
+            sql.push_str(&clause);
+            query_params.extend(
+                values
+                    .into_iter()
+                    .map(|v| Box::new(v) as Box<dyn rusqlite::ToSql>),
+            );
+        }
     }
 
     sql.push_str(" ORDER BY t.authorization_time DESC LIMIT ? OFFSET ?");

@@ -275,6 +275,28 @@ pub struct TransactionListFilters {
     pub direction: Option<String>,
     pub category_id: Option<String>,
     pub status: Option<String>,
+    /// "Paid to" chip (D12): merchant, person, own_account, employer,
+    /// bank_tax (bank or government) or unknown (not established).
+    #[serde(default)]
+    pub counterparty_kind: Option<String>,
+}
+
+/// SQL for the "Paid to" filter on `column`, or None for an unknown group.
+pub(crate) fn counterparty_kind_clause(group: &str, column: &str) -> Option<(String, Vec<String>)> {
+    let kinds: &[&str] = match group {
+        "merchant" => &["merchant"],
+        "person" => &["person"],
+        "own_account" => &["own_account"],
+        "employer" => &["employer"],
+        "bank_tax" => &["bank", "government"],
+        "unknown" => return Some((format!("COALESCE({column}, 'unknown') = 'unknown'"), vec![])),
+        _ => return None,
+    };
+    let marks = vec!["?"; kinds.len()].join(", ");
+    Some((
+        format!("{column} IN ({marks})"),
+        kinds.iter().map(|k| k.to_string()).collect(),
+    ))
 }
 
 /// Builds a parameterised WHERE fragment from the supplied filters.
@@ -314,6 +336,18 @@ fn build_filter_clause(
     if let Some(status) = &filters.status {
         clauses.push("status = ?".to_string());
         args.push(Box::new(status.clone()));
+    }
+    if let Some((clause, values)) = filters
+        .counterparty_kind
+        .as_deref()
+        .and_then(|g| counterparty_kind_clause(g, "counterparty_kind"))
+    {
+        clauses.push(clause);
+        args.extend(
+            values
+                .into_iter()
+                .map(|v| Box::new(v) as Box<dyn rusqlite::ToSql>),
+        );
     }
 
     let clause = if clauses.is_empty() {
@@ -4215,6 +4249,43 @@ mod tests {
         let ids: Vec<&str> = results.iter().map(|r| r.id.as_str()).collect();
         assert!(ids.contains(&"tx_visible"));
         assert!(!ids.contains(&"tx_deleted"));
+    }
+
+    /// D12: the "Paid to" chip filters the list and search by kind group.
+    #[test]
+    fn paid_to_filter_groups_counterparty_kinds() {
+        let conn = setup_db();
+        for (id, kind) in [
+            ("tx_m", Some("merchant")),
+            ("tx_p", Some("person")),
+            ("tx_b", Some("bank")),
+            ("tx_g", Some("government")),
+            ("tx_u", Some("unknown")),
+            ("tx_null", None),
+        ] {
+            conn.execute(
+                "INSERT INTO transactions (id, merchant_display_name, counterparty_kind, is_deleted) VALUES (?1, 'Shop', ?2, 0)",
+                rusqlite::params![id, kind],
+            )
+            .unwrap();
+        }
+        let ids = |group: &str| {
+            let filters = TransactionListFilters {
+                counterparty_kind: Some(group.to_string()),
+                ..Default::default()
+            };
+            let mut v: Vec<String> = do_fetch_transactions(&conn, &filters, 50, 0)
+                .unwrap()
+                .into_iter()
+                .map(|r| r.id)
+                .collect();
+            v.sort();
+            v
+        };
+        assert_eq!(ids("merchant"), vec!["tx_m"]);
+        assert_eq!(ids("bank_tax"), vec!["tx_b", "tx_g"]);
+        assert_eq!(ids("unknown"), vec!["tx_null", "tx_u"]);
+        assert_eq!(counterparty_kind_clause("nonsense", "c"), None);
     }
 
     #[test]
