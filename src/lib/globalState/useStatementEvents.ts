@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { listen, type EventCallback, type UnlistenFn } from '@tauri-apps/api/event';
 import type { ProcessingProgressPayload } from '@/lib/ipc';
 import { useToast } from '@/hooks/use-toast';
+import { releaseListener } from '@/hooks/useIpcListen';
 import type { useStatementModals } from './useStatementModals';
 import { batchSummaryToast, emptyBatchOutcome, type BatchOutcome } from './batchSummary';
 
@@ -50,7 +51,6 @@ export function useStatementEvents(modals: Modals) {
   // event registry in useIpcQueryInvalidation; this hook no longer keeps its
   // own unused copy (Phase 2 state consolidation).
   useEffect(() => {
-
     const unlisteners: UnlistenFn[] = [];
     let cancelled = false;
 
@@ -64,7 +64,7 @@ export function useStatementEvents(modals: Modals) {
      */
     const register = async <T>(event: string, handler: EventCallback<T>) => {
       const unlisten = await listen<T>(event, handler);
-      if (cancelled) unlisten();
+      if (cancelled) releaseListener(unlisten);
       else unlisteners.push(unlisten);
     };
 
@@ -216,15 +216,9 @@ export function useStatementEvents(modals: Modals) {
     // arrival, then detach everything already registered.
     return () => {
       cancelled = true;
-      for (const unlisten of unlisteners) unlisten();
+      for (const unlisten of unlisteners) releaseListener(unlisten);
     };
-  }, [
-    toast,
-    openInstrumentModal,
-    setProcessingProgress,
-    openReviewModal,
-    watchedOriginIds,
-  ]);
+  }, [toast, openInstrumentModal, setProcessingProgress, openReviewModal, watchedOriginIds]);
 
   return {
     batchProgress,

@@ -2,6 +2,24 @@ import { useEffect, useRef } from 'react';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 /**
+ * Release a Tauri listener, treating "already gone" as released.
+ *
+ * Tauri throws `listeners[eventId].handlerId` when a listener is released
+ * twice or after the webview already dropped it (StrictMode set-up / tear-down,
+ * hot reload). Its unlisten is async, so that error arrives as a rejected
+ * promise, which a plain try/catch does not see (U-24). Both forms are absorbed.
+ */
+export function releaseListener(fn: UnlistenFn | (() => unknown)): void {
+  try {
+    Promise.resolve(fn()).catch(() => {
+      /* the webview no longer holds this listener */
+    });
+  } catch {
+    /* the webview no longer holds this listener */
+  }
+}
+
+/**
  * Subscribe to a Tauri backend event for the lifetime of a component.
  *
  * Solves two problems that make raw `listen` awkward inside React. The handler
@@ -22,18 +40,11 @@ export function useIpcListen<T>(event: string, handler: (payload: T) => void): v
     let cancelled = false;
     let released = false;
 
-    // Tauri throws ("listeners[eventId].handlerId") when a listener is released
-    // twice or after the webview already dropped it, as StrictMode's
-    // set-up / tear-down / set-up sequence and hot reloads can cause. Release
-    // each subscription at most once and treat "already gone" as released.
+    // Release each subscription at most once (see releaseListener).
     const release = (fn: UnlistenFn) => {
       if (released) return;
       released = true;
-      try {
-        fn();
-      } catch {
-        /* the webview no longer holds this listener */
-      }
+      releaseListener(fn);
     };
 
     listen<T>(event, (e) => handlerRef.current(e.payload))

@@ -16,6 +16,7 @@ import { listen } from '@tauri-apps/api/event';
 import { API, type ConnectedAccountInfo, type ScanProgressPayload } from '@/lib/ipc';
 import { errorMessage } from '@/lib/utils';
 import { toast } from '@/hooks/use-toast';
+import { releaseListener } from '@/hooks/useIpcListen';
 import { getErrorToast } from '@/lib/errorMapping';
 
 export type ScanStatus = 'idle' | 'running' | 'done' | 'error' | 'cancelled';
@@ -79,7 +80,10 @@ export function useScanState() {
       setConnectedAccounts(await API.auth.listConnectedAccounts());
     } catch (err) {
       console.error('Failed to fetch connected accounts:', err);
-      toast({ variant: 'destructive', ...getErrorToast(err, 'Could not load your connected accounts.') });
+      toast({
+        variant: 'destructive',
+        ...getErrorToast(err, 'Could not load your connected accounts.'),
+      });
     }
   };
 
@@ -91,14 +95,14 @@ export function useScanState() {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     listen('connected_accounts_changed', () => refreshConnectedAccounts()).then((fn) => {
-      if (cancelled) fn();
+      if (cancelled) releaseListener(fn);
       else unlisten = fn;
     });
     const onFocus = () => refreshConnectedAccounts();
     window.addEventListener('focus', onFocus);
     return () => {
       cancelled = true;
-      unlisten?.();
+      if (unlisten) releaseListener(unlisten);
       window.removeEventListener('focus', onFocus);
     };
   }, []);

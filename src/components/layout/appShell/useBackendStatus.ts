@@ -7,6 +7,7 @@ import { API } from '@/lib/ipc';
 import { isTauriRuntime } from '@/lib/tauriRuntime';
 import { useLicenseStore } from '@/stores/useLicenseStore';
 import { toast } from '@/hooks/use-toast';
+import { releaseListener } from '@/hooks/useIpcListen';
 import { getErrorToast } from '@/lib/errorMapping';
 
 const CORRUPTION_EVENT = 'db_corrupted';
@@ -103,14 +104,14 @@ export function useBackendStatus() {
 
       const unlisten = await listen(CORRUPTION_EVENT, () => setBackendStatus('corrupted'));
       // Released at once if the effect was cleaned up while subscribing.
-      if (cancelled) unlisten();
+      if (cancelled) releaseListener(unlisten);
       else unlisteners.push(unlisten);
     };
 
     setup().catch(console.error);
     return () => {
       cancelled = true;
-      unlisteners.forEach((fn) => fn());
+      unlisteners.forEach(releaseListener);
     };
   }, [navigate, hydrateLicenseStore]);
 
