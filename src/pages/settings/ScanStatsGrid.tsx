@@ -2,7 +2,16 @@
  * Counters for what a scan has found so far.
  */
 import { Link } from 'react-router-dom';
-import { Mail, ScanLine, CheckCircle, FileText, Ban, AlertTriangle, Inbox, Cpu } from 'lucide-react';
+import {
+  Mail,
+  ScanLine,
+  CheckCircle,
+  FileText,
+  Ban,
+  AlertTriangle,
+  Inbox,
+  Cpu,
+} from 'lucide-react';
 import { OUTCOME } from '@/lib/outcomeVocabulary';
 import { cn } from '@/lib/utils';
 import type { ScanProgressPayload } from '@/lib/ipc';

@@ -1,7 +1,9 @@
 import { test, expect } from './fixtures/tauriMock';
 
 test.describe('Statement-Only Mode Fallback Banner (TASK-FE-017)', () => {
-  test('shows when no Gmail account is connected, directing to Statement Upload', async ({ page }) => {
+  test('shows when no Gmail account is connected, directing to Statement Upload', async ({
+    page,
+  }) => {
     // The fixture's default __MOCK_STATE__ has gmail_connected: false.
     await page.goto('/');
 
@@ -29,7 +31,9 @@ test.describe('Statement-Only Mode Fallback Banner (TASK-FE-017)', () => {
     await expect(page.getByText(/Gmail sync isn't connected/i)).not.toBeVisible();
   });
 
-  test('shows when the only connected account has degraded (BR-01: revoked/restricted Gmail access)', async ({ page }) => {
+  test('shows when the only connected account has degraded (BR-01: revoked/restricted Gmail access)', async ({
+    page,
+  }) => {
     // Area 9 verification-pass fix: a token-refresh-failed account stays in
     // connected_accounts with account_status 'degraded' rather than being
     // removed -- length > 0 but no ACTIVE account, so the banner must still

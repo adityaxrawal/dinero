@@ -11,7 +11,7 @@ import { withRequestLogging } from '../../lib/request_logging';
 import type { PrismaClient } from '@prisma/client';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { prisma } from '../../lib/db';
-import {LicensingApiError} from '../../lib/errors';
+import { LicensingApiError } from '../../lib/errors';
 import { requirePostWithFields } from '../../lib/api_helpers';
 import { assertAdminAuthorized } from '../../lib/admin_auth';
 import { logAuditEvent, type AuditWriter } from '../../lib/audit';
@@ -50,7 +50,10 @@ export async function refundAccount(
   if (!account) {
     throw new LicensingApiError('NOT_FOUND', 'Unknown account');
   }
-  const subscription = await db.subscription.findFirst({ where: { accountId: input.account_id }, orderBy: { createdAt: 'desc' } });
+  const subscription = await db.subscription.findFirst({
+    where: { accountId: input.account_id },
+    orderBy: { createdAt: 'desc' },
+  });
   if (!subscription) {
     throw new LicensingApiError('NOT_FOUND', 'No subscription found for this account');
   }
@@ -103,7 +106,11 @@ async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
   try {
-    const result = await refundAccount(prisma, { account_id, reason }, realRazorpayRefunds(keyId, keySecret));
+    const result = await refundAccount(
+      prisma,
+      { account_id, reason },
+      realRazorpayRefunds(keyId, keySecret)
+    );
     res.status(200).json(result);
   } catch (e) {
     if (e instanceof LicensingApiError) {

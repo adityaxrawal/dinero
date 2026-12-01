@@ -196,7 +196,8 @@ export function useStatementDraft() {
           toast(statementCommitToast(result?.summary));
           closeReviewModal();
         },
-        onError: (err) => toast({ variant: 'destructive', ...getErrorToast(err, 'Failed to save') }),
+        onError: (err) =>
+          toast({ variant: 'destructive', ...getErrorToast(err, 'Failed to save') }),
       }
     );
   };

@@ -165,7 +165,11 @@ async function handler(req: VercelRequest, res: VercelResponse) {
     return;
   }
   try {
-    const result = await restoreLicense(prisma, { email, razorpay_payment_id, device_id }, privateKeyPem);
+    const result = await restoreLicense(
+      prisma,
+      { email, razorpay_payment_id, device_id },
+      privateKeyPem
+    );
     res.status(200).json(result);
   } catch (e) {
     sendApiError(res, e, { statusFor: (code) => (code === 'RATE_LIMITED' ? 429 : 400) });

@@ -11,7 +11,6 @@ vi.mock('@/hooks/queries/usePollStatus', async (importOriginal) => ({
   usePollStatus: () => ({ data: undefined, refetch: vi.fn() }),
 }));
 
-
 vi.mock('@/lib/GlobalStateContext', () => ({ useGlobalState: vi.fn() }));
 
 const asMock = (fn: unknown) => fn as ReturnType<typeof vi.fn>;

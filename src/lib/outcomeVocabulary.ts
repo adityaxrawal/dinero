@@ -61,8 +61,7 @@ export function scanSummary(p: ScanOutcomeCounts): string {
   const parts = [
     `${n(p.transactions_found)} ${inSentence(OUTCOME.booked)}`,
     n(p.sent_to_review) > 0 && withCount(n(p.sent_to_review), OUTCOME.needsReview),
-    n(p.pending_enrichment) > 0 &&
-      `${n(p.pending_enrichment)} ${inSentence(OUTCOME.waitingForAi)}`,
+    n(p.pending_enrichment) > 0 && `${n(p.pending_enrichment)} ${inSentence(OUTCOME.waitingForAi)}`,
     n(p.statements_found) > 0 &&
       `${n(p.statements_found)} statement${n(p.statements_found) === 1 ? '' : 's'}`,
     n(p.non_financial) > 0 && `${n(p.non_financial)} ${inSentence(OUTCOME.skipped)}`,

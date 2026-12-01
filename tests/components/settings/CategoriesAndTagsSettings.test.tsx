@@ -8,7 +8,9 @@ const del = vi.fn();
 const deleteTag = vi.fn();
 const toast = vi.fn();
 
-vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
+vi.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
 vi.mock('@/lib/confirmDialog', () => ({ confirmAction: () => Promise.resolve(true) }));
 vi.mock('@/hooks/queries/useCategoriesList', () => ({
@@ -24,7 +26,11 @@ vi.mock('@/hooks/queries/useTagsList', () => ({
 }));
 vi.mock('@/lib/ipc', () => ({
   API: {
-    categories: { create: (...a: unknown[]) => create(...a), rename: vi.fn(), delete: (...a: unknown[]) => del(...a) },
+    categories: {
+      create: (...a: unknown[]) => create(...a),
+      rename: vi.fn(),
+      delete: (...a: unknown[]) => del(...a),
+    },
     tags: { delete: (...a: unknown[]) => deleteTag(...a) },
   },
 }));

@@ -29,6 +29,8 @@ describe('statementCommitToast', () => {
   });
 
   it('has no link when nothing needs review', () => {
-    expect(statementCommitToast({ new: 1, matched: 0, needs_review: 0, skipped: 0 }).actionTo).toBeUndefined();
+    expect(
+      statementCommitToast({ new: 1, matched: 0, needs_review: 0, skipped: 0 }).actionTo
+    ).toBeUndefined();
   });
 });

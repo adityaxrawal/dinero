@@ -88,15 +88,13 @@ function IpcEventBridge() {
             <ToastAction
               altText="Update Now"
               onClick={() => {
-                void API.updater
-                  .confirmInstall()
-                  .catch((e) => {
-                    console.error('Failed to install update', e);
-                    toast({
-                      variant: 'destructive',
-                      ...getErrorToast(e, 'Could not install the update.'),
-                    });
+                void API.updater.confirmInstall().catch((e) => {
+                  console.error('Failed to install update', e);
+                  toast({
+                    variant: 'destructive',
+                    ...getErrorToast(e, 'Could not install the update.'),
                   });
+                });
               }}
             >
               Update Now

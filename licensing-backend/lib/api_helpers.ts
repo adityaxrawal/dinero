@@ -62,7 +62,7 @@ export function requirePostWithFields(
     res.status(405).json({ code: 'VALIDATION_ERROR', message: 'POST only' });
     return false;
   }
-  
+
   for (const field of requiredFields) {
     if (!req.body || !req.body[field]) {
       res.status(400).json({ code: 'VALIDATION_ERROR', message: `${field} is required` });
@@ -122,7 +122,7 @@ export async function getTokenAndSubscription(
     where: { deviceFingerprint: deviceId },
     ...(includeAccount ? { include: { account: true } } : {}),
   });
-  
+
   if (!token) {
     throw new LicensingApiError('LICENSE_INVALID', 'No license bound to this device');
   }

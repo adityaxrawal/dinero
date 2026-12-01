@@ -88,15 +88,20 @@ describe('stripAddressFromName', () => {
   });
 });
 
-
-
 describe('getUnassignedDisplayInfo', () => {
   it('never guesses a bank from the body (audit F9-11)', () => {
     const info = getUnassignedDisplayInfo(
-      item({ raw_payload_json: JSON.stringify({ sender: '', body: 'your HDFC card was used' }), merchant_raw: null })
+      item({
+        raw_payload_json: JSON.stringify({ sender: '', body: 'your HDFC card was used' }),
+        merchant_raw: null,
+      })
     );
     expect(info.name).toBe('Bank alert');
-    expect(getUnassignedDisplayInfo(item({ raw_payload_json: null, merchant_raw: null, rule_issuer: 'Jupiter' })).name).toBe('Jupiter');
+    expect(
+      getUnassignedDisplayInfo(
+        item({ raw_payload_json: null, merchant_raw: null, rule_issuer: 'Jupiter' })
+      ).name
+    ).toBe('Jupiter');
   });
 
   it('uses the payload sender as the display name', () => {

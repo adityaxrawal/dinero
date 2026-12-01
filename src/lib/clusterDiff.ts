@@ -54,7 +54,8 @@ export function diffClusterMember(
         candidate.instrument_masked_identifier !== reference.instrument_masked_identifier),
     amount:
       !!reference &&
-      (candidate.amount_minor !== reference.amount_minor || candidate.currency !== reference.currency),
+      (candidate.amount_minor !== reference.amount_minor ||
+        candidate.currency !== reference.currency),
     date: !!reference && candidate.date !== reference.date,
   };
 }

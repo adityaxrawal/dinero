@@ -13,7 +13,9 @@ import type { LlmDownloadProgress } from '@/components/settings/localLlm/format'
 
 /** Percent 0-100, or null when the size is not known yet. */
 export function downloadPercent(p: LlmDownloadProgress): number | null {
-  return p.total_bytes ? Math.min(100, Math.round((p.bytes_downloaded / p.total_bytes) * 100)) : null;
+  return p.total_bytes
+    ? Math.min(100, Math.round((p.bytes_downloaded / p.total_bytes) * 100))
+    : null;
 }
 
 /** Starts downloading the model the user chose (falls back to the active one). */

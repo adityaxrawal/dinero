@@ -24,4 +24,3 @@ export async function confirmAction(message: string, title: string): Promise<boo
     return confirm(message);
   }
 }
-

@@ -12,7 +12,9 @@ function makeDb(opts: {
   subscription?: Record<string, unknown> | null;
 }): RestoreDb {
   return {
-    account: { findUnique: vi.fn().mockResolvedValue(opts.account ?? null) } as unknown as RestoreDb['account'],
+    account: {
+      findUnique: vi.fn().mockResolvedValue(opts.account ?? null),
+    } as unknown as RestoreDb['account'],
     paymentProviderRecord: {
       findFirst: vi.fn().mockResolvedValue(opts.payment ?? null),
     } as unknown as RestoreDb['paymentProviderRecord'],
@@ -33,7 +35,11 @@ function auditLog(): RestoreDb['licensingAuditLog'] {
   const rows: { eventType: string; payload: unknown; createdAt: Date }[] = [];
   return {
     create: vi.fn(async ({ data }: { data: { eventType: string; payload?: unknown } }) => {
-      rows.push({ eventType: data.eventType, payload: data.payload ?? null, createdAt: new Date() });
+      rows.push({
+        eventType: data.eventType,
+        payload: data.payload ?? null,
+        createdAt: new Date(),
+      });
       return {};
     }),
     findMany: vi.fn(async ({ where }: { where: { eventType: string; createdAt: { gte: Date } } }) =>
@@ -43,7 +49,12 @@ function auditLog(): RestoreDb['licensingAuditLog'] {
 }
 
 const input = { email: 'u@e.com', razorpay_payment_id: 'pay_1', device_id: 'device-A' };
-const sub = { planId: 'desktop_pro_monthly', billingInterval: 'monthly', status: 'active', currentPeriodEnd: null };
+const sub = {
+  planId: 'desktop_pro_monthly',
+  billingInterval: 'monthly',
+  status: 'active',
+  currentPeriodEnd: null,
+};
 
 describe('restoreLicense', () => {
   it('re-binds this device and returns a signed token with the subscription state', async () => {
@@ -67,7 +78,9 @@ describe('restoreLicense', () => {
       binding: { deviceFingerprint: null },
       subscription: sub,
     });
-    await expect(restoreLicense(db, input, TEST_PRIVATE_KEY_PEM)).resolves.toMatchObject({ status: 'restored' });
+    await expect(restoreLicense(db, input, TEST_PRIVATE_KEY_PEM)).resolves.toMatchObject({
+      status: 'restored',
+    });
   });
 
   it('refuses a payment id not recorded for that email, with a generic message', async () => {
@@ -113,7 +126,10 @@ describe('restoreLicense', () => {
       vi.setSystemTime(new Date('2026-01-29T00:00:00Z'));
       await expect(
         restoreLicense(db, { ...input, device_id: 'device-C' }, TEST_PRIVATE_KEY_PEM)
-      ).rejects.toMatchObject({ code: 'DEVICE_ALREADY_BOUND', message: expect.stringMatching(/support/i) });
+      ).rejects.toMatchObject({
+        code: 'DEVICE_ALREADY_BOUND',
+        message: expect.stringMatching(/support/i),
+      });
       expect(db.licenseToken.updateMany).toHaveBeenCalledTimes(1);
 
       vi.setSystemTime(new Date('2026-02-01T00:00:01Z'));

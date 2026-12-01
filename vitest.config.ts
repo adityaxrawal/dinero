@@ -36,7 +36,14 @@ export default defineConfig({
       reporter: ['text-summary', 'json'],
       // Config files and the test harness itself are excluded so the percentage
       // reflects application code only.
-      exclude: ['**/node_modules/**', '**/e2e/**', '**/src-tauri/**', '**/dist/**', '**/*.config.*', 'tests/**'],
+      exclude: [
+        '**/node_modules/**',
+        '**/e2e/**',
+        '**/src-tauri/**',
+        '**/dist/**',
+        '**/*.config.*',
+        'tests/**',
+      ],
     },
   },
 });

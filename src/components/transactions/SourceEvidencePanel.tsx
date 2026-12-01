@@ -151,7 +151,10 @@ export default function SourceEvidencePanel({
         }
       } catch (err) {
         console.error('Failed to fetch source log', err);
-        toast({ variant: 'destructive', ...getErrorToast(err, 'Could not load the source email.') });
+        toast({
+          variant: 'destructive',
+          ...getErrorToast(err, 'Could not load the source email.'),
+        });
       } finally {
         if (mounted) {
           setIsLoadingLog(false);

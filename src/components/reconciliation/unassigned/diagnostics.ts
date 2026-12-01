@@ -231,9 +231,7 @@ export function buildChecks(record: UnassignedTransactionRecord): DiagnosticChec
       id: 'amount',
       label: 'Transaction Amount',
       passed: hasAmount,
-      value: hasAmount
-        ? formatMoney(record.amount_minor, record.currency)
-        : 'Missing / Unparsed',
+      value: hasAmount ? formatMoney(record.amount_minor, record.currency) : 'Missing / Unparsed',
     },
     {
       id: 'merchant',

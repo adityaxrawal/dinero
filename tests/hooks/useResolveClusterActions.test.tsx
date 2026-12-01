@@ -166,7 +166,11 @@ describe('useResolveClusterActions', () => {
       await act(async () => result.current[method]());
       await waitFor(() => expect(mutate).toHaveBeenCalled());
       // The backend's typed outcome for each action.
-      const decision = { handleConfirmMatch: 'matched', handleReviewLater: 'deferred', handleKeepSeparate: 'kept_separate' }[method];
+      const decision = {
+        handleConfirmMatch: 'matched',
+        handleReviewLater: 'deferred',
+        handleKeepSeparate: 'kept_separate',
+      }[method];
       act(() => mutate.mock.calls[0][1].onSuccess({ decision, transaction_id: 't1' }));
       return onSuccess;
     };
@@ -200,7 +204,9 @@ describe('useResolveClusterActions', () => {
       act(() => result.current.setSelectedCandidateId('canon1'));
       await act(async () => result.current.handleConfirmMatch());
       await waitFor(() => expect(mutate).toHaveBeenCalled());
-      act(() => mutate.mock.calls[0][1].onSuccess({ decision: 'matched', transaction_id: 'canon1' }));
+      act(() =>
+        mutate.mock.calls[0][1].onSuccess({ decision: 'matched', transaction_id: 'canon1' })
+      );
       const action = toast.mock.calls.find((c) => c[0].title === 'Matched to existing')![0].action;
       await act(async () => action.props.onClick());
       expect(API.reconciliation.unmergeCluster).toHaveBeenCalledWith('c1');

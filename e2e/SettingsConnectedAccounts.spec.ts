@@ -29,7 +29,9 @@ test.describe('Settings - Connected Accounts and Password Management (TASK-FE-01
     await expect(page.getByText('Needs Reconnection')).not.toBeVisible();
   });
 
-  test('stored statement passwords render with a Forget action and never show the password', async ({ page }) => {
+  test('stored statement passwords render with a Forget action and never show the password', async ({
+    page,
+  }) => {
     await expect(page.locator('h3:has-text("Stored Statement Passwords")')).toBeVisible();
     await expect(page.getByText('HDFC Bank')).toBeVisible();
     await expect(page.getByText(/1234/)).toBeVisible();

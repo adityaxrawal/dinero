@@ -808,8 +808,7 @@ export const API = {
   // The fixed spending taxonomy transactions are classified into.
   categories: {
     list: () => invokeCommand<CategoryRecord[]>('categories_list'),
-    create: (name: string) =>
-      invokeCommand<unknown>('categories_create', { payload: { name } }),
+    create: (name: string) => invokeCommand<unknown>('categories_create', { payload: { name } }),
     rename: (id: string, name: string) =>
       invokeCommand<unknown>('categories_update', { payload: { id, name } }),
     /** Transactions in the category move to 'Others' (confirmed by the caller). */
@@ -886,20 +885,20 @@ export const API = {
       invokeCommand<{ status: string; statement_id: string; summary: StatementCommitSummary }>(
         'statements_commit_draft',
         {
-        draftId,
-        editedMetadata: {
-          issuer_name: metadata.issuerName,
-          masked_identifier: metadata.maskedIdentifier,
-          instrument_type: metadata.instrumentType,
-          billing_period_start: metadata.billingPeriodStart,
-          billing_period_end: metadata.billingPeriodEnd,
-          due_date: metadata.dueDate,
-          statement_date: metadata.statementDate,
-          current_balance: metadata.currentBalance,
-          minimum_due: metadata.minimumDue,
-        },
-        editedRows: rows,
-        acknowledgePartial,
+          draftId,
+          editedMetadata: {
+            issuer_name: metadata.issuerName,
+            masked_identifier: metadata.maskedIdentifier,
+            instrument_type: metadata.instrumentType,
+            billing_period_start: metadata.billingPeriodStart,
+            billing_period_end: metadata.billingPeriodEnd,
+            due_date: metadata.dueDate,
+            statement_date: metadata.statementDate,
+            current_balance: metadata.currentBalance,
+            minimum_due: metadata.minimumDue,
+          },
+          editedRows: rows,
+          acknowledgePartial,
         }
       ),
     discardDraft: (draftId: string) =>
@@ -1153,8 +1152,11 @@ export const API = {
     fetchParseErrors: <T = JsonRow>() => invokeCommand<T[]>('debug_fetch_parse_errors'),
     fetchUnprocessedStatements: <T = JsonRow>() =>
       invokeCommand<T[]>('debug_fetch_unprocessed_statements'),
-    fetchAuditLog: <T = JsonRow>(resourceTypeFilter?: string, limit: number = 50, offset: number = 0) =>
-      invokeCommand<T[]>('debug_fetch_audit_log', { resourceTypeFilter, limit, offset }),
+    fetchAuditLog: <T = JsonRow>(
+      resourceTypeFilter?: string,
+      limit: number = 50,
+      offset: number = 0
+    ) => invokeCommand<T[]>('debug_fetch_audit_log', { resourceTypeFilter, limit, offset }),
     fetchReconciliationClusters: <T = JsonRow>() =>
       invokeCommand<T[]>('debug_fetch_reconciliation_clusters'),
     getPipelineState: <T = JsonRow>() => invokeCommand<T>('debug_get_pipeline_state'),
@@ -1194,7 +1196,11 @@ export const API = {
   /** "Always use this card" rules for alerts with no card number (owner decision Q-6). */
   instrumentRules: {
     create: (issuerName: string, instrumentType: string, instrumentId: string) =>
-      invokeCommand<string>('instrument_rules_create', { issuerName, instrumentType, instrumentId }),
+      invokeCommand<string>('instrument_rules_create', {
+        issuerName,
+        instrumentType,
+        instrumentId,
+      }),
     list: () => invokeCommand<InstrumentRule[]>('instrument_rules_list'),
     revert: (id: string) => invokeCommand<string>('instrument_rules_revert', { id }),
   },

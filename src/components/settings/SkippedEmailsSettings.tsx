@@ -40,7 +40,11 @@ function reasonLabel(reason: string): string {
 export default function SkippedEmailsSettings() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const { data: skipped = [], isError, refetch } = useQuery({
+  const {
+    data: skipped = [],
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: SKIPPED_KEY,
     queryFn: API.skippedEmails.list,
   });
@@ -81,7 +85,10 @@ export default function SkippedEmailsSettings() {
             const offerTrust = e.gate === 'sender' && domain && !trustedOffered.has(domain);
             if (offerTrust) trustedOffered.add(domain);
             return (
-              <li key={e.message_id} className="flex items-start gap-3 p-3 text-[12px] text-emerald-ink">
+              <li
+                key={e.message_id}
+                className="flex items-start gap-3 p-3 text-[12px] text-emerald-ink"
+              >
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{e.subject || '(no subject)'}</p>
                   <p className="truncate text-emerald-ink/85">

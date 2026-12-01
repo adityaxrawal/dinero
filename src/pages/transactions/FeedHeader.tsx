@@ -23,7 +23,9 @@ export default function FeedHeader({
     <div className="flex flex-col gap-3 px-4 py-3.5 flex-shrink-0 border-b border-emerald-ink/10 bg-champagne/60 backdrop-blur-sm">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <h1 className="text-[15px] font-bold text-emerald-ink tracking-tight">All Transactions</h1>
+          <h1 className="text-[15px] font-bold text-emerald-ink tracking-tight">
+            All Transactions
+          </h1>
           <span
             className="text-[11px] font-bold px-2 py-0.5 rounded-full font-mono shadow-2xs"
             style={{ background: 'rgba(6,78,59,0.08)', color: '#064E3B' }}

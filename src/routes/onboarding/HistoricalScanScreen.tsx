@@ -112,8 +112,8 @@ export default function HistoricalScanScreen({ onDone }: HistoricalScanScreenPro
   const pct = modelDownload ? downloadPercent(modelDownload) : null;
   const downloadLine = modelDownload ? (
     <p role="status" className="text-xs text-center text-muted-foreground">
-      Downloading the AI model{pct !== null ? `… ${pct}%` : '…'} Emails that need it are read
-      once it finishes.
+      Downloading the AI model{pct !== null ? `… ${pct}%` : '…'} Emails that need it are read once
+      it finishes.
     </p>
   ) : null;
 

@@ -184,7 +184,10 @@ describe('lifecycle events end entitlement', () => {
       event: eventType,
       payload: { subscription: { entity: { id: 'rzp_sub_1' } } },
     });
-    expect(db.subscription.update).toHaveBeenCalledWith({ where: { id: 'sub_1' }, data: { status } });
+    expect(db.subscription.update).toHaveBeenCalledWith({
+      where: { id: 'sub_1' },
+      data: { status },
+    });
   });
 
   it('a full refund cancels; a partial refund does not', async () => {

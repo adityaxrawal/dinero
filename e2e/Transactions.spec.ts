@@ -2,7 +2,7 @@ import { test, expect } from './fixtures/tauriMock';
 
 test.describe('Transactions List & Detail', () => {
   test.beforeEach(async ({ page }) => {
-    page.on('console', msg => console.log(msg.text()));
+    page.on('console', (msg) => console.log(msg.text()));
     await page.goto('http://localhost:1420/#/transactions');
   });
 
@@ -12,7 +12,9 @@ test.describe('Transactions List & Detail', () => {
     await expect(page.locator('table')).toBeVisible();
   });
 
-  test('should navigate to the transaction detail page when a row is clicked, and back again', async ({ page }) => {
+  test('should navigate to the transaction detail page when a row is clicked, and back again', async ({
+    page,
+  }) => {
     // TASK-FE-009: Doc30 splits List (this page) and Detail into separate
     // routes/tasks -- a row click now navigates to /transactions/:id instead
     // of opening an inline drawer.
@@ -28,7 +30,9 @@ test.describe('Transactions List & Detail', () => {
     await expect(page.locator('h1:has-text("Transactions")')).toBeVisible();
   });
 
-  test('detail page: edit and save corrections shows the feedback-log confirmation', async ({ page }) => {
+  test('detail page: edit and save corrections shows the feedback-log confirmation', async ({
+    page,
+  }) => {
     // TASK-FE-010
     await page.locator('tbody tr').first().click();
     await expect(page).toHaveURL(/\/transactions\/.+/);
@@ -61,7 +65,9 @@ test.describe('Transactions List & Detail', () => {
     await expect(firstRow).toContainText(/amazon/i);
   });
 
-  test('should display a loaded/total count and support loading more via infinite scroll', async ({ page }) => {
+  test('should display a loaded/total count and support loading more via infinite scroll', async ({
+    page,
+  }) => {
     // TASK-FE-009: Previous/Next paging replaced by React Query's
     // useInfiniteQuery per Doc30 -- a visible "Load more" fallback button
     // backs the IntersectionObserver-driven scroll trigger.

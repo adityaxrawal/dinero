@@ -8,7 +8,7 @@
       "amount_group": 1,
       "direction": "credit",
       "currency": "INR",
-      "merchant_group": 4, 
+      "merchant_group": 4,
       "date_group": 5,
       "last4_group": 3,
       "txn_type": "wallet"

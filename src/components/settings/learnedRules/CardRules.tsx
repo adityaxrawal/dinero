@@ -14,7 +14,10 @@ const CARD_RULES_KEY = ['instrumentRules'] as const;
 export default function CardRules() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const { data: rules = [] } = useQuery({ queryKey: CARD_RULES_KEY, queryFn: API.instrumentRules.list });
+  const { data: rules = [] } = useQuery({
+    queryKey: CARD_RULES_KEY,
+    queryFn: API.instrumentRules.list,
+  });
   if (rules.length === 0) return null;
 
   const revert = (id: string) =>

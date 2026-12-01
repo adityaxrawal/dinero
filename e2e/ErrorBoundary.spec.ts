@@ -1,9 +1,13 @@
 import { test, expect } from './fixtures/tauriMock';
 
 test.describe('Global Error Boundary (TASK-FE-018)', () => {
-  test('shows a friendly screen with Reload and Export Diagnostic Bundle actions, not a raw stack trace', async ({ page }) => {
+  test('shows a friendly screen with Reload and Export Diagnostic Bundle actions, not a raw stack trace', async ({
+    page,
+  }) => {
     await page.goto('/');
-    await page.evaluate(() => { window.__MOCK_STATE__.force_render_crash = true; });
+    await page.evaluate(() => {
+      window.__MOCK_STATE__.force_render_crash = true;
+    });
     await page.locator('nav a:has-text("Settings")').click();
 
     await expect(page.getByText('Something went wrong')).toBeVisible();

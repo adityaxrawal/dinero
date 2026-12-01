@@ -82,7 +82,9 @@ export function useStatementPasswordPrompt(onUnlocked: () => void) {
       } else if (result.status === 'awaiting_instrument_confirmation') {
         close();
       } else {
-        setPasswordError(wrongPasswordMessage(statementDetails?.display_name ?? statementDetails?.filename));
+        setPasswordError(
+          wrongPasswordMessage(statementDetails?.display_name ?? statementDetails?.filename)
+        );
       }
     } catch (error: unknown) {
       setPasswordError(

@@ -117,9 +117,7 @@ export default function InstrumentsSidebarHeader({
             >
               <span className="shrink-0">{pill.icon}</span>
               <span className="truncate">{pill.label}</span>
-              <span className="text-[11px] font-mono shrink-0 font-normal">
-                ({count})
-              </span>
+              <span className="text-[11px] font-mono shrink-0 font-normal">({count})</span>
             </button>
           );
         })}

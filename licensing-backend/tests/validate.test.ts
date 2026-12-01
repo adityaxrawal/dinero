@@ -38,7 +38,12 @@ describe('test_validate_returns_fresh_jwt_with_server_timestamp', () => {
       { planId: 'desktop_pro_monthly', billingInterval: 'monthly', status: 'active' }
     );
     const before = Date.now();
-    const result = await validateLicense(db, { device_id: 'device-A', jwt: proof('device-A') }, TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM);
+    const result = await validateLicense(
+      db,
+      { device_id: 'device-A', jwt: proof('device-A') },
+      TEST_PRIVATE_KEY_PEM,
+      TEST_PUBLIC_KEY_PEM
+    );
     expect(new Date(result.server_time).getTime()).toBeGreaterThanOrEqual(before);
     const verified = verifyLicenseJwt(result.jwt, TEST_PUBLIC_KEY_PEM);
     expect(verified.device_id).toBe('device-A');
@@ -51,7 +56,12 @@ describe('test_device_mismatch_rejected', () => {
   it('rejects when no license_tokens row is bound to the requesting device', async () => {
     const db = makeDb(null, null);
     await expect(
-      validateLicense(db, { device_id: 'device-UNKNOWN', jwt: proof('device-UNKNOWN') }, TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM)
+      validateLicense(
+        db,
+        { device_id: 'device-UNKNOWN', jwt: proof('device-UNKNOWN') },
+        TEST_PRIVATE_KEY_PEM,
+        TEST_PUBLIC_KEY_PEM
+      )
     ).rejects.toMatchObject({ code: 'LICENSE_INVALID' });
   });
 });
@@ -68,7 +78,12 @@ describe('test_state_transitions_computed_correctly', () => {
       { accountId: 'acc_1', account: { email: 'user@example.com' } },
       { planId: 'desktop_pro_monthly', billingInterval: 'monthly', status: dbStatus }
     );
-    const result = await validateLicense(db, { device_id: 'device-A', jwt: proof('device-A') }, TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM);
+    const result = await validateLicense(
+      db,
+      { device_id: 'device-A', jwt: proof('device-A') },
+      TEST_PRIVATE_KEY_PEM,
+      TEST_PUBLIC_KEY_PEM
+    );
     expect(result.state).toBe(expectedState);
   });
 });
@@ -82,7 +97,12 @@ describe('validate requires proof of the device token', () => {
     );
   it('rejects a missing token', async () => {
     await expect(
-      validateLicense(db(), { device_id: 'device-A', jwt: '' }, TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM)
+      validateLicense(
+        db(),
+        { device_id: 'device-A', jwt: '' },
+        TEST_PRIVATE_KEY_PEM,
+        TEST_PUBLIC_KEY_PEM
+      )
     ).rejects.toMatchObject({ code: 'LICENSE_INVALID' });
   });
   it("rejects another device's token", async () => {
@@ -117,18 +137,33 @@ describe('legacy no-proof window', () => {
   it('accepts a missing token only while the window is open', async () => {
     vi.stubEnv('LEGACY_NO_PROOF_UNTIL', new Date(Date.now() + 86_400_000).toISOString());
     await expect(
-      validateLicense(db(), { device_id: 'device-A', jwt: '' }, TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM)
+      validateLicense(
+        db(),
+        { device_id: 'device-A', jwt: '' },
+        TEST_PRIVATE_KEY_PEM,
+        TEST_PUBLIC_KEY_PEM
+      )
     ).resolves.toMatchObject({ state: 'ACTIVE' });
     vi.stubEnv('LEGACY_NO_PROOF_UNTIL', new Date(Date.now() - 1000).toISOString());
     await expect(
-      validateLicense(db(), { device_id: 'device-A', jwt: '' }, TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM)
+      validateLicense(
+        db(),
+        { device_id: 'device-A', jwt: '' },
+        TEST_PRIVATE_KEY_PEM,
+        TEST_PUBLIC_KEY_PEM
+      )
     ).rejects.toMatchObject({ code: 'LICENSE_INVALID' });
     vi.unstubAllEnvs();
   });
   it("still rejects another device's token during the window", async () => {
     vi.stubEnv('LEGACY_NO_PROOF_UNTIL', new Date(Date.now() + 86_400_000).toISOString());
     await expect(
-      validateLicense(db(), { device_id: 'device-A', jwt: proof('device-B') }, TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM)
+      validateLicense(
+        db(),
+        { device_id: 'device-A', jwt: proof('device-B') },
+        TEST_PRIVATE_KEY_PEM,
+        TEST_PUBLIC_KEY_PEM
+      )
     ).rejects.toMatchObject({ code: 'DEVICE_MISMATCH' });
     vi.unstubAllEnvs();
   });

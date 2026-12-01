@@ -74,7 +74,10 @@ export default function LifecycleSettings() {
       await API.lifecycle.setLowBatteryPollThresholdPercent(next);
     } catch (e) {
       console.error('Failed to update low-battery threshold:', e);
-      toast({ variant: 'destructive', ...getErrorToast(e, 'Could not change the low-battery threshold.') });
+      toast({
+        variant: 'destructive',
+        ...getErrorToast(e, 'Could not change the low-battery threshold.'),
+      });
     }
   };
 

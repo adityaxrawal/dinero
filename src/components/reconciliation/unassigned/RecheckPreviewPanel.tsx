@@ -62,7 +62,9 @@ export default function RecheckPreviewPanel({
         ))}
       </dl>
       {preview.ai_queued ? (
-        <p role="status">The local AI already has this email. Ask the AI now moves it up the queue.</p>
+        <p role="status">
+          The local AI already has this email. Ask the AI now moves it up the queue.
+        </p>
       ) : preview.would_book ? (
         <p role="status">Booking would add this to your ledger.</p>
       ) : (

@@ -17,7 +17,11 @@ const TONE: Record<string, string> = {
 };
 
 export default function RecentActivity() {
-  const { data: entries = [], isError, refetch } = useQuery({
+  const {
+    data: entries = [],
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: queryKeys.activity.all(),
     queryFn: API.activity.list,
   });

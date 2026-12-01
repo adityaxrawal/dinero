@@ -14,7 +14,9 @@ const post = (body: unknown) => ({ method: 'POST', body }) as VercelRequest;
 describe('requirePostWithFields', () => {
   it('accepts a POST carrying every required field', () => {
     const { res, status } = makeRes();
-    expect(requirePostWithFields(post({ device_id: 'd1', key: 'k' }), res, ['device_id', 'key'])).toBe(true);
+    expect(
+      requirePostWithFields(post({ device_id: 'd1', key: 'k' }), res, ['device_id', 'key'])
+    ).toBe(true);
     expect(status).not.toHaveBeenCalled();
   });
 
@@ -32,7 +34,9 @@ describe('requirePostWithFields', () => {
 
   it('rejects a missing field with 400 and names it', () => {
     const { res, status, json } = makeRes();
-    expect(requirePostWithFields(post({ device_id: 'd1' }), res, ['device_id', 'license_key'])).toBe(false);
+    expect(
+      requirePostWithFields(post({ device_id: 'd1' }), res, ['device_id', 'license_key'])
+    ).toBe(false);
     expect(status).toHaveBeenCalledWith(400);
     expect(json).toHaveBeenCalledWith({
       code: 'VALIDATION_ERROR',
@@ -50,14 +54,11 @@ describe('requirePostWithFields', () => {
     ['', 'empty string'],
     [null, 'null'],
     [0, 'zero'],
-  ])(
-    'treats a %s field value as missing (%s)',
-    (value) => {
-      const { res, status } = makeRes();
-      expect(requirePostWithFields(post({ device_id: value }), res, ['device_id'])).toBe(false);
-      expect(status).toHaveBeenCalledWith(400);
-    }
-  );
+  ])('treats a %s field value as missing (%s)', (value) => {
+    const { res, status } = makeRes();
+    expect(requirePostWithFields(post({ device_id: value }), res, ['device_id'])).toBe(false);
+    expect(status).toHaveBeenCalledWith(400);
+  });
 
   it('reports the first missing field only', () => {
     const { res, json } = makeRes();

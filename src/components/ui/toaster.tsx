@@ -25,7 +25,17 @@ export function Toaster() {
 
   return (
     <ToastProvider>
-      {toasts.map(function ({ id, title, description, action, actionTo, actionLabel, onAction, severity, ...props }) {
+      {toasts.map(function ({
+        id,
+        title,
+        description,
+        action,
+        actionTo,
+        actionLabel,
+        onAction,
+        severity,
+        ...props
+      }) {
         return (
           <Toast
             key={id}

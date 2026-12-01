@@ -110,7 +110,10 @@ export function useResolveClusterActions({ cluster, onSuccess }: UseResolveClust
                     API.reconciliation
                       .unmergeCluster(clusterIdSnapshot)
                       .then(() =>
-                        toast({ title: 'Undone', description: 'The cluster is back in your queue.' })
+                        toast({
+                          title: 'Undone',
+                          description: 'The cluster is back in your queue.',
+                        })
                       )
                       .catch((err) => {
                         toast({ variant: 'destructive', ...getErrorToast(err) });

@@ -41,7 +41,9 @@ export default function Debug() {
         style={{ width: '320px', backgroundColor: 'var(--bg-canvas)' }}
       >
         <div className="flex flex-col gap-3 px-4 py-3 flex-shrink-0 border-b border-emerald-ink/10">
-          <h1 className="text-[14px] font-semibold text-emerald-ink tracking-tight">Debug Console</h1>
+          <h1 className="text-[14px] font-semibold text-emerald-ink tracking-tight">
+            Debug Console
+          </h1>
         </div>
 
         <div className="flex-1 overflow-y-auto py-2">

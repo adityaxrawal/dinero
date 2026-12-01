@@ -21,7 +21,8 @@ export function engineDecisionToast(decision: string): OutcomeToast {
   if (decision === 'ambiguous_pending') {
     return {
       title: `Saved · ${OUTCOME.duplicateCheck}`,
-      description: 'It looks like a transaction already in your ledger. Confirm it under Possible duplicates.',
+      description:
+        'It looks like a transaction already in your ledger. Confirm it under Possible duplicates.',
       actionTo: CLUSTERS_ROUTE,
       actionLabel: 'Review',
     };
@@ -29,7 +30,8 @@ export function engineDecisionToast(decision: string): OutcomeToast {
   if (decision === 'auto_matched_exact' || decision === 'auto_matched_scored') {
     return {
       title: OUTCOME.matched,
-      description: 'It was linked to a transaction already in your ledger, so nothing is counted twice.',
+      description:
+        'It was linked to a transaction already in your ledger, so nothing is counted twice.',
     };
   }
   return { title: OUTCOME.booked, description: 'Added to your ledger.' };
@@ -37,7 +39,8 @@ export function engineDecisionToast(decision: string): OutcomeToast {
 
 /** Toast for a committed statement, from its per-row summary. */
 export function statementCommitToast(summary: StatementCommitSummary | undefined): OutcomeToast {
-  if (!summary) return { title: 'Statement saved', description: 'Extracted transactions have been added.' };
+  if (!summary)
+    return { title: 'Statement saved', description: 'Extracted transactions have been added.' };
   const parts = [
     summary.new > 0 && `${summary.new} ${inSentence(OUTCOME.booked)}`,
     summary.matched > 0 && `${summary.matched} ${inSentence(OUTCOME.matched)}`,

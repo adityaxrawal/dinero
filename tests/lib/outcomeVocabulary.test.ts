@@ -14,7 +14,9 @@ describe('outcome vocabulary', () => {
         non_financial: 153,
         errors: 0,
       })
-    ).toBe('Checked 258 emails: 34 booked, 8 need review, 50 waiting for AI, 11 statements, 153 skipped.');
+    ).toBe(
+      'Checked 258 emails: 34 booked, 8 need review, 50 waiting for AI, 11 statements, 153 skipped.'
+    );
   });
 
   it('labels review reasons, falling back to Needs review', () => {

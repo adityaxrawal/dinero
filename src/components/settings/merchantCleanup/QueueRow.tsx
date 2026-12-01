@@ -9,7 +9,8 @@ import { formatMoney, toMinor } from '@/lib/formatMoney';
 
 /** One queued merchant, showing before and after. */
 export default function QueueRow({ sample }: { sample: MerchantCleanupSample }) {
-  const amount = sample.amount === null ? null : formatMoney(toMinor(sample.amount), sample.currency);
+  const amount =
+    sample.amount === null ? null : formatMoney(toMinor(sample.amount), sample.currency);
   const isCredit = sample.direction === 'credit';
 
   return (

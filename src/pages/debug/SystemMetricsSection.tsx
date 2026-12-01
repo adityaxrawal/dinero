@@ -83,7 +83,9 @@ function DistributionPanel({
             key={key}
             className="flex justify-between items-center py-2.5 px-3 rounded-xl hover:bg-emerald-ink/5 transition-colors border border-transparent hover:border-emerald-ink/5"
           >
-            <span className="text-[13px] font-semibold text-emerald-ink">{key || 'unspecified'}</span>
+            <span className="text-[13px] font-semibold text-emerald-ink">
+              {key || 'unspecified'}
+            </span>
             <span className="text-[13px] font-bold text-emerald-ink bg-emerald-ink/5 px-3 py-1 rounded-full shadow-sm">
               {count}
             </span>

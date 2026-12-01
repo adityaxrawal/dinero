@@ -93,7 +93,8 @@ function SectionCard({
         <div
           className={cn(
             'flex items-center justify-between px-4 py-3 border-b border-emerald-ink/10 bg-emerald-ink/[0.03]',
-            collapsible && 'cursor-pointer select-none hover:bg-emerald-ink/[0.06] transition-colors'
+            collapsible &&
+              'cursor-pointer select-none hover:bg-emerald-ink/[0.06] transition-colors'
           )}
           onClick={collapsible ? onToggle : undefined}
         >

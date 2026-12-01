@@ -104,7 +104,10 @@ const AUTHORED: WorkflowDef[] = [
             label: 'cancelled',
             detail: 'Rows created by this scan rolled back; checkpoint deleted (not_started)',
           },
-          { label: 'failed', detail: 'Checkpoint marked failed; a new scan over the same range continues it' },
+          {
+            label: 'failed',
+            detail: 'Checkpoint marked failed; a new scan over the same range continues it',
+          },
         ],
       },
       {
@@ -190,7 +193,10 @@ const AUTHORED: WorkflowDef[] = [
             detail:
               'scan_cancelled; rows this scan created rolled back in one transaction, checkpoint deleted (not_started). If the rollback fails, nothing is undone and the checkpoint is marked failed',
           },
-          { label: 'failed', detail: 'scan_failed; a new scan over the same range continues from resume_from' },
+          {
+            label: 'failed',
+            detail: 'scan_failed; a new scan over the same range continues from resume_from',
+          },
         ],
       },
       {
@@ -419,7 +425,10 @@ const AUTHORED: WorkflowDef[] = [
             label: 'commit',
             detail: 'Committed statement id returned; entries reconcile into the ledger',
           },
-          { label: 'discard', detail: 'Draft and stored encrypted PDF removed once the 6 s Undo toast has passed' },
+          {
+            label: 'discard',
+            detail: 'Draft and stored encrypted PDF removed once the 6 s Undo toast has passed',
+          },
         ],
       },
     ],
@@ -580,7 +589,8 @@ const AUTHORED: WorkflowDef[] = [
           { label: 'grace exhausted', detail: 'Grace → Locked' },
           {
             label: 'clock rollback > 1h',
-            detail: '→ Locked with ClockSkewDetected; system_warning banner + license_state_changed',
+            detail:
+              '→ Locked with ClockSkewDetected; system_warning banner + license_state_changed',
           },
         ],
       },

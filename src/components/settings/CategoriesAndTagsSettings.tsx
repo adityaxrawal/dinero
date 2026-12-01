@@ -47,7 +47,9 @@ export default function CategoriesAndTagsSettings() {
   const saveRename = () => {
     if (!editing?.name.trim()) return;
     const { id, name } = editing;
-    run(() => API.categories.rename(id, name.trim()), 'Category renamed').then(() => setEditing(null));
+    run(() => API.categories.rename(id, name.trim()), 'Category renamed').then(() =>
+      setEditing(null)
+    );
   };
   const removeCategory = async (id: string, name: string) => {
     const ok = await confirmAction(
@@ -57,7 +59,10 @@ export default function CategoriesAndTagsSettings() {
     if (ok) run(() => API.categories.delete(id), `Deleted "${name}"`);
   };
   const removeTag = async (id: string, name: string) => {
-    const ok = await confirmAction(`Delete the tag "${name}" from every transaction?`, 'Delete tag');
+    const ok = await confirmAction(
+      `Delete the tag "${name}" from every transaction?`,
+      'Delete tag'
+    );
     if (ok) run(() => API.tags.delete(id), `Deleted tag "${name}"`);
   };
 
@@ -110,7 +115,11 @@ export default function CategoriesAndTagsSettings() {
               ) : (
                 <>
                   <span className="flex-1 truncate">{c.name}</span>
-                  <Button size="sm" variant="ghost" onClick={() => setEditing({ id: c.id, name: c.name })}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setEditing({ id: c.id, name: c.name })}
+                  >
                     Rename
                   </Button>
                   <Button
@@ -131,7 +140,9 @@ export default function CategoriesAndTagsSettings() {
         <div>
           <p className="mb-2 text-[12px] font-medium text-emerald-ink/85">Tags</p>
           {tags.length === 0 ? (
-            <p className="text-[12px] text-emerald-ink/85">No tags yet. Add them from a transaction.</p>
+            <p className="text-[12px] text-emerald-ink/85">
+              No tags yet. Add them from a transaction.
+            </p>
           ) : (
             <ul className="flex flex-wrap gap-2">
               {tags.map((t) => (

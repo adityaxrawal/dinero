@@ -24,7 +24,10 @@ export default function StatementPasswordSettings() {
       setPdfPasswords(passwords);
     } catch (err) {
       console.error('Failed to fetch stored PDF passwords:', err);
-      toast({ variant: 'destructive', ...getErrorToast(err, 'Could not load your saved statement passwords.') });
+      toast({
+        variant: 'destructive',
+        ...getErrorToast(err, 'Could not load your saved statement passwords.'),
+      });
     } finally {
       setIsLoadingPasswords(false);
     }

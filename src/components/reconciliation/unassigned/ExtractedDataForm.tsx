@@ -40,7 +40,9 @@ function TwoColRow({
   last?: boolean;
 }) {
   return (
-    <div className={cn('grid grid-cols-1 md:grid-cols-2', !last && 'border-b border-emerald-ink/5')}>
+    <div
+      className={cn('grid grid-cols-1 md:grid-cols-2', !last && 'border-b border-emerald-ink/5')}
+    >
       <div className="grid grid-cols-[110px_1fr] border-b md:border-b-0 md:border-r border-emerald-ink/5">
         {left}
       </div>
@@ -63,8 +65,15 @@ export default function ExtractedDataForm({
   sourceMessageId: string | null;
 }) {
   const { merchant, amount, direction, date, time, instrumentId, referenceId } = form.fields;
-  const { setMerchant, setAmount, setDirection, setDate, setTime, setInstrumentId, setReferenceId } =
-    form.setters;
+  const {
+    setMerchant,
+    setAmount,
+    setDirection,
+    setDate,
+    setTime,
+    setInstrumentId,
+    setReferenceId,
+  } = form.setters;
 
   return (
     <div>

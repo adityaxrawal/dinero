@@ -259,7 +259,13 @@ export async function activateLicense(
  * the request was fine; the deployment is not.
  */
 async function handler(req: VercelRequest, res: VercelResponse) {
-  const required = ['email', 'razorpay_payment_id', 'razorpay_signature', 'device_id', 'billing_interval'];
+  const required = [
+    'email',
+    'razorpay_payment_id',
+    'razorpay_signature',
+    'device_id',
+    'billing_interval',
+  ];
   if (!requirePostWithFields(req, res, required)) return;
   const { email, razorpay_payment_id, razorpay_signature, device_id, billing_interval } = req.body;
   const privateKeyPem = process.env.JWT_PRIVATE_KEY_PEM;

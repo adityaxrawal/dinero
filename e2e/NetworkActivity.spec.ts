@@ -39,7 +39,9 @@ test.describe('Debug > Network Activity', () => {
     await expect(page.getByText('Licensing Backend')).toBeVisible();
     await expect(page.getByText('GitHub Releases')).toBeVisible();
     await expect(page.getByText('Hugging Face')).toBeVisible();
-    await expect(page.getByText('No third-party analytics or crash-reporting services')).toBeVisible();
+    await expect(
+      page.getByText('No third-party analytics or crash-reporting services')
+    ).toBeVisible();
   });
 
   test('should load network activity table', async ({ page }) => {
@@ -54,25 +56,32 @@ test.describe('Debug > Network Activity', () => {
   });
 
   test('should display empty state when no activity', async ({ page }) => {
-    await page.evaluate(() => { window.__MOCK_STATE__.network_activity = []; });
+    await page.evaluate(() => {
+      window.__MOCK_STATE__.network_activity = [];
+    });
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
 
     await expect(page.getByText('No outbound requests recorded yet.')).toBeVisible();
   });
 
   test('should display error state if IPC fails', async ({ page }) => {
-    await page.evaluate(() => { window.__MOCK_STATE__.network_activity_failure = true; });
+    await page.evaluate(() => {
+      window.__MOCK_STATE__.network_activity_failure = true;
+    });
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
 
     await expect(page.getByText('Failed to fetch network activity.')).toBeVisible();
   });
 
   test('should paginate across pages', async ({ page }) => {
-    await page.evaluate((entries) => {
-      window.__MOCK_STATE__.network_activity = entries;
-    }, Array.from({ length: 30 }, (_, i) =>
-      makeEntry({ id: String(i), destination: `host-${i}.googleapis.com` }),
-    ));
+    await page.evaluate(
+      (entries) => {
+        window.__MOCK_STATE__.network_activity = entries;
+      },
+      Array.from({ length: 30 }, (_, i) =>
+        makeEntry({ id: String(i), destination: `host-${i}.googleapis.com` })
+      )
+    );
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
 
     await expect(page.getByText('Page 1 of 2 (30 total)')).toBeVisible();

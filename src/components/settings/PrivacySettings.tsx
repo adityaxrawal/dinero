@@ -28,7 +28,10 @@ export default function PrivacySettings() {
       setConsentHistory(events);
     } catch (err) {
       console.error('Failed to fetch consent history:', err);
-      toast({ variant: 'destructive', ...getErrorToast(err, 'Could not load your consent history.') });
+      toast({
+        variant: 'destructive',
+        ...getErrorToast(err, 'Could not load your consent history.'),
+      });
     } finally {
       setIsLoadingConsent(false);
     }

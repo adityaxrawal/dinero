@@ -83,8 +83,7 @@ export default function ConnectionStatusBanner() {
             text: 'text-muted-foreground',
           };
 
-  const Icon =
-    level === 'error' ? WifiOff : level === 'attention' ? AlertTriangle : Info;
+  const Icon = level === 'error' ? WifiOff : level === 'attention' ? AlertTriangle : Info;
 
   return (
     <div

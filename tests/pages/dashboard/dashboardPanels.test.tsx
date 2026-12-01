@@ -73,7 +73,11 @@ describe('KpiRow', () => {
 
 describe('AttentionRail', () => {
   it('links pending reviews to the reconciliation queue', () => {
-    render(<AttentionRail data={data({ pending: { count: 3, debit_minor: 45000, credit_minor: 1000 } as never })} />);
+    render(
+      <AttentionRail
+        data={data({ pending: { count: 3, debit_minor: 45000, credit_minor: 1000 } as never })}
+      />
+    );
     expect(screen.getByText('3 need review')).toBeInTheDocument();
     expect(screen.getByText('₹450.00 out · ₹10.00 in not yet confirmed')).toBeInTheDocument();
 

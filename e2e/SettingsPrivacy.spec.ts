@@ -12,14 +12,18 @@ test.describe('Settings - Privacy and Consent History (TASK-FE-014)', () => {
   });
 
   test('consent history shows a positive empty state, not a blank panel', async ({ page }) => {
-    await page.evaluate(() => { window.__MOCK_STATE__.consent_history = []; });
+    await page.evaluate(() => {
+      window.__MOCK_STATE__.consent_history = [];
+    });
     await page.locator('a[href="#/instruments"]').click();
     await page.locator('a[href="#/settings"]').click();
 
     await expect(page.getByText('No consent events recorded yet.')).toBeVisible();
   });
 
-  test('export diagnostic bundle states the file is saved locally, never auto-uploaded', async ({ page }) => {
+  test('export diagnostic bundle states the file is saved locally, never auto-uploaded', async ({
+    page,
+  }) => {
     await expect(page.getByText(/saved locally on this device only/i)).toBeVisible();
     await expect(page.getByText(/never automatically uploaded/i)).toBeVisible();
 
@@ -27,8 +31,12 @@ test.describe('Settings - Privacy and Consent History (TASK-FE-014)', () => {
     await expect(page.getByText(/Saved locally to:/i)).toBeVisible();
   });
 
-  test('disconnecting a Gmail account requires confirmation explaining sync will stop', async ({ page }) => {
-    await page.evaluate(() => { window.__MOCK_STATE__.gmail_connected = true; });
+  test('disconnecting a Gmail account requires confirmation explaining sync will stop', async ({
+    page,
+  }) => {
+    await page.evaluate(() => {
+      window.__MOCK_STATE__.gmail_connected = true;
+    });
     await page.locator('a[href="#/instruments"]').click();
     await page.locator('a[href="#/settings"]').click();
 
@@ -44,7 +52,9 @@ test.describe('Settings - Privacy and Consent History (TASK-FE-014)', () => {
     await expect(page.getByText('Gmail Connected')).not.toBeVisible();
   });
 
-  test('delete-my-data is a two-step, type-to-confirm flow wired to the real wipe command', async ({ page }) => {
+  test('delete-my-data is a two-step, type-to-confirm flow wired to the real wipe command', async ({
+    page,
+  }) => {
     await page.locator('button:has-text("Delete My Data")').click();
 
     await expect(page.locator('h2:has-text("Delete My Data")')).toBeVisible();

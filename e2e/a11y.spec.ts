@@ -21,7 +21,12 @@ test.describe('Accessibility Compliance - Rigorous Verification', () => {
         .map(
           (v) =>
             `[${v.impact}] ${v.id}: ${v.help} — ${v.nodes.length} node(s)\n    ` +
-            v.nodes.map((n) => `${n.target.join(' ')} :: ${n.html.slice(0, 140)} :: ${n.failureSummary?.split('\n')[1]?.trim() ?? ''}`).join('\n    ')
+            v.nodes
+              .map(
+                (n) =>
+                  `${n.target.join(' ')} :: ${n.html.slice(0, 140)} :: ${n.failureSummary?.split('\n')[1]?.trim() ?? ''}`
+              )
+              .join('\n    ')
         )
         .join('\n');
       throw new Error(`Accessibility violations found on ${url}:\n${summary}`);
@@ -40,7 +45,17 @@ test.describe('Accessibility Compliance - Rigorous Verification', () => {
   //
   // /#/debug added when Network Activity moved there -- previously never
   // scanned at all despite being a real, user-facing operational page.
-  const pagesToTest = ['/', '/#/transactions', '/#/statements', '/#/reconciliation', '/#/instruments', '/#/spending-limits', '/#/onboarding', '/#/settings', '/#/debug'];
+  const pagesToTest = [
+    '/',
+    '/#/transactions',
+    '/#/statements',
+    '/#/reconciliation',
+    '/#/instruments',
+    '/#/spending-limits',
+    '/#/onboarding',
+    '/#/settings',
+    '/#/debug',
+  ];
 
   for (const p of pagesToTest) {
     test(`Page ${p} has no critical/serious a11y violations`, async ({ page }) => {
@@ -48,12 +63,14 @@ test.describe('Accessibility Compliance - Rigorous Verification', () => {
     });
   }
 
-  test('all interactive elements in sidebar are keyboard focusable and trap-free', async ({ page }) => {
+  test('all interactive elements in sidebar are keyboard focusable and trap-free', async ({
+    page,
+  }) => {
     await page.goto('/');
-    
+
     // Tab through the sidebar nav links and verify focus moves
     await page.keyboard.press('Tab');
-    
+
     for (let i = 0; i < 15; i++) {
       await page.keyboard.press('Tab');
     }
@@ -69,7 +86,7 @@ test.describe('Accessibility Compliance - Rigorous Verification', () => {
     await page.goto('/#/transactions');
     await page.waitForSelector('tbody tr', { timeout: 10000 }).catch(() => {});
     const firstRow = page.locator('tbody tr').first();
-    if (!await firstRow.isVisible()) test.skip();
+    if (!(await firstRow.isVisible())) test.skip();
 
     await firstRow.click();
     await expect(page).toHaveURL(/\/transactions\/.+/);
@@ -88,29 +105,38 @@ test.describe('Accessibility Compliance - Rigorous Verification', () => {
   test('modals enforce proper aria roles and escape mechanisms', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('aside')).toBeVisible();
-    
+
     // TASK-FE-018 fix: real event name is db_corrupted (snake_case,
     // AppEvent::DbCorrupted), not the illustrative dotted name this
     // previously dispatched -- same bug class fixed repeatedly this
     // session (statement_password_required, license_state_changed, etc.).
-    await page.waitForFunction(() => (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__ && (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__['db_corrupted']);
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> })
+          .__TAURI_LISTENERS__ &&
+        (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__[
+          'db_corrupted'
+        ]
+    );
 
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('test-tauri-event', {
-        detail: { event: 'db_corrupted', payload: {} }
-      }));
+      window.dispatchEvent(
+        new CustomEvent('test-tauri-event', {
+          detail: { event: 'db_corrupted', payload: {} },
+        })
+      );
     });
-    
+
     const dialog = page.locator('div[role="dialog"]');
     await expect(dialog).toBeVisible();
-    
+
     // Check aria roles
     const role = await dialog.getAttribute('role');
     expect(role).toBe('dialog');
-    
+
     // Must be able to tab inside it
     await page.keyboard.press('Tab');
-    
+
     // It should NOT close on Escape if it's a critical system error (unlike normal modals)
     await page.keyboard.press('Escape');
     await expect(dialog).toBeVisible();

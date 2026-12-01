@@ -46,7 +46,8 @@ export default function Transactions() {
   const handleExport = () =>
     exportTransactionsCsv(filters, isSearching ? searchQuery : '')
       .then((count) => {
-        if (count !== null) toast({ title: 'Export complete', description: `${count} transactions saved to CSV.` });
+        if (count !== null)
+          toast({ title: 'Export complete', description: `${count} transactions saved to CSV.` });
       })
       .catch((err) => toast({ variant: 'destructive', ...getErrorToast(err) }));
   const [selectedTxId, setSelectedTxId] = useListKeyboardNav(feed.transactions);

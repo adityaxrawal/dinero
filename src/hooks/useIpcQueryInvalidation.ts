@@ -81,7 +81,10 @@ export const EVENT_INVALIDATIONS: ReadonlyArray<{ event: string; keys: readonly 
   ].map((event) => ({
     event,
     // A committed statement also adds an activity entry.
-    keys: event === 'statement_parsed' ? [queryKeys.statements.all(), queryKeys.activity.all()] : [queryKeys.statements.all()],
+    keys:
+      event === 'statement_parsed'
+        ? [queryKeys.statements.all(), queryKeys.activity.all()]
+        : [queryKeys.statements.all()],
   })),
   {
     event: 'statement_upcoming_bill_set',

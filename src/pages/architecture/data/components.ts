@@ -384,7 +384,7 @@ const CORE: ComponentDef[] = [
     responsibilities: [
       'Gate 1: sender registry match + homoglyph/punycode/typo-squat detection + SPF/DKIM/DMARC cross-check (a failed or misaligned verdict downgrades to SpoofReject); registry noise entries (marketing subdomains such as offers.sbicard.com) are skipped as VerifiedNoise; an unlisted subdomain of a listed bank is rejected as "Unlisted subdomain of X" and can be trusted from Settings > Skipped emails',
       'Gate 2a: subject + snippet classify before the full body is fetched; Gate 2b: full-body classify as TransactionAlert / StatementEmail / MandateEvent / noise / otp / kyc / marketing',
-      'Gate 3: extraction ladder + mandatory-field check; defer to Layer 6 on ladder exhaustion; a balance-only alert updates the named account\'s balance and never enters the ledger',
+      "Gate 3: extraction ladder + mandatory-field check; defer to Layer 6 on ladder exhaustion; a balance-only alert updates the named account's balance and never enters the ledger",
     ],
     technologies: [
       'unicode-security (UTS #39)',
@@ -766,7 +766,9 @@ const EXTRACTION_AND_STATEMENTS: ComponentDef[] = [
     inputs: ['TransactionJob'],
     outputs: ['transaction_observations', 'canonical transactions'],
     sources: ['src-tauri/src/ingestion/queues.rs', 'src-tauri/src/db/pending_ingest_jobs.rs'],
-    apiSurface: ['pipeline_status (covers this queue); pause via debug_set_scan_queue_paused (dev builds)'],
+    apiSurface: [
+      'pipeline_status (covers this queue); pause via debug_set_scan_queue_paused (dev builds)',
+    ],
     facts: [
       '4 workers, capacity 256',
       'A failed job is kept: retried in-session after 30 s and replayed at launch; after 3 failed attempts it is marked dead and listed under Retry failed',
@@ -1213,9 +1215,7 @@ const INFRA: ComponentDef[] = [
     inputs: ['Ledger summary'],
     outputs: ['Native menu/tray state'],
     sources: ['src-tauri/src/menu/status_item.rs'],
-    apiSurface: [
-      'MenuNavigate / MenuUploadStatementRequested / MenuCheckForUpdates',
-    ],
+    apiSurface: ['MenuNavigate / MenuUploadStatementRequested / MenuCheckForUpdates'],
     facts: ['30s cadence'],
     confidence: 'verified',
   },

@@ -188,11 +188,7 @@ export default function UnassignedInspector({
               onClose={() => setPreview(null)}
             />
           )}
-          <FailureDiagnosis
-            record={record}
-            onRecheck={handleRecheck}
-            isRechecking={busy}
-          />
+          <FailureDiagnosis record={record} onRecheck={handleRecheck} isRechecking={busy} />
 
           <ExtractedDataForm
             form={form}

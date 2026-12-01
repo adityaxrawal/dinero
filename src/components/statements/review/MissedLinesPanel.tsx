@@ -21,10 +21,12 @@ export default function MissedLinesPanel({
       className="rounded-md border border-amber-300 bg-amber-50 p-3 text-[12px]"
     >
       <p className="font-medium text-amber-900">
-        {lines.length === 1 ? '1 line looks' : `${lines.length} lines look`} like a transaction
-        but wasn't read
+        {lines.length === 1 ? '1 line looks' : `${lines.length} lines look`} like a transaction but
+        wasn't read
       </p>
-      <p className="mt-0.5 text-amber-900/85">Check each against the PDF and add it if it is one.</p>
+      <p className="mt-0.5 text-amber-900/85">
+        Check each against the PDF and add it if it is one.
+      </p>
       <ul className="mt-2 space-y-1.5 max-h-40 overflow-y-auto">
         {lines.map((line) => (
           <li key={`${line.page}:${line.text}`} className="flex items-center gap-2">
@@ -34,7 +36,12 @@ export default function MissedLinesPanel({
             {line.amount_minor != null && (
               <span className="shrink-0">{formatMoney(line.amount_minor, 'INR')}</span>
             )}
-            <Button size="sm" variant="outline" className="h-6 shrink-0" onClick={() => onAdd(line)}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 shrink-0"
+              onClick={() => onAdd(line)}
+            >
               Add as row
             </Button>
           </li>

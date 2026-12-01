@@ -5,7 +5,12 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import HistoricalScanScreen from '@/routes/onboarding/HistoricalScanScreen';
 import { useGlobalState } from '@/lib/GlobalStateContext';
 
-let modelDownload: { model_id: string; bytes_downloaded: number; total_bytes: number | null; bytes_per_sec: number } | null = null;
+let modelDownload: {
+  model_id: string;
+  bytes_downloaded: number;
+  total_bytes: number | null;
+  bytes_per_sec: number;
+} | null = null;
 vi.mock('@/hooks/useModelDownload', () => ({
   useModelDownload: () => ({ progress: modelDownload, start: vi.fn() }),
   downloadPercent: (p: { bytes_downloaded: number; total_bytes: number | null }) =>

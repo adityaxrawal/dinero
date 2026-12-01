@@ -3,7 +3,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import MissedLinesPanel from '@/components/statements/review/MissedLinesPanel';
 
-const line = { page: 2, text: 'Ref 99 on 06/07/2026 paid SWIGGY 450.00', date: '2026-07-06', amount_minor: 45000 };
+const line = {
+  page: 2,
+  text: 'Ref 99 on 06/07/2026 paid SWIGGY 450.00',
+  date: '2026-07-06',
+  amount_minor: 45000,
+};
 
 describe('MissedLinesPanel', () => {
   it('lists missed lines and adds one as a row', () => {

@@ -28,7 +28,11 @@ describe('activityToFeedItem', () => {
 
   it('uses the shared severity levels for failures and things needing you', () => {
     expect(activityToFeedItem(entry({ outcome: 'failed' })).severity).toBe('error');
-    expect(activityToFeedItem(entry({ kind: 'ai', outcome: 'needs_review' })).severity).toBe('attention');
-    expect(activityToFeedItem(entry({ kind: 'cluster', outcome: 'matched' })).title).toBe('Duplicate check');
+    expect(activityToFeedItem(entry({ kind: 'ai', outcome: 'needs_review' })).severity).toBe(
+      'attention'
+    );
+    expect(activityToFeedItem(entry({ kind: 'cluster', outcome: 'matched' })).title).toBe(
+      'Duplicate check'
+    );
   });
 });

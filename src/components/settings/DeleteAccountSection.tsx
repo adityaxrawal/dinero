@@ -92,8 +92,8 @@ function ResetConfirmStep({
           Confirm Deletion
         </DialogTitle>
         <DialogDescription id="reset-dialog-desc" className="text-emerald-ink/80 font-medium">
-          Type <strong className="text-emerald-ink">{RESET_CONFIRM_PHRASE}</strong> below to confirm.
-          This is your last chance to cancel.
+          Type <strong className="text-emerald-ink">{RESET_CONFIRM_PHRASE}</strong> below to
+          confirm. This is your last chance to cancel.
         </DialogDescription>
       </DialogHeader>
       <div className="py-2 space-y-2">

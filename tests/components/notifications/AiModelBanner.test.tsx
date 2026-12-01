@@ -7,7 +7,9 @@ let queue: { pending: number; state: string } | undefined;
 let progress: unknown = null;
 const start = vi.fn();
 
-vi.mock('@/hooks/queries/useLlmQueueStatus', () => ({ useLlmQueueStatus: () => ({ data: queue }) }));
+vi.mock('@/hooks/queries/useLlmQueueStatus', () => ({
+  useLlmQueueStatus: () => ({ data: queue }),
+}));
 vi.mock('@/hooks/useModelDownload', () => ({
   useModelDownload: () => ({ progress, start }),
   downloadPercent: () => 40,

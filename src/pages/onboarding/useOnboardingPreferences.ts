@@ -29,7 +29,10 @@ export function useOnboardingPreferences() {
       })
       .catch((err) => {
         console.error('Failed to fetch LLM model catalog:', err);
-        toast({ variant: 'destructive', ...getErrorToast(err, 'Could not load the AI model list.') });
+        toast({
+          variant: 'destructive',
+          ...getErrorToast(err, 'Could not load the AI model list.'),
+        });
       });
   }, []);
 

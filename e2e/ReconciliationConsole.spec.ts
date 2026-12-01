@@ -6,7 +6,9 @@ test.describe('Reconciliation Console - Rigorous Verification', () => {
     await page.waitForSelector('h1', { timeout: 10000 }).catch(() => {});
   });
 
-  test('should render both queue sections with pending clusters and unassigned transactions', async ({ page }) => {
+  test('should render both queue sections with pending clusters and unassigned transactions', async ({
+    page,
+  }) => {
     await expect(page.locator('h1:has-text("Reconciliation")')).toBeVisible();
     await expect(page.getByText(/Resolve ambiguous and unassigned transactions/i)).toBeVisible();
 
@@ -18,7 +20,9 @@ test.describe('Reconciliation Console - Rigorous Verification', () => {
     await expect(page.getByText(/issuer_name_not_found/i)).toBeVisible();
   });
 
-  test('cluster detail page shows side-by-side comparison and resolves via confirm_match', async ({ page }) => {
+  test('cluster detail page shows side-by-side comparison and resolves via confirm_match', async ({
+    page,
+  }) => {
     await page.locator('button:has-text("Review Cluster")').first().click();
 
     await expect(page.locator('h1:has-text("Ambiguous Match Cluster")')).toBeVisible();
@@ -40,8 +44,12 @@ test.describe('Reconciliation Console - Rigorous Verification', () => {
     await expect(page).toHaveURL(/#\/reconciliation$/);
   });
 
-  test('resolution failure keeps the user on the detail page with an error toast', async ({ page }) => {
-    await page.evaluate(() => { window.__MOCK_STATE__.resolve_failure = true; });
+  test('resolution failure keeps the user on the detail page with an error toast', async ({
+    page,
+  }) => {
+    await page.evaluate(() => {
+      window.__MOCK_STATE__.resolve_failure = true;
+    });
     await page.locator('button:has-text("Review Cluster")').first().click();
     await page.locator('text=Existing Match A').first().click();
     await page.locator('button:has-text("Confirm Match")').click();
@@ -50,7 +58,9 @@ test.describe('Reconciliation Console - Rigorous Verification', () => {
     await expect(page.locator('h1:has-text("Ambiguous Match Cluster")')).toBeVisible();
   });
 
-  test('empty state shows a positive "All Caught Up" confirmation, not a blank page', async ({ page }) => {
+  test('empty state shows a positive "All Caught Up" confirmation, not a blank page', async ({
+    page,
+  }) => {
     await page.evaluate(() => {
       window.__MOCK_STATE__.no_clusters = true;
       window.__MOCK_STATE__.unassigned_transactions = [];

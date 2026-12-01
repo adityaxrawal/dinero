@@ -294,7 +294,9 @@ describe('inspector pane', () => {
     section = '';
     clusters = [];
     render(<Reconciliation />);
-    expect(screen.getByRole('tab', { name: /Needs details/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: /Needs details/ }).getAttribute('aria-selected')).toBe(
+      'true'
+    );
   });
 
   it('shows no AI line when nothing is pending', () => {

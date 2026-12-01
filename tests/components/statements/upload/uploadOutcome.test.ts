@@ -40,7 +40,9 @@ describe('classifyUploadResults', () => {
   });
 
   it('names an unnamed duplicate rather than showing "undefined"', () => {
-    const outcome = classifyUploadResults([{ status: 'error: duplicate', error_code: 'duplicate' }] as never);
+    const outcome = classifyUploadResults([
+      { status: 'error: duplicate', error_code: 'duplicate' },
+    ] as never);
     expect(outcome.duplicates).toEqual(['A file']);
   });
 

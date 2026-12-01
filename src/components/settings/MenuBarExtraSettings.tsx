@@ -19,7 +19,10 @@ export default function MenuBarExtraSettings() {
       .then(setEnabled)
       .catch((e) => {
         console.error('Failed to load menu bar extra setting:', e);
-        toast({ variant: 'destructive', ...getErrorToast(e, 'Could not load the menu bar setting.') });
+        toast({
+          variant: 'destructive',
+          ...getErrorToast(e, 'Could not load the menu bar setting.'),
+        });
       })
       .finally(() => setIsLoading(false));
   }, []);
@@ -32,7 +35,10 @@ export default function MenuBarExtraSettings() {
       await API.menuBarExtra.setEnabled(next);
     } catch (e) {
       console.error('Failed to update menu bar extra setting:', e);
-      toast({ variant: 'destructive', ...getErrorToast(e, 'Could not change the menu bar setting.') });
+      toast({
+        variant: 'destructive',
+        ...getErrorToast(e, 'Could not change the menu bar setting.'),
+      });
       setEnabled(!next);
     } finally {
       setIsSaving(false);

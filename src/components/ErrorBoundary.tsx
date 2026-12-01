@@ -52,7 +52,10 @@ export class ErrorBoundary extends Component<Props, State> {
       this.setState({ exportedPath: result.file_path });
     } catch (err) {
       console.error('Failed to export diagnostic bundle:', err);
-      toast({ variant: 'destructive', ...getErrorToast(err, 'Could not export the diagnostic bundle.') });
+      toast({
+        variant: 'destructive',
+        ...getErrorToast(err, 'Could not export the diagnostic bundle.'),
+      });
     } finally {
       this.setState({ isExporting: false });
     }

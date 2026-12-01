@@ -20,7 +20,10 @@ function StatementCard({
   return (
     <div className="p-4 rounded-2xl bg-champagne/70 border border-emerald-ink/10 space-y-2 shadow-xs">
       <div className="flex items-start justify-between gap-2">
-        <span className="text-[13px] font-bold text-emerald-ink truncate" title={statement.file_name}>
+        <span
+          className="text-[13px] font-bold text-emerald-ink truncate"
+          title={statement.file_name}
+        >
           {statement.file_name}
         </span>
         <span
@@ -36,7 +39,11 @@ function StatementCard({
       </div>
       <div className="flex items-center justify-between text-[11px] text-emerald-ink/85 font-medium pt-1 border-t border-emerald-ink/10">
         <span>Uploaded {formatCustomDate(statement.date)}</span>
-        <button type="button" onClick={onView} className="font-bold text-emerald-ink hover:underline">
+        <button
+          type="button"
+          onClick={onView}
+          className="font-bold text-emerald-ink hover:underline"
+        >
           View details →
         </button>
       </div>

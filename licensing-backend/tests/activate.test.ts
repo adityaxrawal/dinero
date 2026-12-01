@@ -248,7 +248,9 @@ describe('payment checks on activation', () => {
 
   it('rejects a payment already used by another account', async () => {
     const db = makeDb({ account, currentBinding: null, paymentRecord: { accountId: 'acc_other' } });
-    await expect(run(db, { amount: 29900, status: 'captured' })).rejects.toThrow(/already been used/);
+    await expect(run(db, { amount: 29900, status: 'captured' })).rejects.toThrow(
+      /already been used/
+    );
   });
 
   it('allows the same account to re-activate with its own payment', async () => {

@@ -22,7 +22,9 @@ export function pollStatusText(status: PollStatus | undefined, now: Date = new D
     ? `Last checked ${formatLastSynced(new Date(status.last_checked_at), now)}`
     : 'Not checked yet this session';
   const failed = status.last_check_failed ? ' · last check failed' : '';
-  const nextMs = status.next_check_at ? new Date(status.next_check_at).getTime() - now.getTime() : null;
+  const nextMs = status.next_check_at
+    ? new Date(status.next_check_at).getTime() - now.getTime()
+    : null;
   const next =
     nextMs === null
       ? ''

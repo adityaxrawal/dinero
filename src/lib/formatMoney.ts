@@ -39,7 +39,10 @@ function formatAbs(major: number, currency: string): string {
     }).format(major);
   } catch {
     // Not a valid ISO code: show it as-is, so the amount is still unambiguous.
-    const digits = major.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const digits = major.toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
     return `${currency} ${digits}`;
   }
 }

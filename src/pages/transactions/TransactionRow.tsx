@@ -36,7 +36,8 @@ export default function TransactionRow({
     : isDebit
       ? 'bg-red-500/10 text-red-700 border-red-500/20'
       : 'bg-emerald-500/10 text-emerald-800 border-emerald-500/20';
-  const tone = isInternal && !isSelected ? 'bg-slate-500/10 text-slate-700 border-slate-500/20' : badgeTone;
+  const tone =
+    isInternal && !isSelected ? 'bg-slate-500/10 text-slate-700 border-slate-500/20' : badgeTone;
 
   return (
     <button
@@ -70,7 +71,11 @@ export default function TransactionRow({
           <span
             className={cn('text-[13px] font-bold font-mono whitespace-nowrap shrink-0', amountTone)}
           >
-            {formatMoney(toMinor(Math.abs(tx.amount)), tx.currency ?? null, isDebit ? 'debit' : 'credit')}
+            {formatMoney(
+              toMinor(Math.abs(tx.amount)),
+              tx.currency ?? null,
+              isDebit ? 'debit' : 'credit'
+            )}
           </span>
         </div>
 

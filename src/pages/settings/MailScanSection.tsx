@@ -28,7 +28,9 @@ export default function MailScanSection() {
     setChecking(true);
     API.ingestion
       .checkNow()
-      .then(() => toast({ title: 'Checked for new emails', description: 'Anything new is being processed.' }))
+      .then(() =>
+        toast({ title: 'Checked for new emails', description: 'Anything new is being processed.' })
+      )
       .catch((err) => toast({ variant: 'destructive', ...getErrorToast(err) }))
       .finally(() => {
         setChecking(false);

@@ -38,7 +38,10 @@ export function useBudgetsForm() {
       setCategories(data.categories);
     } catch (e) {
       console.error('Failed to load spending limits', e);
-      toast({ variant: 'destructive', ...getErrorToast(e, 'Could not load your spending limits.') });
+      toast({
+        variant: 'destructive',
+        ...getErrorToast(e, 'Could not load your spending limits.'),
+      });
     } finally {
       setLoading(false);
     }

@@ -80,7 +80,10 @@ export function useLlmModels(onHardware: (hw: LlmHardwareInfo) => number) {
       })
       .catch((err) => {
         console.error('Failed to load LLM state:', err);
-        toast({ variant: 'destructive', ...getErrorToast(err, 'Could not load the AI model settings.') });
+        toast({
+          variant: 'destructive',
+          ...getErrorToast(err, 'Could not load the AI model settings.'),
+        });
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -139,7 +142,9 @@ export function useLlmModels(onHardware: (hw: LlmHardwareInfo) => number) {
 
   /** Deletes a downloaded model. */
   const remove = async (modelId: string) => {
-    if (!(await confirmAction('Delete this model? You can download it again later.', 'Delete Model')))
+    if (
+      !(await confirmAction('Delete this model? You can download it again later.', 'Delete Model'))
+    )
       return;
     try {
       setIsDeleting(modelId);

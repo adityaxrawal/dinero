@@ -12,7 +12,7 @@ import { withRequestLogging } from '../../lib/request_logging';
 import type { PrismaClient } from '@prisma/client';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { prisma } from '../../lib/db';
-import {LicensingApiError} from '../../lib/errors';
+import { LicensingApiError } from '../../lib/errors';
 import { requirePostWithFields, handleAdminSupportError } from '../../lib/api_helpers';
 import { assertAdminAuthorized } from '../../lib/admin_auth';
 import { signLicenseJwt, stateForSubscriptionStatus, LICENSE_TOKEN_TTL_MS } from '../../lib/jwt';
@@ -34,10 +34,7 @@ export interface ReissueTokenResult {
 export type ReissueTokenDb = {
   account: { findUnique(args: { where: { email: string } }): Promise<{ id: string } | null> };
   subscription: {
-    findFirst(args: {
-      where: { accountId: string };
-      orderBy: { createdAt: 'desc' };
-    }): Promise<{
+    findFirst(args: { where: { accountId: string }; orderBy: { createdAt: 'desc' } }): Promise<{
       planId: string;
       billingInterval: string;
       status: string;

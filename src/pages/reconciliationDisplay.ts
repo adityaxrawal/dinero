@@ -45,7 +45,8 @@ export function getUnassignedDisplayInfo(item: UnassignedTransactionRecord) {
   const bodyText = cleanTextForReader(payload.html, payload.text);
   // Only what the email itself says: its sender name, or the issuer it named.
   // The title used to be guessed from bank names found in the body (F9-11).
-  const generic = !senderName || senderName === 'Bank Alert' || senderName === 'Bank / Service Alert';
+  const generic =
+    !senderName || senderName === 'Bank Alert' || senderName === 'Bank / Service Alert';
   const name = generic ? item.rule_issuer || 'Bank alert' : senderName;
 
   const trimmedBody = bodyText.startsWith(name) ? bodyText.slice(name.length).trim() : bodyText;
@@ -55,7 +56,9 @@ export function getUnassignedDisplayInfo(item: UnassignedTransactionRecord) {
     snippet: payload.subject || trimmedBody || 'Transaction alert details missing',
     // Signed, in the row's own currency (audit F9-8).
     amountStr:
-      item.amount_minor == null ? null : formatMoney(item.amount_minor, item.currency, item.direction),
+      item.amount_minor == null
+        ? null
+        : formatMoney(item.amount_minor, item.currency, item.direction),
     dateStr: item.event_time
       ? new Date(item.event_time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
       : '',

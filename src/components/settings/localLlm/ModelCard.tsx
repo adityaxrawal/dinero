@@ -163,7 +163,9 @@ export default function ModelCard({ model, models }: { model: LlmModelInfo; mode
           />
         </div>
 
-        <p className="text-[13px] text-emerald-ink/85 leading-relaxed max-w-2xl">{model.rationale}</p>
+        <p className="text-[13px] text-emerald-ink/85 leading-relaxed max-w-2xl">
+          {model.rationale}
+        </p>
 
         <div className="flex flex-wrap items-center gap-4 text-[12px] font-medium text-emerald-ink/85 pt-1">
           <span className="flex items-center gap-1.5">

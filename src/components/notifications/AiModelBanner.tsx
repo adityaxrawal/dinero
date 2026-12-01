@@ -19,7 +19,10 @@ export default function AiModelBanner() {
   if (progress) {
     const pct = downloadPercent(progress);
     return (
-      <div role="status" className="mx-4 mb-2 rounded-lg border border-champagne/20 bg-champagne/10 px-3 py-2.5 text-[11.5px] text-champagne">
+      <div
+        role="status"
+        className="mx-4 mb-2 rounded-lg border border-champagne/20 bg-champagne/10 px-3 py-2.5 text-[11.5px] text-champagne"
+      >
         Downloading the AI model{pct !== null ? `… ${pct}%` : '…'}
       </div>
     );
@@ -39,12 +42,22 @@ export default function AiModelBanner() {
   };
 
   return (
-    <div role="status" className="mx-4 mb-2 flex items-start gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2.5">
+    <div
+      role="status"
+      className="mx-4 mb-2 flex items-start gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2.5"
+    >
       <Cpu className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
       <div className="flex-1 text-[11.5px] leading-snug text-amber-200">
         No AI model installed.
-        {queue.pending > 0 ? ` ${queue.pending} email${queue.pending === 1 ? ' is' : 's are'} waiting for it.` : ''}{' '}
-        <button type="button" onClick={download} disabled={starting} className="underline font-semibold">
+        {queue.pending > 0
+          ? ` ${queue.pending} email${queue.pending === 1 ? ' is' : 's are'} waiting for it.`
+          : ''}{' '}
+        <button
+          type="button"
+          onClick={download}
+          disabled={starting}
+          className="underline font-semibold"
+        >
           {starting ? 'Starting…' : 'Download'}
         </button>
       </div>

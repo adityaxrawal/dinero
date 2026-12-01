@@ -99,7 +99,11 @@ export default function TransactionItemCard({
                 compact && 'text-[13px]'
               )}
             >
-              {formatMoney(toMinor(absAmount), transaction.currency, isExpense ? "debit" : "credit")}
+              {formatMoney(
+                toMinor(absAmount),
+                transaction.currency,
+                isExpense ? 'debit' : 'credit'
+              )}
             </span>
           </div>
 

@@ -9,8 +9,22 @@ vi.mock('@/lib/ipc', () => ({
     activity: {
       list: () =>
         Promise.resolve([
-          { id: '1', kind: 'scan', outcome: 'completed', summary: 'Scan completed: 258 emails checked, 34 booked', details_json: null, created_at: '2026-11-25 20:37:34' },
-          { id: '2', kind: 'scan', outcome: 'failed', summary: 'Scan failed: network', details_json: null, created_at: null },
+          {
+            id: '1',
+            kind: 'scan',
+            outcome: 'completed',
+            summary: 'Scan completed: 258 emails checked, 34 booked',
+            details_json: null,
+            created_at: '2026-11-25 20:37:34',
+          },
+          {
+            id: '2',
+            kind: 'scan',
+            outcome: 'failed',
+            summary: 'Scan failed: network',
+            details_json: null,
+            created_at: null,
+          },
         ]),
     },
   },

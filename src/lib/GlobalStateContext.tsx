@@ -1,9 +1,5 @@
 import React, { createContext, useContext } from 'react';
-import type {
-  ConnectedAccountInfo,
-  ProcessingProgressPayload,
-  ScanProgressPayload,
-} from './ipc';
+import type { ConnectedAccountInfo, ProcessingProgressPayload, ScanProgressPayload } from './ipc';
 import { useScanState, type ScanStatus } from './globalState/useScanState';
 import { useStatementState } from './globalState/useStatementState';
 
@@ -50,7 +46,6 @@ interface GlobalStateContextType {
   handleRetryFailed: () => Promise<void>;
   recheckRejected: boolean;
   setRecheckRejected: React.Dispatch<React.SetStateAction<boolean>>;
-
 
   batchProgress: { parsed: number; total: number; etaSeconds: number } | null;
   setBatchProgress: React.Dispatch<

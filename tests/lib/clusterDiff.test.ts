@@ -79,7 +79,11 @@ describe('summarizeClusterDiff', () => {
   });
 
   it('lists multiple field names without a parenthetical when several fields differ', () => {
-    const reference = makeMember({ member_role: 'incoming', date: '2026-05-26', amount_minor: 4500 });
+    const reference = makeMember({
+      member_role: 'incoming',
+      date: '2026-05-26',
+      amount_minor: 4500,
+    });
     const candidateA = makeMember({ date: '2026-05-25', amount_minor: 4500 });
     const candidateB = makeMember({ date: '2026-05-27', amount_minor: 9900 });
     expect(summarizeClusterDiff(reference, [candidateA, candidateB])).toBe(

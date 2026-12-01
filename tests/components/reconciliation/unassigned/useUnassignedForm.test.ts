@@ -128,7 +128,9 @@ describe('useUnassignedForm', () => {
   });
 
   it('defaults the currency when the record carries none', () => {
-    const { result } = renderHook(() => useUnassignedForm(record({ currency: null, direction: 'debit' }), onClose));
+    const { result } = renderHook(() =>
+      useUnassignedForm(record({ currency: null, direction: 'debit' }), onClose)
+    );
     act(() => result.current.setters.setInstrumentId('inst-1'));
     act(() => result.current.handleSave());
     expect(mutate).toHaveBeenCalledWith(

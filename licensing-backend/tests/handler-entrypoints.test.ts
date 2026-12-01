@@ -152,10 +152,7 @@ describe('admin/support_reissue_token — auth', () => {
   it('accepts the configured admin token past the auth gate', async () => {
     process.env.ADMIN_API_TOKEN = 'admin-secret';
     const res = makeRes();
-    await reissueHandler(
-      req({ headers: { authorization: 'Bearer admin-secret' }, body: {} }),
-      res
-    );
+    await reissueHandler(req({ headers: { authorization: 'Bearer admin-secret' }, body: {} }), res);
 
     // Past auth, so it now complains about the body instead.
     expect(res.body).toMatchObject({ message: 'email is required' });

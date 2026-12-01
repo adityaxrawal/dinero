@@ -225,8 +225,8 @@ function LlmQueueLine({ pending, state }: { pending: number; state: LlmState }) 
         </span>
       ) : (
         <span>
-          {emails} {pending === 1 ? 'is' : 'are'} waiting for the local AI, but this Mac
-          doesn't have enough memory to run it.
+          {emails} {pending === 1 ? 'is' : 'are'} waiting for the local AI, but this Mac doesn't
+          have enough memory to run it.
         </span>
       )}
     </p>
@@ -260,7 +260,9 @@ function SectionTabs({
             onClick={() => onSelect(section.id)}
             className={cn(
               'px-3 py-1.5 text-[12px] font-medium rounded-full transition-colors whitespace-nowrap flex items-center gap-1.5',
-              isActive ? 'bg-emerald-ink text-champagne' : 'text-emerald-ink/85 hover:bg-emerald-ink/10'
+              isActive
+                ? 'bg-emerald-ink text-champagne'
+                : 'text-emerald-ink/85 hover:bg-emerald-ink/10'
             )}
           >
             <section.icon className="w-3.5 h-3.5" />
@@ -473,8 +475,7 @@ export default function Reconciliation() {
     if (clustersQuery.isError) clustersQuery.refetch();
     if (unassignedQuery.isError) unassignedQuery.refetch();
   };
-  const allCaughtUp =
-    !isLoading && !loadFailed && clusters.length === 0 && unassigned.length === 0;
+  const allCaughtUp = !isLoading && !loadFailed && clusters.length === 0 && unassigned.length === 0;
 
   const selectedCluster = useMemo(
     () => clusters.find((c) => c.id === selectedClusterId),

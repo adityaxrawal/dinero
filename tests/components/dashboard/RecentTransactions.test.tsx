@@ -9,7 +9,6 @@ vi.mock('@/hooks/queries/usePollStatus', async (importOriginal) => ({
   usePollStatus: () => ({ data: undefined, refetch: vi.fn() }),
 }));
 
-
 function tx(overrides: Partial<TransactionRecord> = {}): TransactionRecord {
   return {
     id: 'tx_1',

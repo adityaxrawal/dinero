@@ -48,7 +48,9 @@ export default function ParallelSlotsCard({
     <div
       className={cn(
         'mb-6 p-5 rounded-xl border transition-colors',
-        isDirty ? 'bg-emerald-ink/[0.06] border-emerald-ink/30' : 'bg-champagne/50 border-emerald-ink/10'
+        isDirty
+          ? 'bg-emerald-ink/[0.06] border-emerald-ink/30'
+          : 'bg-champagne/50 border-emerald-ink/10'
       )}
     >
       <div className="flex items-center justify-between flex-wrap gap-2">

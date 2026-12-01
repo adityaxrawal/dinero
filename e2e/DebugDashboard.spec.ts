@@ -7,15 +7,15 @@ test.describe('Debug Dashboard', () => {
 
   test('renders global metrics on System Health tab', async ({ page }) => {
     await page.getByRole('button', { name: 'System Health' }).click();
-    
+
     // Narrow to main content area to avoid sidebar link
     const main = page.locator('.min-h-\\[400px\\]');
     await expect(main.getByText('Transactions')).toBeVisible();
     await expect(main.getByText('350')).toBeVisible();
-    
+
     await expect(main.getByText('Statements')).toBeVisible();
     await expect(main.getByText('12')).toBeVisible();
-    
+
     await expect(main.getByText('Unresolved Clusters')).toBeVisible();
     await expect(main.getByText('2', { exact: true })).toBeVisible();
   });
@@ -36,7 +36,7 @@ test.describe('Debug Dashboard', () => {
 
   test('renders audit logs tab', async ({ page }) => {
     await page.getByRole('button', { name: 'Audit Log' }).click();
-    
+
     await expect(page.getByText('CLUSTER_RESOLVE')).toBeVisible();
     await expect(page.getByText('cluster-')).toBeVisible();
   });

@@ -124,7 +124,9 @@ export default function InstrumentAnalyticsTab({ transactions }: InstrumentAnaly
               <div key={idx} className="space-y-1">
                 <div className="flex justify-between items-center text-xs font-semibold text-emerald-ink">
                   <span className="truncate max-w-[180px]">{item.name}</span>
-                  <span className="font-mono font-bold">{formatMoney(toMinor(item.amount), 'INR')}</span>
+                  <span className="font-mono font-bold">
+                    {formatMoney(toMinor(item.amount), 'INR')}
+                  </span>
                 </div>
                 <div className="w-full h-1.5 rounded-full bg-emerald-ink/10 overflow-hidden">
                   <div

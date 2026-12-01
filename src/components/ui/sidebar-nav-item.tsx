@@ -37,7 +37,10 @@ export const SidebarNavItem = React.forwardRef<HTMLButtonElement, SidebarNavItem
           </div>
         )}
         <span
-          className={cn('text-[13px] font-semibold', isSelected ? 'text-white' : 'text-emerald-ink')}
+          className={cn(
+            'text-[13px] font-semibold',
+            isSelected ? 'text-white' : 'text-emerald-ink'
+          )}
         >
           {label}
         </span>

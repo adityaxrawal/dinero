@@ -102,9 +102,12 @@ async function runSync(): Promise<void> {
                 .setRamOverride(true)
                 .then(() => API.llm.setActiveModel(selected.id))
                 .catch((e) => {
-        console.error('Failed to apply the RAM override', e);
-        toast({ variant: 'destructive', ...getErrorToast(e, 'Could not apply the memory override.') });
-      });
+                  console.error('Failed to apply the RAM override', e);
+                  toast({
+                    variant: 'destructive',
+                    ...getErrorToast(e, 'Could not apply the memory override.'),
+                  });
+                });
             }}
           >
             Use anyway

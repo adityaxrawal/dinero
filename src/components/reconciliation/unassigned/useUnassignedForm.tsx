@@ -63,8 +63,7 @@ export function useUnassignedForm(
 
   useEffect(() => {
     const prev = loaded.current;
-    const edited =
-      !!prev && prev.id === record?.id && typed.some((v, i) => v !== prev.values[i]);
+    const edited = !!prev && prev.id === record?.id && typed.some((v, i) => v !== prev.values[i]);
     if (edited) {
       // Same entry, new values, and the user has typed: keep their edits and
       // offer the new values instead of replacing them.

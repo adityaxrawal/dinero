@@ -23,7 +23,7 @@ export default function RecentTransactionRow({
       role="button"
       data-testid={`recent-tx-row-${tx.id}`}
       data-highlighted={isNew}
-      aria-label={`${tx.merchant}, ${isDebit ? "debit" : "credit"} ${formatMoney(toMinor(Math.abs(tx.amount)), null)}`}
+      aria-label={`${tx.merchant}, ${isDebit ? 'debit' : 'credit'} ${formatMoney(toMinor(Math.abs(tx.amount)), null)}`}
       className="transition-colors duration-700"
       style={isNew ? { backgroundColor: 'rgba(16,185,129,0.14)' } : undefined}
       onClick={onOpen}
@@ -60,7 +60,7 @@ export default function RecentTransactionRow({
         <span
           className={cn('text-sm font-semibold amount', isDebit ? 'amount-debit' : 'amount-credit')}
         >
-          {formatMoney(toMinor(Math.abs(tx.amount)), null, isDebit ? "debit" : "credit")}
+          {formatMoney(toMinor(Math.abs(tx.amount)), null, isDebit ? 'debit' : 'credit')}
         </span>
       </td>
       <td>

@@ -40,7 +40,9 @@ export default function ConsentHistoryList({
       {isLoading ? (
         <p className="text-[13px] font-medium text-emerald-ink/85">Loading…</p>
       ) : events.length === 0 ? (
-        <p className="text-[13px] font-medium text-emerald-ink/85">No consent events recorded yet.</p>
+        <p className="text-[13px] font-medium text-emerald-ink/85">
+          No consent events recorded yet.
+        </p>
       ) : (
         <div className="flex flex-col gap-3 max-h-[280px] overflow-y-auto pr-2">
           {events.map((event) => (
@@ -49,7 +51,9 @@ export default function ConsentHistoryList({
               className="p-4 rounded-xl border border-emerald-ink/10 bg-emerald-ink/5"
             >
               <div className="flex justify-between gap-4 mb-1">
-                <strong className="text-[14px] font-bold text-emerald-ink">{event.event_type}</strong>
+                <strong className="text-[14px] font-bold text-emerald-ink">
+                  {event.event_type}
+                </strong>
                 <span className="text-[12px] font-semibold text-emerald-ink/85 whitespace-nowrap">
                   {new Date(event.consented_at).toLocaleString()}
                 </span>

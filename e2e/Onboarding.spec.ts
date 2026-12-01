@@ -7,7 +7,9 @@ test.describe('Onboarding Flow - Rigorous Verification', () => {
     await page.goto('/#/onboarding');
   });
 
-  test('should enforce timezone, boundary limits, and strictly gate completion', async ({ page }) => {
+  test('should enforce timezone, boundary limits, and strictly gate completion', async ({
+    page,
+  }) => {
     // TASK-FE-004: WelcomeScreen and NetworkDisclosureScreen now gate entry
     // into the rest of onboarding, each requiring its own explicit click —
     // never a timed auto-advance.
@@ -23,11 +25,11 @@ test.describe('Onboarding Flow - Rigorous Verification', () => {
 
     // Timezone confirmation
     await expect(page.locator('label:has-text("Timezone")')).toBeVisible();
-    
+
     // Limit boundary tests
     const limitInput = page.locator('input#limit');
     await expect(limitInput).toBeVisible();
-    
+
     // Test negative/invalid limit (should be disabled or show error)
     await limitInput.fill('-500');
     await page.click('button:has-text("Continue")');
@@ -36,14 +38,16 @@ test.describe('Onboarding Flow - Rigorous Verification', () => {
     // "Set Up Your Preferences" fallback confirms we're still on this step
     // (title renamed from "Welcome to Dinero" by TASK-FE-004's WelcomeScreen
     // extraction) rather than having incorrectly advanced.
-    await expect(page.locator('text="Must be > 0"').or(page.locator('text="Set Up Your Preferences"')).first()).toBeVisible();
+    await expect(
+      page.locator('text="Must be > 0"').or(page.locator('text="Set Up Your Preferences"')).first()
+    ).toBeVisible();
 
     await limitInput.fill('60000');
-    
+
     // Statement preference & LLM config
     await expect(page.locator('label:has-text("Statement Preference")')).toBeVisible();
     await expect(page.locator('label:has-text("Local LLM Model")')).toBeVisible();
-    
+
     await page.click('button:has-text("Continue")');
 
     // TASK-FE-006: step 2 is now Gmail consent directly (the months-count
@@ -52,28 +56,41 @@ test.describe('Onboarding Flow - Rigorous Verification', () => {
     // scan instead of just saving an unused preference).
     // Step 2: Gmail connect screen
     await expect(page.locator('text="Connect your Gmail"')).toBeVisible();
-    await expect(page.locator('text="We require read-only access to parse financial emails."')).toBeVisible();
-    await expect(page.locator('text="https://www.googleapis.com/auth/gmail.readonly"')).toBeVisible();
-    
+    await expect(
+      page.locator('text="We require read-only access to parse financial emails."')
+    ).toBeVisible();
+    await expect(
+      page.locator('text="https://www.googleapis.com/auth/gmail.readonly"')
+    ).toBeVisible();
+
     // Try to finish without connecting
     const finishBtn = page.locator('button:has-text("I Understand, Continue to Google")');
     // Ensure button is disabled or gates completion until token is actually stored
-    
+
     // We mock the failure of token storage
     await page.evaluate(() => {
-      (window as unknown as { __MOCK_STATE__: Record<string, boolean> }).__MOCK_STATE__.gmail_failure = true;
+      (
+        window as unknown as { __MOCK_STATE__: Record<string, boolean> }
+      ).__MOCK_STATE__.gmail_failure = true;
     });
-    
+
     await finishBtn.click();
     // It should show an error and NOT redirect
-    await expect(page.locator('text="Failed to store token"').or(page.locator('text="Authentication failed"')).first()).toBeVisible();
+    await expect(
+      page
+        .locator('text="Failed to store token"')
+        .or(page.locator('text="Authentication failed"'))
+        .first()
+    ).toBeVisible();
     await expect(page).not.toHaveURL(/.*\/dashboard/);
 
     // Mock success
     await page.evaluate(() => {
-      (window as unknown as { __MOCK_STATE__: Record<string, boolean> }).__MOCK_STATE__.gmail_failure = false;
+      (
+        window as unknown as { __MOCK_STATE__: Record<string, boolean> }
+      ).__MOCK_STATE__.gmail_failure = false;
     });
-    
+
     await finishBtn.click();
 
     // TASK-FE-006: a successful Gmail connect now advances to the

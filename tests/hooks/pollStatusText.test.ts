@@ -21,10 +21,16 @@ describe('pollStatusText', () => {
 
   it('says when nothing has been checked yet, a check failed, or checks are paused', () => {
     expect(
-      pollStatusText({ last_checked_at: null, next_check_at: null, last_check_failed: true, paused: false }, now)
+      pollStatusText(
+        { last_checked_at: null, next_check_at: null, last_check_failed: true, paused: false },
+        now
+      )
     ).toBe('Not checked yet this session · last check failed');
     expect(
-      pollStatusText({ last_checked_at: null, next_check_at: null, last_check_failed: false, paused: true }, now)
+      pollStatusText(
+        { last_checked_at: null, next_check_at: null, last_check_failed: false, paused: true },
+        now
+      )
     ).toBe('Background checks paused');
   });
 });
