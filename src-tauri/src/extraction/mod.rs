@@ -26,6 +26,7 @@ pub mod mandate_extractor;
 pub mod merchant_confidence;
 pub mod merchant_llm;
 pub mod merchant_normalizer;
+pub mod money;
 pub mod normalization;
 pub mod recurring_detector;
 pub mod rule_llm;
