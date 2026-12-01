@@ -6,8 +6,10 @@
 //! confidently wrong amount is exactly what must not reach a financial ledger.
 use super::ladder::ExtractionResult;
 use crate::logging::llm_logger::{LlmCallContext, LlmCallType};
+use regex::Regex;
 use serde::Deserialize;
 use std::path::Path;
+use std::sync::OnceLock;
 use tracing::{debug, error};
 
 pub struct LlmEngine {
@@ -36,6 +38,63 @@ fn contains_number(text: &str, number: &str) -> bool {
         };
         before_ok && after_ok
     })
+}
+
+/// Corrects the two ways a small model misreads an outgoing transfer
+/// confirmation (scan verification 2026-12-01: HDFC "RTGS completed ...
+/// Credited to beneficiary A/c ending XX6969" became a ₹11L credit on a new
+/// "HDFC 6969" account):
+/// - account digits printed only as the beneficiary's / payee's are not the
+///   user's account, so they are dropped and the instrument stays unknown;
+/// - "credited to beneficiary" / "transfer to payee" wording is the user
+///   paying someone, so a `credit` answer becomes `debit`.
+fn apply_beneficiary_guard(result: &mut ExtractionResult, body: &str) {
+    let lower = body.to_lowercase();
+    if let Some(masked) = &result.masked_identifier {
+        let digits: String = masked.chars().filter(char::is_ascii_digit).collect();
+        if !digits.is_empty() && only_in_beneficiary_context(&lower, &digits) {
+            result.masked_identifier = None;
+        }
+    }
+    static OUTGOING: OnceLock<Regex> = OnceLock::new();
+    static INCOMING: OnceLock<Regex> = OnceLock::new();
+    let outgoing = OUTGOING.get_or_init(|| {
+        Regex::new(r"credited\s+to\s+(?:the\s+)?beneficiary|transfer(?:red)?\s+to\s+(?:the\s+)?(?:payee|beneficiary)|\bto\s+beneficiary\b").unwrap()
+    });
+    let incoming = INCOMING.get_or_init(|| {
+        Regex::new(r"credited\s+to\s+your|you\s+have\s+received|received\s+(?:rs|inr|₹)").unwrap()
+    });
+    if result.direction.as_deref() == Some("credit")
+        && outgoing.is_match(&lower)
+        && !incoming.is_match(&lower)
+    {
+        result.direction = Some("debit".to_string());
+    }
+}
+
+/// Whether every occurrence of `digits` (as the end of a number) sits right
+/// after beneficiary / payee / "to account" wording.
+fn only_in_beneficiary_context(lower: &str, digits: &str) -> bool {
+    static CTX: OnceLock<Regex> = OnceLock::new();
+    let ctx = CTX.get_or_init(|| {
+        Regex::new(r"beneficiary|payee|\bto\s+(?:the\s+)?(?:a/c|acc|acct|account)\b|credited\s+to\s+(?:the\s+)?(?:a/c|account)\b").unwrap()
+    });
+    let bytes = lower.as_bytes();
+    let mut seen = false;
+    for (i, _) in lower.match_indices(digits) {
+        if bytes.get(i + digits.len()).is_some_and(u8::is_ascii_digit) {
+            continue;
+        }
+        seen = true;
+        let mut start = i.saturating_sub(40);
+        while !lower.is_char_boundary(start) {
+            start -= 1;
+        }
+        if !ctx.is_match(&lower[start..i]) {
+            return false;
+        }
+    }
+    seen
 }
 
 /// Whether `digits` occurs in `text` at the end of a number: not followed by a
@@ -396,7 +455,8 @@ impl LlmEngine {
         fallback_event_time: Option<i64>,
     ) -> RawOutputOutcome {
         match self.parse_json_to_result(raw, fallback_event_time) {
-            Ok(parsed) if Self::validate_against_source(&parsed, body_text) => {
+            Ok(mut parsed) if Self::validate_against_source(&parsed, body_text) => {
+                apply_beneficiary_guard(&mut parsed, body_text);
                 RawOutputOutcome::Accepted(Box::new(parsed))
             }
             Ok(_) => RawOutputOutcome::FailedValidation,
@@ -932,6 +992,50 @@ mod scan_verification_2026_12_01_tests {
             },
             "Charged Rs. 1.50 as fee"
         ));
+    }
+
+    // HDFC "RTGS completed ... Credited to beneficiary A/c ending XX6969": the
+    // money left the user. The LLM booked it as a credit on a new "HDFC 6969".
+    #[test]
+    fn beneficiary_account_is_never_the_users_and_the_transfer_is_a_debit() {
+        let body = "Dear Customer, Greetings from HDFC Bank! Important Note: Your RTGS transfer has been completed successfully. Transaction Details: Amount: INR 11,00,000.00 Credited to beneficiary A/c ending: XX6969 Date & Time: 27-10-2026 at 10:23:02 Reference Number: HDFCR52026102777158293";
+        let r = accepted(
+            r#"{"is_transaction": true, "amount": 1100000.00, "currency": "INR", "direction": "credit", "merchant": null, "datetime": "27-10-2026 at 10:23:02", "reference_id": "HDFCR52026102777158293", "instrument_type": "bank_account", "account_last_digits": "6969", "confidence": 0.95}"#,
+            body,
+        );
+        assert_eq!(
+            r.masked_identifier, None,
+            "beneficiary digits must not become the user's account"
+        );
+        assert_eq!(r.direction.as_deref(), Some("debit"));
+    }
+
+    #[test]
+    fn the_paying_account_keeps_its_digits_when_the_payee_account_is_also_named() {
+        let body = "Dear Customer, Rs.74811.57 has been debited from account 4691 to account *6969 on 01-10-26.Your UPI transaction reference number is 627499711753.";
+        let r = accepted(
+            r#"{"is_transaction": true, "amount": 74811.57, "currency": "INR", "direction": "debit", "merchant": null, "datetime": "01-10-26", "reference_id": "627499711753", "instrument_type": "bank_account", "account_last_digits": "4691", "confidence": 0.95}"#,
+            body,
+        );
+        assert!(r
+            .masked_identifier
+            .as_deref()
+            .is_some_and(|m| m.ends_with("4691")));
+        assert_eq!(r.direction.as_deref(), Some("debit"));
+    }
+
+    #[test]
+    fn money_credited_to_the_users_own_account_stays_a_credit() {
+        let body = "Dear Customer, We're writing to inform you that Rs.12528.00 has been successfully credited to your HDFC Bank account ending in 4691. Sender: ADITYA RAWAL UPI Reference No.: 839025463256";
+        let r = accepted(
+            r#"{"is_transaction": true, "amount": 12528.00, "currency": "INR", "direction": "credit", "merchant": "ADITYA RAWAL", "datetime": "21-11-26", "reference_id": "839025463256", "instrument_type": "bank_account", "account_last_digits": "4691", "confidence": 0.95}"#,
+            body,
+        );
+        assert!(r
+            .masked_identifier
+            .as_deref()
+            .is_some_and(|m| m.ends_with("4691")));
+        assert_eq!(r.direction.as_deref(), Some("credit"));
     }
 }
 
