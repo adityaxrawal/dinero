@@ -6,7 +6,6 @@
 use regex::Regex;
 use std::sync::OnceLock;
 
-static FOREIGN_AMOUNT_RE: OnceLock<Regex> = OnceLock::new();
 static EXCHANGE_RATE_RE: OnceLock<Regex> = OnceLock::new();
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -16,46 +15,23 @@ pub struct FxFields {
     pub exchange_rate: Option<f64>,
 }
 
-const KNOWN_CURRENCY_CODES: &[&str] = &[
-    "USD", "EUR", "GBP", "AED", "SGD", "AUD", "CAD", "JPY", "CHF", "HKD", "THB", "MYR", "NZD",
-];
-
-/// Parses an amount string into integer minor units.
-///
-/// Returns None rather than a default on failure -- a foreign amount that cannot
-/// be parsed must be recorded as absent, since a wrong figure here would misstate
-/// what the user actually spent abroad.
-fn parse_amount(raw: &str) -> Option<i64> {
-    let cleaned: String = raw
-        .chars()
-        .filter(|c| c.is_ascii_digit() || *c == '.')
-        .collect();
-    let val: f64 = cleaned.parse().ok()?;
-    Some((val * 100.0).round() as i64)
-}
-
 /// Detects the original currency, amount and rate on a foreign transaction.
 ///
 /// A foreign charge carries two amounts: what was billed abroad and what was
 /// settled at home. Conflating them would misstate spending, so both are
 /// recovered and the settled currency is passed in to distinguish which is which.
 pub fn detect_fx_fields(body: &str, settled_currency: &str) -> FxFields {
-    let amount_re = FOREIGN_AMOUNT_RE.get_or_init(|| {
-        Regex::new(
-            r"(?i)\b(USD|EUR|GBP|AED|SGD|AUD|CAD|JPY|CHF|HKD|THB|MYR|NZD)\s*([\d,]+(?:\.\d+)?)\b",
-        )
-        .unwrap()
-    });
-
     let mut fields = FxFields::default();
 
-    if let Some(caps) = amount_re.captures(body) {
-        let code = caps.get(1).unwrap().as_str().to_uppercase();
-        if code != settled_currency.to_uppercase() && KNOWN_CURRENCY_CODES.contains(&code.as_str())
-        {
-            fields.original_currency = Some(code);
-            fields.original_amount_minor = parse_amount(caps.get(2).unwrap().as_str());
-        }
+    // Prefix form only ("USD 100.00 spent"): a suffix form is most often the
+    // "1 USD" of a quoted rate, which is not a foreign spend.
+    let settled = settled_currency.to_uppercase();
+    if let Some(span) = crate::extraction::money::find_amounts(body)
+        .into_iter()
+        .find(|a| a.prefixed && a.currency != settled)
+    {
+        fields.original_currency = Some(span.currency.to_string());
+        fields.original_amount_minor = Some(span.minor);
     }
 
     if fields.original_currency.is_some() {
@@ -116,5 +92,32 @@ mod tests {
             fields.exchange_rate, None,
             "no rate was stated in the source text -- must not be guessed or backfilled"
         );
+    }
+
+    #[test]
+    fn foreign_amounts_use_the_shared_grammar() {
+        let fields = detect_fx_fields("$14.08 spent on your card. Rs.1,190.00 billed.", "INR");
+        assert_eq!(fields.original_currency.as_deref(), Some("USD"));
+        assert_eq!(fields.original_amount_minor, Some(1408));
+
+        let fields = detect_fx_fields("EUR 1,234.5 spent abroad", "INR");
+        assert_eq!(fields.original_amount_minor, Some(123_450));
+    }
+
+    #[test]
+    fn the_spent_amount_wins_over_a_rate_quoted_first() {
+        let body = "Rate 1 USD = 83.25 INR. You spent USD 100.00 at Hotel X.";
+        let fields = detect_fx_fields(body, "INR");
+        assert_eq!(fields.original_amount_minor, Some(10_000));
+        assert_eq!(
+            fields.exchange_rate, None,
+            "\"Rate 1 USD\" is not \"rate of\" / \"exchange rate\""
+        );
+    }
+
+    #[test]
+    fn a_quoted_rate_alone_is_not_a_foreign_spend() {
+        let fields = detect_fx_fields("Rs 500 spent. Today 1 USD = 83.25 INR.", "INR");
+        assert_eq!(fields, FxFields::default());
     }
 }
