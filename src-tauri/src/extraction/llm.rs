@@ -17,6 +17,24 @@ pub struct LlmEngine {
     model_id: String,
 }
 
+/// When the email states exactly one amount in the answer's currency, takes
+/// that reading over the model's (U-21: a small model reads lakh grouping
+/// wrong, "₹11,00,000" became 1,10,00,000). With two or more distinct amounts
+/// (a balance, a fee) the answer is left for grounding to judge.
+fn prefer_stated_amount(result: &mut ExtractionResult, body: &str) {
+    let currency = result.currency.as_deref().unwrap_or("INR").to_uppercase();
+    let mut stated = crate::extraction::money::find_amounts(body)
+        .into_iter()
+        .filter(|a| a.currency == currency)
+        .map(|a| a.minor);
+    if let Some(first) = stated.next() {
+        if stated.all(|m| m == first) && result.amount_minor.is_some_and(|m| m != first) {
+            tracing::debug!("LLM amount replaced by the single amount stated in the email");
+            result.amount_minor = Some(first);
+        }
+    }
+}
+
 /// Corrects the two ways a small model misreads an outgoing transfer
 /// confirmation (scan verification 2026-12-01: HDFC "RTGS completed ...
 /// Credited to beneficiary A/c ending XX6969" became a ₹11L credit on a new
@@ -440,7 +458,13 @@ impl LlmEngine {
         body_text: &str,
         fallback_event_time: Option<i64>,
     ) -> RawOutputOutcome {
-        match self.parse_json_to_result(raw, fallback_event_time) {
+        let parsed = self
+            .parse_json_to_result(raw, fallback_event_time)
+            .map(|mut p| {
+                prefer_stated_amount(&mut p, body_text);
+                p
+            });
+        match parsed {
             Ok(mut parsed) if Self::validate_against_source(&parsed, body_text) => {
                 // Guard first: it may drop beneficiary digits, which the
                 // fields-found score must then not count.
@@ -995,6 +1019,37 @@ mod scan_verification_2026_12_01_tests {
             RawOutputOutcome::Accepted(r) => *r,
             other => panic!("expected Accepted, got {other:?}"),
         }
+    }
+
+    /// U-21: gemma read "₹11,00,000" as 1,10,00,000. When the email states one
+    /// amount in the answer's currency, the deterministic reading wins.
+    #[test]
+    fn a_single_stated_amount_overrides_a_lakh_misread() {
+        let body = "RTGS of ₹11,00,000 to beneficiary A/c XX6969 is completed. UTR HDFCR52026102777158293.";
+        let r = accepted(
+            r#"{"is_transaction": true, "amount": 11000000, "currency": "INR", "direction": "debit", "merchant": null, "datetime": null, "reference_id": "HDFCR52026102777158293", "instrument_type": null, "account_last_digits": null, "confidence": 0.9}"#,
+            body,
+        );
+        assert_eq!(r.amount_minor, Some(110_000_000));
+    }
+
+    #[test]
+    fn two_stated_amounts_leave_the_answer_to_grounding() {
+        let body = "Rs 500.00 debited from a/c XX4691. Avl bal Rs 12,000.00.";
+        let r = accepted(
+            r#"{"is_transaction": true, "amount": 500, "currency": "INR", "direction": "debit", "merchant": null, "datetime": null, "reference_id": null, "instrument_type": null, "account_last_digits": "4691", "confidence": 0.9}"#,
+            body,
+        );
+        assert_eq!(r.amount_minor, Some(50_000));
+        let wrong = engine().classify_raw_output(
+            r#"{"is_transaction": true, "amount": 5000, "currency": "INR", "direction": "debit", "merchant": null, "datetime": null, "reference_id": null, "instrument_type": null, "account_last_digits": "4691", "confidence": 0.9}"#,
+            body,
+            None,
+        );
+        assert!(
+            matches!(wrong, RawOutputOutcome::FailedValidation),
+            "not silently replaced: {wrong:?}"
+        );
     }
 
     // "Rs.89.00": the '.' of "Rs." is a currency prefix, not a decimal point,
