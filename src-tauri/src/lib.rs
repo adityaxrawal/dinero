@@ -81,7 +81,9 @@ pub fn run() {
     // RUST_LOG wins when set; otherwise a default that keeps this app's own
     // targets verbose while leaving dependencies at info.
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        tracing_subscriber::EnvFilter::new(crate::logging::default_log_filter(cfg!(debug_assertions)))
+        tracing_subscriber::EnvFilter::new(crate::logging::default_log_filter(cfg!(
+            debug_assertions
+        )))
     });
 
     tracing_subscriber::registry()
@@ -188,6 +190,13 @@ pub fn run() {
             crate::db::crypto::restrict_profile_permissions(&app_dir);
 
             crate::crash_reporter::init(app_dir.clone());
+            {
+                // Off the main thread: a process scan is cheap but not free.
+                let app_dir = app_dir.clone();
+                std::thread::spawn(move || {
+                    crate::llama_sidecar::clean_up_previous_runs_at_startup(&app_dir)
+                });
+            }
             app.manage(crate::feedback::FeedbackManager::new(app_dir.clone()));
 
             // Database bring-up. This is the most failure-prone step in startup:

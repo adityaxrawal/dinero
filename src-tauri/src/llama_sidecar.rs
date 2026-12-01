@@ -153,40 +153,44 @@ fn server_binary_path() -> Result<PathBuf> {
         })
 }
 
-/// Where the running server's pid is recorded, so a server orphaned by a
-/// crash can be stopped on the next start (audit M6).
-fn pid_file(app_dir: &Path) -> PathBuf {
-    app_dir.join("llama-server.pid")
-}
-
-/// Stops a server left running by a previous app process that died before
-/// `kill_on_drop` could run, and removes the runtime older versions unpacked
-/// into the data folder.
+/// Stops every llama-server left running by an app process that died before
+/// `kill_on_drop` could run, and removes what older versions left in the data
+/// folder (the unpacked runtime and the pid file).
 ///
-/// Only a process whose executable is this app's `llama-server` is killed, so a
-/// recycled pid never takes down an unrelated program.
+/// A server is stopped only if its executable is this app's `llama-server` and
+/// its parent is launchd (pid 1), i.e. the app that started it is gone. A
+/// server a live app still owns, and any unrelated program, is never touched.
+/// Scanning by process replaces a single pid file, which remembered only the
+/// latest server and so lost older orphans (U-23).
 fn clean_up_previous_runs(app_dir: &Path, binary: &Path) {
     let _ = std::fs::remove_dir_all(app_dir.join("llama_cpp"));
-    let Some(pid) = std::fs::read_to_string(pid_file(app_dir))
-        .ok()
-        .and_then(|s| s.trim().parse::<u32>().ok())
-    else {
-        return;
-    };
-    let pid = sysinfo::Pid::from_u32(pid);
+    let _ = std::fs::remove_file(app_dir.join("llama-server.pid"));
+    let binary = std::fs::canonicalize(binary).unwrap_or_else(|_| binary.to_path_buf());
     let mut sys = sysinfo::System::new();
-    sys.refresh_process(pid);
-    if let Some(process) = sys.process(pid) {
+    sys.refresh_processes();
+    for (pid, process) in sys.processes() {
+        let orphaned = process.parent() == Some(sysinfo::Pid::from_u32(1));
         let ours = process.exe().is_some_and(|exe| {
             exe.file_name() == Some(std::ffi::OsStr::new("llama-server"))
                 && (exe == binary || exe.starts_with(app_dir))
         });
-        if ours {
-            tracing::warn!(pid = pid.as_u32(), "Stopping a llama-server orphaned by a previous run");
+        if orphaned && ours {
+            tracing::warn!(
+                pid = pid.as_u32(),
+                "Stopping a llama-server orphaned by a previous run"
+            );
             process.kill();
         }
     }
-    let _ = std::fs::remove_file(pid_file(app_dir));
+}
+
+/// Stops servers orphaned by earlier runs as soon as the app starts, so they
+/// stop holding GPU memory before the model is next needed.
+pub fn clean_up_previous_runs_at_startup(app_dir: &Path) {
+    match server_binary_path() {
+        Ok(binary) => clean_up_previous_runs(app_dir, &binary),
+        Err(e) => tracing::debug!("llama-server orphan check skipped: {e:#}"),
+    }
 }
 
 /// Shared HTTP client for sidecar requests.
@@ -240,7 +244,6 @@ fn server_matches(
 ) -> bool {
     current_model == Some(requested_model) && current_slots == requested_slots
 }
-
 
 /// Per-run secret the sidecar requires on every request (review M17), so
 /// other local processes cannot use the model server on its loopback port.
@@ -305,9 +308,6 @@ async fn start_server_task(app_dir: PathBuf, model_id: String, slots: usize) {
             .kill_on_drop(true)
             .spawn()
             .context("failed to spawn llama-server")?;
-        if let Some(pid) = child.id() {
-            let _ = std::fs::write(pid_file(&app_dir), pid.to_string());
-        }
 
         let deadline = Instant::now() + SERVER_STARTUP_TIMEOUT;
         loop {
@@ -427,7 +427,9 @@ pub async fn shutdown() {
 
 /// Whether the sidecar process is still running.
 fn child_alive(child: &mut Option<Child>) -> bool {
-    child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+    child
+        .as_mut()
+        .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
 }
 
 /// Resets a Ready server whose port refuses connections or keeps timing out.
@@ -451,7 +453,11 @@ async fn note_request_error(port: u16, err: &anyhow::Error) {
     if matches!(st.state, ServerState::Ready { port: p } if p == port) {
         tracing::warn!(
             "llama-server on port {port} {} — will restart",
-            if refused { "refused a connection" } else { "timed out repeatedly" }
+            if refused {
+                "refused a connection"
+            } else {
+                "timed out repeatedly"
+            }
         );
         if let Some(mut child) = st.child.take() {
             let _ = child.kill().await;
@@ -493,7 +499,9 @@ async fn ensure_server_ready(
                 model_id.to_string(),
                 requested_slots,
             ));
-            Err(anyhow!("llama-server exited and is restarting — try again shortly"))
+            Err(anyhow!(
+                "llama-server exited and is restarting — try again shortly"
+            ))
         }
         ServerState::Ready { .. } => {
             if let Some(mut child) = st.child.take() {
@@ -726,13 +734,19 @@ async fn acquire_slot(
     use crate::logging::llm_logger::LlmCallType;
     if matches!(call_type, LlmCallType::StatementRowExtraction) {
         let _waiting = InteractiveWaiting::new();
-        return semaphore.acquire().await.context("llama-server semaphore closed");
+        return semaphore
+            .acquire()
+            .await
+            .context("llama-server semaphore closed");
     }
     loop {
         while INTERACTIVE_WAITING.load(Ordering::SeqCst) > 0 {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        let permit = semaphore.acquire().await.context("llama-server semaphore closed")?;
+        let permit = semaphore
+            .acquire()
+            .await
+            .context("llama-server semaphore closed")?;
         if INTERACTIVE_WAITING.load(Ordering::SeqCst) == 0 {
             return Ok(permit);
         }
@@ -752,7 +766,7 @@ pub async fn complete_with_optional_schema_and_context(
 ) -> Result<String> {
     let (port, semaphore, calibrated_timeout) = ensure_server_ready(app_dir, model_id).await?;
     let _permit = acquire_slot(&semaphore, ctx.call_type).await?;
-    
+
     let result = raw_complete(port, model_id, prompt, calibrated_timeout, schema, ctx).await;
     if let Err(e) = &result {
         note_request_error(port, e).await;
@@ -805,26 +819,112 @@ mod tests {
             // Not fetched in this checkout (scripts/fetch-llama-runtime.sh).
             return;
         };
-        assert!(path.ends_with("binaries/llama/llama-server"), "{}", path.display());
+        assert!(
+            path.ends_with("binaries/llama/llama-server"),
+            "{}",
+            path.display()
+        );
         assert!(!path.to_string_lossy().contains("Application Support"));
     }
 
-    /// Audit M6: a recorded pid that is not this app's llama-server is never
-    /// killed, and stale state is cleared.
+    /// A sleeper named `llama-server` in a fresh canonical temp dir. Compiled
+    /// rather than copied: macOS kills a copied Apple platform binary.
+    fn fake_server_binary() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("dinero_orphan_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let src = dir.join("sleeper.c");
+        std::fs::write(
+            &src,
+            "#include <unistd.h>\nint main(void){sleep(30);return 0;}\n",
+        )
+        .unwrap();
+        let bin = dir.join("llama-server");
+        let status = std::process::Command::new("cc")
+            .arg(&src)
+            .arg("-o")
+            .arg(&bin)
+            .status()
+            .unwrap();
+        assert!(status.success(), "cc failed");
+        bin
+    }
+
+    fn alive(pid: u32) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    /// U-23: a server whose app died (re-parented to launchd) is stopped, however
+    /// many runs ago it was orphaned. The single pid file this replaces only
+    /// remembered the latest server, so one from 02:58 kept running all day.
     #[test]
-    fn previous_run_cleanup_leaves_unrelated_processes_alone() {
-        let dir = std::env::temp_dir().join(format!("dinero_pid_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(dir.join("llama_cpp")).unwrap();
-        let mut sleeper = std::process::Command::new("sleep").arg("30").spawn().unwrap();
-        std::fs::write(super::pid_file(&dir), sleeper.id().to_string()).unwrap();
+    fn previous_run_cleanup_stops_orphaned_servers() {
+        let bin = fake_server_binary();
+        let data = bin.parent().unwrap().join("data");
+        std::fs::create_dir_all(data.join("llama_cpp")).unwrap();
+        std::fs::write(data.join("llama-server.pid"), "1").unwrap();
+        // `sh` starts the server in the background and exits, orphaning it.
+        let out = std::process::Command::new("sh")
+            .args(["-c", "\"$0\" >/dev/null 2>&1 & echo $!"])
+            .arg(&bin)
+            .output()
+            .unwrap();
+        let orphan: u32 = String::from_utf8(out.stdout)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(alive(orphan));
 
-        super::clean_up_previous_runs(&dir, std::path::Path::new("/nonexistent/llama-server"));
+        super::clean_up_previous_runs(&data, &bin);
 
-        assert!(sleeper.try_wait().unwrap().is_none(), "an unrelated process was killed");
-        assert!(!super::pid_file(&dir).exists());
-        assert!(!dir.join("llama_cpp").exists(), "legacy runtime folder not removed");
-        let _ = sleeper.kill();
-        std::fs::remove_dir_all(&dir).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while alive(orphan) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(
+            !alive(orphan),
+            "orphaned llama-server {orphan} still running"
+        );
+        assert!(
+            !data.join("llama-server.pid").exists(),
+            "legacy pid file not removed"
+        );
+        assert!(
+            !data.join("llama_cpp").exists(),
+            "legacy runtime folder not removed"
+        );
+        std::fs::remove_dir_all(bin.parent().unwrap()).unwrap();
+    }
+
+    /// A server a live app still owns (another instance, a test) is not an
+    /// orphan, and an unrelated program is never touched.
+    #[test]
+    fn previous_run_cleanup_leaves_owned_and_unrelated_processes_alone() {
+        let bin = fake_server_binary();
+        let data = bin.parent().unwrap().join("data");
+        let mut owned = std::process::Command::new(&bin).spawn().unwrap();
+        let mut unrelated = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+
+        super::clean_up_previous_runs(&data, &bin);
+
+        assert!(
+            owned.try_wait().unwrap().is_none(),
+            "a server with a live parent was killed"
+        );
+        assert!(
+            unrelated.try_wait().unwrap().is_none(),
+            "an unrelated process was killed"
+        );
+        let _ = owned.kill();
+        let _ = unrelated.kill();
+        std::fs::remove_dir_all(bin.parent().unwrap()).unwrap();
     }
 
     /// Accepts connections and never answers: a request to it times out, and
@@ -861,7 +961,11 @@ mod tests {
     #[tokio::test]
     async fn only_a_timeout_on_an_unresponsive_server_resets_it() {
         let mut server = mockito::Server::new_async().await;
-        let _health = server.mock("GET", "/health").with_status(200).create_async().await;
+        let _health = server
+            .mock("GET", "/health")
+            .with_status(200)
+            .create_async()
+            .await;
         let healthy = server.socket_address().port();
         super::state().lock().await.state = super::ServerState::Ready { port: healthy };
         let err = timeout_error(silent_server().await).await;
@@ -869,14 +973,20 @@ mod tests {
             super::note_request_error(healthy, &err).await;
         }
         assert!(
-            matches!(super::state().lock().await.state, super::ServerState::Ready { .. }),
+            matches!(
+                super::state().lock().await.state,
+                super::ServerState::Ready { .. }
+            ),
             "timeouts on a healthy server must not restart it"
         );
 
         let hung = silent_server().await;
         super::state().lock().await.state = super::ServerState::Ready { port: hung };
         super::note_request_error(hung, &timeout_error(hung).await).await;
-        assert!(matches!(super::state().lock().await.state, super::ServerState::NotStarted));
+        assert!(matches!(
+            super::state().lock().await.state,
+            super::ServerState::NotStarted
+        ));
     }
 
     #[test]
@@ -889,7 +999,13 @@ mod tests {
 
     #[tokio::test]
     async fn child_alive_detects_exited_process() {
-        let mut running = Some(tokio::process::Command::new("sleep").arg("5").kill_on_drop(true).spawn().unwrap());
+        let mut running = Some(
+            tokio::process::Command::new("sleep")
+                .arg("5")
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap(),
+        );
         assert!(super::child_alive(&mut running));
         let mut exited = Some(tokio::process::Command::new("true").spawn().unwrap());
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -900,14 +1016,20 @@ mod tests {
     #[tokio::test]
     async fn refused_connection_is_recognised_through_anyhow_context() {
         use anyhow::Context;
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let err = reqwest::Client::new()
             .get(format!("http://127.0.0.1:{port}/"))
             .send()
             .await
             .context("llama-server /completion request failed")
             .unwrap_err();
-        assert!(err.downcast_ref::<reqwest::Error>().is_some_and(|e| e.is_connect()));
+        assert!(err
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(|e| e.is_connect()));
     }
 
     #[test]
