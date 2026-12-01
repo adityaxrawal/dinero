@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { API } from '@/lib/ipc';
+import { API, type CounterpartyKind } from '@/lib/ipc';
 import { queryKeys } from '@/lib/queryKeys';
 
 interface UpdateTransactionFieldsInput {
@@ -11,6 +11,7 @@ interface UpdateTransactionFieldsInput {
   direction?: string | undefined;
   eventTime?: string | undefined;
   instrumentId?: string | undefined;
+  counterpartyKind?: CounterpartyKind | undefined;
 }
 
 /**
@@ -34,6 +35,7 @@ export function useUpdateTransactionFields() {
       direction,
       eventTime,
       instrumentId,
+      counterpartyKind,
     }: UpdateTransactionFieldsInput) =>
       API.transactions.update(transactionId, {
         merchantDisplayName,
@@ -43,6 +45,7 @@ export function useUpdateTransactionFields() {
         direction,
         eventTime,
         instrumentId,
+        counterpartyKind,
       }),
     onSuccess: (_data, { transactionId }) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions.detail(transactionId) });

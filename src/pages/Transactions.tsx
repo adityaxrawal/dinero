@@ -79,6 +79,8 @@ export default function Transactions() {
           onInstrumentChange={(id) => filterState.setFilter('instrument_id', id)}
           categoryId={filters.category_id}
           onCategoryChange={(id) => filterState.setFilter('category_id', id)}
+          paidTo={filters.counterparty_kind}
+          onPaidToChange={(group) => filterState.setFilter('counterparty_kind', group)}
           instruments={instruments}
           categories={categories}
           activeFilterCount={filterState.activeFilterCount}

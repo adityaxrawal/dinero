@@ -56,6 +56,7 @@ export function useTransactionMutations({
         direction: fields.direction,
         eventTime: fields.eventTime || undefined,
         instrumentId: fields.instrumentId || undefined,
+        counterpartyKind: fields.counterpartyKind,
       },
       {
         onSuccess: () => {

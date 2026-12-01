@@ -1,7 +1,7 @@
 /**
  * Field definitions for the transaction form.
  */
-import type { CanonicalTransaction } from '@/lib/ipc';
+import type { CanonicalTransaction, CounterpartyKind } from '@/lib/ipc';
 
 export interface TransactionFields {
   merchant: string;
@@ -11,6 +11,7 @@ export interface TransactionFields {
   direction: 'debit' | 'credit';
   eventTime: string;
   instrumentId: string;
+  counterpartyKind: CounterpartyKind;
 }
 
 /**
@@ -38,6 +39,7 @@ export function fieldsFromTransaction(tx: CanonicalTransaction | undefined): Tra
     direction: tx?.direction === 'credit' ? 'credit' : 'debit',
     eventTime: tx?.best_event_time ?? '',
     instrumentId: tx?.instrument_id ?? '',
+    counterpartyKind: tx?.counterparty_kind ?? 'unknown',
   };
 }
 

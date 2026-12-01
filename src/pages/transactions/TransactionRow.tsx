@@ -3,6 +3,7 @@
  */
 import { cn } from '@/lib/utils';
 import { formatMoney, toMinor } from '@/lib/formatMoney';
+import { counterpartyRowTag } from '@/lib/counterparty';
 
 interface RowTransaction {
   id: string;
@@ -29,6 +30,7 @@ export default function TransactionRow({
   onSelect: () => void;
 }) {
   const isDebit = tx.direction === 'debit';
+  const kindTag = counterpartyRowTag(tx.counterparty_kind);
   // Own-funds moves are listed but kept out of totals (owner decision; older
   // rows still carry the former 'internal_transfer' channel).
   const isInternal = tx.counterparty_kind === 'own_account' || tx.channel === 'internal_transfer';
@@ -84,6 +86,7 @@ export default function TransactionRow({
         <div className="flex items-center justify-between text-[11px] font-medium gap-1 mt-0.5">
           <span className="truncate">
             {categoryName}
+            {kindTag ? ` • ${kindTag}` : ''}
             {instrumentName ? ` • ${instrumentName}` : ''}
           </span>
           <span

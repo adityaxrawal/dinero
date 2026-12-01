@@ -44,11 +44,20 @@ import {
 } from '@/components/transactions/TransactionFields';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { COUNTERPARTY_KIND_OPTIONS, counterpartyHeading } from '@/lib/counterparty';
 import type {
   CategoryRecord,
   TagRecord,
   TransactionObservation,
   CanonicalTransaction,
+  CounterpartyKind,
 } from '@/lib/ipc';
 
 type Tab = 'details' | 'evidence' | 'emi';
@@ -436,7 +445,7 @@ function DetailsPanel({
                   htmlFor="insp-form.merchant"
                   className="text-[11px] font-bold uppercase tracking-wider text-emerald-ink/85"
                 >
-                  Merchant Name
+                  {counterpartyHeading(form.counterpartyKind, form.direction)}
                 </Label>
                 {form.merchant !== (tx.merchant_display_name ?? '') && (
                   <button
@@ -471,6 +480,39 @@ function DetailsPanel({
                 triggerClassName="h-9 text-[13px] bg-[#F3EBDD]/70 border-emerald-ink/15 text-emerald-ink focus:ring-1 focus:ring-emerald-ink/30 rounded-xl w-full"
               />
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label
+              htmlFor="insp-counterparty-kind"
+              className="text-[11px] font-bold uppercase tracking-wider text-emerald-ink/85"
+            >
+              Type
+            </Label>
+            <Select
+              value={form.counterpartyKind}
+              onValueChange={(v) => form.setCounterpartyKind(v as CounterpartyKind)}
+            >
+              <SelectTrigger
+                id="insp-counterparty-kind"
+                aria-label="Counterparty type"
+                className="h-9 text-[13px] bg-[#F3EBDD]/70 border-emerald-ink/15 text-emerald-ink focus:ring-1 focus:ring-emerald-ink/30 rounded-xl w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {COUNTERPARTY_KIND_OPTIONS.map((o) => (
+                  <SelectItem key={o.id} value={o.id}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {(tx.counterparty_vpa || tx.counterparty_account) && (
+              <p className="text-[11px] text-emerald-ink/85 font-mono">
+                {[tx.counterparty_vpa, tx.counterparty_account].filter(Boolean).join(' · ')}
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">

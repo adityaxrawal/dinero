@@ -148,6 +148,9 @@ export interface CanonicalTransaction {
   emi_group_id: string | null;
   category_id: string | null;
   channel: string | null;
+  counterparty_kind?: CounterpartyKind | null;
+  counterparty_vpa?: string | null;
+  counterparty_account?: string | null;
   is_deleted: boolean;
   created_at: string | null;
   updated_at: string | null;
@@ -188,6 +191,9 @@ export interface TransactionObservation {
   emi_installment_number: number | null;
   emi_original_amount_minor: number | null;
   channel: string | null;
+  counterparty_kind?: CounterpartyKind | null;
+  counterparty_vpa?: string | null;
+  counterparty_account?: string | null;
   is_deleted: boolean;
   created_at: string | null;
   updated_at: string | null;
@@ -438,6 +444,8 @@ export interface TransactionListFilters {
   direction?: 'debit' | 'credit';
   category_id?: string;
   status?: string;
+  /** "Paid to" group (D12): merchant, person, own_account, bank_tax, employer, unknown. */
+  counterparty_kind?: string;
 }
 
 export interface StatementRecord {
@@ -776,6 +784,7 @@ export const API = {
         direction?: string | undefined;
         eventTime?: string | undefined;
         instrumentId?: string | undefined;
+        counterpartyKind?: CounterpartyKind | undefined;
       }
     ) =>
       invokeCommand<string>('transactions_update', {
@@ -790,6 +799,7 @@ export const API = {
           direction: updates.direction,
           event_time: updates.eventTime,
           instrument_id: updates.instrumentId,
+          counterparty_kind: updates.counterpartyKind,
         },
       }),
     reportWrongBank: (transactionId: string, domain: string, bankName: string) =>

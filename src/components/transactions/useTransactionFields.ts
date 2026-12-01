@@ -13,6 +13,7 @@ const EMPTY: TransactionFields = {
   direction: 'debit',
   eventTime: '',
   instrumentId: '',
+  counterpartyKind: 'unknown',
 };
 
 /** Field-level state and validation for transaction editing. */

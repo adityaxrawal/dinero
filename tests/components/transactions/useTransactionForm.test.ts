@@ -389,3 +389,20 @@ describe('handleDelete', () => {
     expect(softDeleteMutate).not.toHaveBeenCalled();
   });
 });
+
+describe('counterparty kind (D10)', () => {
+  it('starts from the stored kind, defaults to unknown, and saves a correction', async () => {
+    detail = { transaction: transaction({ counterparty_kind: null }) };
+    const { result } = setup();
+    await waitFor(() => expect(result.current.merchant).toBe('Swiggy'));
+    expect(result.current.counterpartyKind).toBe('unknown');
+
+    act(() => result.current.setCounterpartyKind('merchant'));
+    expect(result.current.isDirty).toBe(true);
+    act(() => result.current.handleSave());
+    expect(updateMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ transactionId: 'tx1', counterpartyKind: 'merchant' }),
+      expect.anything()
+    );
+  });
+});

@@ -56,6 +56,8 @@ export function useTransactionForm(transactionId: string | undefined, onClose?: 
     setEventTime: setField('eventTime'),
     instrumentId: fields.instrumentId,
     setInstrumentId: setField('instrumentId'),
+    counterpartyKind: fields.counterpartyKind,
+    setCounterpartyKind: setField('counterpartyKind'),
     newTag,
     setNewTag,
 

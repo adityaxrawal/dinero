@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { ALL } from './useTransactionFilters';
+import { PAID_TO_OPTIONS } from '@/lib/counterparty';
 
 const CHIP =
   'h-6 text-[11px] font-semibold border-0 rounded-full px-2.5 min-w-[85px] max-w-[125px] cursor-pointer shadow-2xs';
@@ -54,6 +55,8 @@ export default function FilterChips({
   onInstrumentChange,
   categoryId,
   onCategoryChange,
+  paidTo,
+  onPaidToChange,
   instruments,
   categories,
   activeFilterCount,
@@ -63,6 +66,8 @@ export default function FilterChips({
   onInstrumentChange: (id: string | undefined) => void;
   categoryId: string | undefined;
   onCategoryChange: (id: string | undefined) => void;
+  paidTo: string | undefined;
+  onPaidToChange: (group: string | undefined) => void;
   instruments: { id: string; issuer_name: string }[];
   categories: { id: string; name: string }[];
   activeFilterCount: number;
@@ -89,6 +94,14 @@ export default function FilterChips({
         placeholder="Categories"
         allLabel="All Categories"
         options={categories.map((c) => ({ id: c.id, label: c.name }))}
+      />
+
+      <ChipSelect
+        value={paidTo}
+        onChange={onPaidToChange}
+        placeholder="Paid to"
+        allLabel="Paid to: All"
+        options={PAID_TO_OPTIONS}
       />
 
       {activeFilterCount > 0 && (
