@@ -17,29 +17,6 @@ pub struct LlmEngine {
     model_id: String,
 }
 
-/// Whether `number` occurs in `text` as a whole number: not preceded by a
-/// digit or decimal point, and not followed by a digit or a decimal fraction,
-/// so 100 does not match inside 1000, 2100 or 100.50 (audit A-14).
-fn contains_number(text: &str, number: &str) -> bool {
-    let bytes = text.as_bytes();
-    text.match_indices(number).any(|(i, _)| {
-        let end = i + number.len();
-        // A '.' before the match is a decimal point only when a digit precedes
-        // it ("1.50" holds no "50"); after letters it is the "Rs." prefix, and
-        // "Rs.89.00" does hold 89.00 (scan verification 2026-12-01).
-        let before_ok = i == 0
-            || !(bytes[i - 1].is_ascii_digit()
-                || (bytes[i - 1] == b'.' && i >= 2 && bytes[i - 2].is_ascii_digit()));
-        let after_ok = match bytes.get(end) {
-            None => true,
-            Some(b) if b.is_ascii_digit() => false,
-            Some(b'.') => !bytes.get(end + 1).is_some_and(u8::is_ascii_digit),
-            Some(_) => true,
-        };
-        before_ok && after_ok
-    })
-}
-
 /// Corrects the two ways a small model misreads an outgoing transfer
 /// confirmation (scan verification 2026-12-01: HDFC "RTGS completed ...
 /// Credited to beneficiary A/c ending XX6969" became a ₹11L credit on a new
@@ -561,37 +538,11 @@ impl LlmEngine {
         true
     }
 
-    /// Whether an amount is genuinely present in the message text.
-    ///
-    /// Commas are stripped first, so `1,200.00` matches an extracted 120000 minor
-    /// units. Whole amounts are also checked without decimals, since banks commonly
-    /// print `1200` rather than `1200.00`.
+    /// Whether an amount is genuinely present in the message text, read with
+    /// the same grammar as extraction (F1): "1,200.00", "1200", "Rs.1200" and
+    /// "1 200" all hold 120000, while "1000" and "100.50" do not hold 100.
     fn amount_appears_in_source(amount_minor: i64, source_body: &str) -> bool {
-        // Commas are dropped (thousands separators); whitespace stays, as a
-        // boundary between numbers.
-        let normalized_source: String = source_body.chars().filter(|c| *c != ',').collect();
-        let whole_part = amount_minor / 100;
-        let frac_part = amount_minor % 100;
-
-        let with_decimals = format!("{}.{:02}", whole_part, frac_part);
-        if contains_number(&normalized_source, &with_decimals) {
-            return true;
-        }
-
-        let without_padded_zeros = if frac_part % 10 == 0 && frac_part != 0 {
-            format!("{}.{}", whole_part, frac_part / 10)
-        } else {
-            with_decimals.clone()
-        };
-
-        if frac_part != 0 && contains_number(&normalized_source, &without_padded_zeros) {
-            return true;
-        }
-
-        if frac_part == 0 && contains_number(&normalized_source, &whole_part.to_string()) {
-            return true;
-        }
-        false
+        crate::extraction::money::contains_amount(source_body, amount_minor)
     }
 
     /// Parses model output into an extraction result.
@@ -1147,6 +1098,23 @@ mod body_chunk_tests {
             check(50000, "Rs 500 1200"),
             "whitespace still separates numbers"
         );
+    }
+
+    /// F1: grounding and extraction share one grammar, so an amount the
+    /// ladder reads is never rejected by grounding.
+    #[test]
+    fn amount_grounding_accepts_every_grouping_extraction_reads() {
+        let check = LlmEngine::amount_appears_in_source;
+        assert!(
+            check(10_000_000, "₹ 1 00 000 credited"),
+            "spaced lakh grouping"
+        );
+        assert!(
+            check(10_000_000, "INR 100 000.00 credited"),
+            "spaced Western grouping"
+        );
+        assert!(check(105_000_000, "RTGS of ₹10,50,000"));
+        assert!(check(8_900, "Rs.89.00 debited"));
     }
 
     /// Audit A-10: a short body is sent whole; a long one as its first and
