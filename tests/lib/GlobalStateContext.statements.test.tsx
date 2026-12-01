@@ -17,7 +17,9 @@ vi.mock('@/lib/ipc', () => ({
 }));
 
 const toastSpy = vi.fn();
+// useScanState (mounted by the same provider) calls the module-level toast.
 vi.mock('@/hooks/use-toast', () => ({
+  toast: vi.fn(),
   useToast: () => ({ toast: toastSpy }),
 }));
 

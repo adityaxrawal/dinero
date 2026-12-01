@@ -109,7 +109,7 @@ describe('architecture model ↔ codebase', () => {
     ) as { permissions: string[] };
     const commands = capabilities.permissions.filter((p) => p.startsWith('allow-'));
     const commandsRs = readFileSync(join(ROOT, 'src-tauri/src/commands/mod.rs'), 'utf8');
-    const ungated = (commandsRs.match(/const UNGATED[\s\S]*?\n {4}\];/)?.[0].match(/\("/g) ?? [])
+    const ungated = (commandsRs.match(/const UNGATED[\s\S]*?\n {4}\];/)?.[0].match(/\(\s*"/g) ?? [])
       .length;
     const events = (
       readFileSync(join(ROOT, 'src-tauri/src/ipc/events.rs'), 'utf8').match(/Self::\w+ => "/g) ?? []
