@@ -262,3 +262,30 @@ fn test_sanitize_html_for_display_preserves_table_layout_and_inline_style() {
         "inline style must survive so the email still looks like the original: {out}"
     );
 }
+
+// Scan verification 2026-12-01: Slice writes amounts as "₹10,\u{200c}50,\u{200c}000".
+// Invisible format characters left in the body split numbers for every parser
+// downstream (regex read ₹10, the LLM grounding check failed every answer).
+#[test]
+fn plain_text_drops_invisible_format_characters_inside_numbers() {
+    let body = "Your RTGS transaction of \u{20b9}10,\u{200c}50,\u{200c}000 is done.\u{feff} Ref\u{200b}No 12\u{00ad}34 \u{034f}";
+    assert_eq!(
+        sanitize_plain_text(body),
+        "Your RTGS transaction of \u{20b9}10,50,000 is done. RefNo 1234"
+    );
+}
+
+#[test]
+fn plain_text_turns_unusual_spaces_into_plain_spaces() {
+    let body = "Rs.\u{00a0}500 spent\u{202f}at\u{2009}Swiggy";
+    assert_eq!(sanitize_plain_text(body), "Rs. 500 spent at Swiggy");
+}
+
+#[test]
+fn html_numeric_and_named_invisible_entities_are_decoded_then_dropped() {
+    let html = "<p>Received &#8377;11,&#8204;00,&zwnj;000 via RTGS &#x20B9;5</p>";
+    assert_eq!(
+        sanitize_html(html),
+        "Received \u{20b9}11,00,000 via RTGS \u{20b9}5"
+    );
+}
