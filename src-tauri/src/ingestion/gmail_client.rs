@@ -8,7 +8,8 @@ use base64::{
     alphabet::URL_SAFE, engine::GeneralPurpose, engine::GeneralPurposeConfig, Engine as _,
 };
 
-const URL_SAFE_IGNORE_PAD: GeneralPurpose = GeneralPurpose::new(
+/// Gmail's base64url, with or without `=` padding.
+pub(crate) const URL_SAFE_IGNORE_PAD: GeneralPurpose = GeneralPurpose::new(
     &URL_SAFE,
     GeneralPurposeConfig::new()
         .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),

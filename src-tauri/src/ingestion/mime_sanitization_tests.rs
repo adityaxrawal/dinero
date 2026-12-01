@@ -289,3 +289,28 @@ fn html_numeric_and_named_invisible_entities_are_decoded_then_dropped() {
         "Received \u{20b9}11,00,000 via RTGS \u{20b9}5"
     );
 }
+
+/// Gmail's base64url body may arrive with or without `=` padding. A strict
+/// decoder dropped an unpadded body without a trace, and the email was then
+/// judged on its subject alone (found by the F2 corpus gate).
+#[test]
+fn unpadded_base64url_bodies_are_decoded() {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let text = "Rs.450.00 has been debited from account 7788"; // 44 bytes: needs padding
+    let part = MessagePart {
+        part_id: None,
+        mime_type: "text/plain".to_string(),
+        filename: None,
+        headers: None,
+        body: Some(MessagePartBody {
+            attachment_id: None,
+            size: None,
+            data: Some(URL_SAFE_NO_PAD.encode(text)),
+        }),
+        parts: None,
+    };
+    assert_eq!(
+        extract_body_and_attachments(&part).text_body.as_deref(),
+        Some(text)
+    );
+}

@@ -4,8 +4,8 @@
 //! sanitiser strips scripting and active content before anything is rendered,
 //! and the extraction path reduces the message to plain text so parsing operates
 //! on content rather than markup.
-use crate::ingestion::gmail_client::{MessagePart, MessagePartBody};
-use base64::{engine::general_purpose::URL_SAFE, Engine as _};
+use crate::ingestion::gmail_client::{MessagePart, MessagePartBody, URL_SAFE_IGNORE_PAD};
+use base64::Engine as _;
 use regex::Regex;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,7 +69,7 @@ fn extract_recursive(part: &MessagePart, extracted: &mut ExtractedMessage) {
         if extracted.text_body.is_none() {
             if let Some(body) = &part.body {
                 if let Some(data) = &body.data {
-                    if let Ok(decoded) = URL_SAFE.decode(data) {
+                    if let Ok(decoded) = URL_SAFE_IGNORE_PAD.decode(data) {
                         extracted.text_body = Some(String::from_utf8_lossy(&decoded).into_owned());
                     }
                 }
@@ -79,7 +79,7 @@ fn extract_recursive(part: &MessagePart, extracted: &mut ExtractedMessage) {
         if extracted.html_body.is_none() {
             if let Some(body) = &part.body {
                 if let Some(data) = &body.data {
-                    if let Ok(decoded) = URL_SAFE.decode(data) {
+                    if let Ok(decoded) = URL_SAFE_IGNORE_PAD.decode(data) {
                         extracted.html_body = Some(String::from_utf8_lossy(&decoded).into_owned());
                     }
                 }
@@ -144,7 +144,7 @@ fn push_pdf_attachment(
     let inline_bytes = body
         .data
         .as_ref()
-        .and_then(|data| URL_SAFE.decode(data).ok());
+        .and_then(|data| URL_SAFE_IGNORE_PAD.decode(data).ok());
     if body.attachment_id.is_none() && inline_bytes.is_none() {
         extracted.skipped_pdf_parts.push(format!(
             "part_id={} mime={} body_present={} attachment_id_present=false data_present=false",
