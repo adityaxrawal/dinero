@@ -59,7 +59,16 @@ implementation-log.md
 /gmail_export/
 /real-test-data/
 *.db
-.claude/
+# .claude/ is local state by default; only CLAUDE.md and settings.json are tracked.
+.claude/*
+!.claude/CLAUDE.md
+!.claude/settings.json
+# Agentic harness stays local (untracked)
+.claude/HARNESS.md
+.claude/SKILL_INVENTORY.md
+.claude/agents/
+.claude/commands/
+.claude/harness/
 
 # ------------------------------------------------------------------------------
 # Generated Release Artifacts
