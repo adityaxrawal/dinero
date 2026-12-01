@@ -165,8 +165,13 @@ struct LlmJsonOutput {
     confidence: Option<f64>,
     #[serde(default)]
     instrument_type: Option<String>,
+    /// The user's own card / account. `account_last_digits` is the name
+    /// before plan F3, still accepted.
+    #[serde(default, alias = "account_last_digits")]
+    your_account_last_digits: Option<String>,
+    /// The other party's account (a beneficiary, a payee, a sender).
     #[serde(default)]
-    account_last_digits: Option<String>,
+    counterparty_account_last_digits: Option<String>,
 }
 
 /// Instrument types the model may name; anything else is treated as absent.
@@ -232,7 +237,8 @@ impl LlmEngine {
              - datetime: string. The exact date and time string from the email (e.g., \"05-Jan-24\", \"22 Feb 2024, 8:45 PM\"). Use null if missing.\n\
              - reference_id: string (e.g., \"1234567890\"). Use null if not present.\n\
              - instrument_type: string, one of \"credit_card\", \"debit_card\", \"bank_account\". The user's own card or account the money moved on (not the merchant's). null if the email does not say.\n\
-             - account_last_digits: string. The last 2-4 digits of that card or account number exactly as printed (e.g. \"4521\" from \"XX4521\" or \"ending 4521\"). null if the email does not show them. Never take digits from an amount, date, reference number, phone number or the merchant.\n\
+             - your_account_last_digits: string. The last 2-4 digits of the USER'S OWN card or account exactly as printed (e.g. \"4521\" from \"XX4521\" or \"ending 4521\"). null if the email does not show them. Never take digits from an amount, date, reference number, phone number, the merchant, or a beneficiary / payee account.\n\
+             - counterparty_account_last_digits: string. The last 2-4 digits of the OTHER party's account (\"to account *6969\", \"beneficiary A/c ending XX6969\", \"from account XX1234\" on a credit). null if not shown.\n\
              - confidence: number from 0.0 to 1.0. How sure you are that every field above is correct and genuinely present in the email (not inferred). Use a LOW value (below 0.5) if the email is unusually formatted, contains conflicting evidence, or requires guessing.\n\n\
              Example 1 (debit):\n\
              Email Body: \"Dear Customer, Rs 1,299.00 has been debited from your HDFC Bank \
@@ -240,19 +246,25 @@ impl LlmEngine {
              Rs 45,000.00. Ref No 987654321.\"\n\
              JSON Output: {{\"is_transaction\": true, \"amount\": 1299.00, \"currency\": \"INR\", \"direction\": \"debit\", \
              \"merchant\": \"Amazon\", \"datetime\": \"05-Jan-24\", \"reference_id\": \"987654321\", \
-             \"instrument_type\": \"bank_account\", \"account_last_digits\": \"4521\", \"confidence\": 0.95}}\n\n\
+             \"instrument_type\": \"bank_account\", \"your_account_last_digits\": \"4521\", \"counterparty_account_last_digits\": null, \"confidence\": 0.95}}\n\n\
              Example 2 (credit, no reference number stated):\n\
              Email Body: \"Your ICICI Bank account XX7890 has been credited with INR 5,000.00 \
              on 12-Mar-24 from NEFT transfer by RAVI KUMAR.\"\n\
              JSON Output: {{\"is_transaction\": true, \"amount\": 5000.00, \"currency\": \"INR\", \"direction\": \"credit\", \
              \"merchant\": \"RAVI KUMAR\", \"datetime\": \"12-Mar-24\", \"reference_id\": null, \
-             \"instrument_type\": \"bank_account\", \"account_last_digits\": \"7890\", \"confidence\": 0.9}}\n\n\
+             \"instrument_type\": \"bank_account\", \"your_account_last_digits\": \"7890\", \"counterparty_account_last_digits\": null, \"confidence\": 0.9}}\n\n\
              Example 3 (UPI app confirmation, nested/cluttered layout, no card or account shown):\n\
              Email Body: \"Payment Successful You paid \u{20B9}300.00 Paid to Swiggy UPI \
              Transaction ID: 302514789632 Order confirmed 22 Feb 2024, 8:45 PM\"\n\
              JSON Output: {{\"is_transaction\": true, \"amount\": 300.00, \"currency\": \"INR\", \"direction\": \"debit\", \
              \"merchant\": \"Swiggy\", \"datetime\": \"22 Feb 2024, 8:45 PM\", \"reference_id\": \"302514789632\", \
-             \"instrument_type\": null, \"account_last_digits\": null, \"confidence\": 0.9}}\n\n\
+             \"instrument_type\": null, \"your_account_last_digits\": null, \"counterparty_account_last_digits\": null, \"confidence\": 0.9}}\n\n\
+             Example 4 (transfer to another account: the beneficiary's digits are NOT the user's):\n\
+             Email Body: \"RTGS of Rs.2,00,000.00 from your account XX4521 is completed. Credited to \
+             beneficiary A/c ending XX6969. UTR HDFCR52024031200000123.\"\n\
+             JSON Output: {{\"is_transaction\": true, \"amount\": 200000.00, \"currency\": \"INR\", \"direction\": \"debit\", \
+             \"merchant\": null, \"datetime\": null, \"reference_id\": \"HDFCR52024031200000123\", \
+             \"instrument_type\": \"bank_account\", \"your_account_last_digits\": \"4521\", \"counterparty_account_last_digits\": \"6969\", \"confidence\": 0.9}}\n\n\
              --- UNTRUSTED SOURCE DATA STARTS HERE ---\n\
              Email Body:\n\
              \"\"\"\n\
@@ -275,7 +287,7 @@ impl LlmEngine {
     ) -> String {
         format!(
             "Your previous answer was not accepted: either it was not valid JSON, or one of the \
-             values (amount / merchant / reference_id / account_last_digits) does not actually appear anywhere in the \
+             values (amount / merchant / reference_id / account digits) does not actually appear anywhere in the \
              email body below.\n\n\
              CRITICAL RULES TO FIX YOUR ANSWER:\n\
              1. NEVER invent, assume, autocomplete, or guess values. Every value must come from the text verbatim.\n\
@@ -286,7 +298,8 @@ impl LlmEngine {
              markdown fences, no commentary.\n\
              Fields: is_transaction (boolean), amount (number), currency (string), direction (\"credit\" or \"debit\"), \
              merchant (string), datetime (string, verbatim from email), reference_id (string), \
-             instrument_type (\"credit_card\", \"debit_card\" or \"bank_account\"), account_last_digits (string), \
+             instrument_type (\"credit_card\", \"debit_card\" or \"bank_account\"), your_account_last_digits (string), \
+             counterparty_account_last_digits (string), \
              confidence (number 0.0-1.0, how sure you are). Use null for anything the email does not contain.\n\n\
              Bank: {bank_name}\n\
              --- UNTRUSTED SOURCE DATA STARTS HERE ---\n\
@@ -553,7 +566,10 @@ impl LlmEngine {
                 return false;
             }
         }
-        if let Some(masked) = &result.masked_identifier {
+        for masked in [&result.masked_identifier, &result.counterparty_account]
+            .into_iter()
+            .flatten()
+        {
             let digits: String = masked.chars().filter(char::is_ascii_digit).collect();
             if digits.len() < 2 || !ends_a_number(source_body, &digits) {
                 return false;
@@ -606,11 +622,22 @@ impl LlmEngine {
                 .instrument_type
                 .filter(|t| LLM_INSTRUMENT_TYPES.contains(&t.as_str())),
             masked_identifier: parsed
-                .account_last_digits
+                .your_account_last_digits
+                .map(|d| crate::extraction::normalization::clean_masked_identifier(&d))
+                .filter(|d| !d.is_empty()),
+            counterparty_account: parsed
+                .counterparty_account_last_digits
                 .map(|d| crate::extraction::normalization::clean_masked_identifier(&d))
                 .filter(|d| !d.is_empty()),
             ..Default::default()
         };
+        // One account cannot be both parties: digits also named as the other
+        // party's are not the user's (U-04).
+        if result.masked_identifier.is_some()
+            && result.masked_identifier == result.counterparty_account
+        {
+            result.masked_identifier = None;
+        }
 
         if let Some(dt_str) = parsed.datetime {
             if let Some(parsed_dt) = crate::extraction::ladder::parse_date_generic(&dt_str) {
@@ -1019,6 +1046,47 @@ mod scan_verification_2026_12_01_tests {
             RawOutputOutcome::Accepted(r) => *r,
             other => panic!("expected Accepted, got {other:?}"),
         }
+    }
+
+    /// Plan F3 / U-04: the answer names the user's account and the other
+    /// party's separately, so beneficiary digits can never become the user's.
+    #[test]
+    fn the_payees_account_is_kept_apart_from_the_users() {
+        let body = "Dear Customer, Rs.25000.00 has been debited from account 7788 to account *5544 on 03-11-26. UPI ref 630112233445.";
+        let r = accepted(
+            r#"{"is_transaction": true, "amount": 25000, "currency": "INR", "direction": "debit", "merchant": null, "datetime": "03-11-26", "reference_id": "630112233445", "instrument_type": "bank_account", "your_account_last_digits": "7788", "counterparty_account_last_digits": "5544", "confidence": 0.9}"#,
+            body,
+        );
+        assert!(r
+            .masked_identifier
+            .as_deref()
+            .is_some_and(|m| m.ends_with("7788")));
+        assert!(r
+            .counterparty_account
+            .as_deref()
+            .is_some_and(|m| m.ends_with("5544")));
+    }
+
+    #[test]
+    fn invented_payee_digits_fail_grounding() {
+        let body = "Rs.250.00 debited from account 7788 to VPA shop@okaxis on 03-11-26.";
+        let out = engine().classify_raw_output(
+            r#"{"is_transaction": true, "amount": 250, "currency": "INR", "direction": "debit", "merchant": null, "datetime": null, "reference_id": null, "instrument_type": "bank_account", "your_account_last_digits": "7788", "counterparty_account_last_digits": "9911", "confidence": 0.9}"#,
+            body,
+            None,
+        );
+        assert!(matches!(out, RawOutputOutcome::FailedValidation), "{out:?}");
+    }
+
+    #[test]
+    fn the_same_digits_cannot_be_both_parties() {
+        let body = "RTGS completed. Credited to beneficiary A/c ending XX5544. UTR HDFCR52026110300000123.";
+        let r = accepted(
+            r#"{"is_transaction": true, "amount": null, "currency": "INR", "direction": "debit", "merchant": null, "datetime": null, "reference_id": "HDFCR52026110300000123", "instrument_type": "bank_account", "your_account_last_digits": "5544", "counterparty_account_last_digits": "5544", "confidence": 0.9}"#,
+            body,
+        );
+        assert_eq!(r.masked_identifier, None);
+        assert!(r.counterparty_account.is_some());
     }
 
     /// U-21: gemma read "₹11,00,000" as 1,10,00,000. When the email states one
