@@ -13,8 +13,12 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
     const navItems = [
       // G16 fix: Spending Limits moved out of the top-level nav into a
       // Settings subsection — it's no longer a sidebar item.
-      'Dashboard', 'Transactions', 'Instruments', 'Statements',
-      'Reconciliation', 'Settings'
+      'Dashboard',
+      'Transactions',
+      'Instruments',
+      'Statements',
+      'Reconciliation',
+      'Settings',
     ];
     for (const item of navItems) {
       const navLink = page.locator(`nav >> text="${item}"`);
@@ -32,7 +36,8 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
     // Strict Tailwind class check for active state — matches only the
     // non-hover active-state background, not the inactive item's
     // `hover:bg-accent` (a plain `bg-accent` substring check would false-match that).
-    const activeStateClass = /(?<!hover:)bg-secondary\b|(?<!hover:)bg-gray-200\b|(?<!hover:)bg-accent\b|bg-\[#2563eb\]/;
+    const activeStateClass =
+      /(?<!hover:)bg-secondary\b|(?<!hover:)bg-gray-200\b|(?<!hover:)bg-accent\b|bg-\[#2563eb\]/;
     await expect(transactionsLink).toHaveClass(activeStateClass);
 
     // G16 fix: Spending Limits is now reached via Settings, not a direct nav link.
@@ -48,7 +53,9 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
   // navigation above) — Settings makes several concurrent data fetches on
   // mount, and this keeps the assertion isolated from unrelated flakiness
   // elsewhere in the app shell.
-  test('Settings has a Spending Limits subsection that navigates to /spending-limits', async ({ page }) => {
+  test('Settings has a Spending Limits subsection that navigates to /spending-limits', async ({
+    page,
+  }) => {
     await page.goto('/#/settings');
     await page.locator('button:has-text("Manage Spending Limits")').click();
     await expect(page).toHaveURL(/.*\/spending-limits/);
@@ -75,17 +82,26 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
     await expect(page.locator('aside')).toBeVisible();
 
     // Wait for AppLayout to dynamically load @tauri-apps/api/event and register the listener
-    await page.waitForFunction(() => (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__ && (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__['db_corrupted']);
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> })
+          .__TAURI_LISTENERS__ &&
+        (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__[
+          'db_corrupted'
+        ]
+    );
 
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('test-tauri-event', {
-        detail: { event: 'db_corrupted', payload: {} }
-      }));
+      window.dispatchEvent(
+        new CustomEvent('test-tauri-event', {
+          detail: { event: 'db_corrupted', payload: {} },
+        })
+      );
     });
 
     await expect(page.locator('text="Database Corrupted"')).toBeVisible();
     await expect(page.locator('text="The SQLite integrity check failed."')).toBeVisible();
-    
+
     // Recovery button should be present
     const recoveryBtn = page.locator('button:has-text("Restore from Backup")').first();
     await expect(recoveryBtn).toBeVisible();
@@ -118,16 +134,28 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
   // wall. Now a non-dismissable banner instead of a scrim -- this test
   // additionally navigates to Transactions while locked and asserts its
   // real content (not just the URL) is visible.
-  test('should display License Locked banner on license_state_changed(LOCKED), prevent dismissal, and leave every route\'s content visible', async ({ page }) => {
+  test("should display License Locked banner on license_state_changed(LOCKED), prevent dismissal, and leave every route's content visible", async ({
+    page,
+  }) => {
     await expect(page.locator('aside')).toBeVisible();
 
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('test-tauri-event', {
-        detail: {
-          event: 'license_state_changed',
-          payload: { state: 'LOCKED', is_active: false, license_key_masked: null, plan_id: null, billing_interval: null, expiry_date: null, days_remaining: null },
-        },
-      }));
+      window.dispatchEvent(
+        new CustomEvent('test-tauri-event', {
+          detail: {
+            event: 'license_state_changed',
+            payload: {
+              state: 'LOCKED',
+              is_active: false,
+              license_key_masked: null,
+              plan_id: null,
+              billing_interval: null,
+              expiry_date: null,
+              days_remaining: null,
+            },
+          },
+        })
+      );
     });
 
     await expect(page.locator('text="License Locked"')).toBeVisible();
@@ -149,36 +177,70 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
     await expect(page).toHaveURL(/.*\/settings/);
   });
 
-  test('License Locked overlay dismisses reactively when a background revalidation restores ACTIVE', async ({ page }) => {
+  test('License Locked overlay dismisses reactively when a background revalidation restores ACTIVE', async ({
+    page,
+  }) => {
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('test-tauri-event', {
-        detail: {
-          event: 'license_state_changed',
-          payload: { state: 'LOCKED', is_active: false, license_key_masked: null, plan_id: null, billing_interval: null, expiry_date: null, days_remaining: null },
-        },
-      }));
+      window.dispatchEvent(
+        new CustomEvent('test-tauri-event', {
+          detail: {
+            event: 'license_state_changed',
+            payload: {
+              state: 'LOCKED',
+              is_active: false,
+              license_key_masked: null,
+              plan_id: null,
+              billing_interval: null,
+              expiry_date: null,
+              days_remaining: null,
+            },
+          },
+        })
+      );
     });
     await expect(page.locator('text="License Locked"')).toBeVisible();
 
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('test-tauri-event', {
-        detail: {
-          event: 'license_state_changed',
-          payload: { state: 'ACTIVE', is_active: true, license_key_masked: null, plan_id: 'pro', billing_interval: 'monthly', expiry_date: null, days_remaining: null },
-        },
-      }));
+      window.dispatchEvent(
+        new CustomEvent('test-tauri-event', {
+          detail: {
+            event: 'license_state_changed',
+            payload: {
+              state: 'ACTIVE',
+              is_active: true,
+              license_key_masked: null,
+              plan_id: 'pro',
+              billing_interval: 'monthly',
+              expiry_date: null,
+              days_remaining: null,
+            },
+          },
+        })
+      );
     });
     await expect(page.locator('text="License Locked"')).not.toBeVisible();
   });
 
-  test('Grace Period banner shows days remaining and a working Retry validation action', async ({ page }) => {
+  test('Grace Period banner shows days remaining and a working Retry validation action', async ({
+    page,
+  }) => {
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('test-tauri-event', {
-        detail: {
-          event: 'license_state_changed',
-          payload: { state: 'GRACE', is_active: true, license_key_masked: null, plan_id: 'pro', billing_interval: 'monthly', expiry_date: null, days_remaining: 4 },
-        },
-      }));
+      window.dispatchEvent(
+        new CustomEvent('test-tauri-event', {
+          detail: {
+            event: 'license_state_changed',
+            payload: {
+              state: 'GRACE',
+              is_active: true,
+              license_key_masked: null,
+              plan_id: 'pro',
+              billing_interval: 'monthly',
+              expiry_date: null,
+              days_remaining: 4,
+            },
+          },
+        })
+      );
     });
 
     await expect(page.getByText(/grace period/i)).toBeVisible();
@@ -199,26 +261,35 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
     await expect(page.locator('aside')).toBeVisible();
 
     // Wait for listener
-    await page.waitForFunction(() => (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__ && (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__['background_task_progress']);
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> })
+          .__TAURI_LISTENERS__ &&
+        (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__[
+          'background_task_progress'
+        ]
+    );
 
     // Trigger start (a single running task)
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('test-tauri-event', {
-        detail: {
-          event: 'background_task_progress',
-          payload: {
-            task_id: 'task_1',
-            task_type: 'historical_scan',
-            label: 'Syncing with remote vault...',
-            current: 10,
-            total: 100,
-            eta_seconds: 30,
-            status: 'running',
-            progress_pct: 10,
-            status_message: 'Syncing with remote vault...',
+      window.dispatchEvent(
+        new CustomEvent('test-tauri-event', {
+          detail: {
+            event: 'background_task_progress',
+            payload: {
+              task_id: 'task_1',
+              task_type: 'historical_scan',
+              label: 'Syncing with remote vault...',
+              current: 10,
+              total: 100,
+              eta_seconds: 30,
+              status: 'running',
+              progress_pct: 10,
+              status_message: 'Syncing with remote vault...',
+            },
           },
-        },
-      }));
+        })
+      );
     });
 
     // Indicator should appear
@@ -232,31 +303,42 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
 
     // Trigger completion
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('test-tauri-event', {
-        detail: {
-          event: 'background_task_progress',
-          payload: {
-            task_id: 'task_1',
-            task_type: 'historical_scan',
-            label: 'Syncing with remote vault...',
-            current: 100,
-            total: 100,
-            eta_seconds: null,
-            status: 'completed',
-            progress_pct: 100,
-            status_message: 'Done',
+      window.dispatchEvent(
+        new CustomEvent('test-tauri-event', {
+          detail: {
+            event: 'background_task_progress',
+            payload: {
+              task_id: 'task_1',
+              task_type: 'historical_scan',
+              label: 'Syncing with remote vault...',
+              current: 100,
+              total: 100,
+              eta_seconds: null,
+              status: 'completed',
+              progress_pct: 100,
+              status_message: 'Done',
+            },
           },
-        },
-      }));
+        })
+      );
     });
 
     // Indicator should disappear
     await expect(indicator).not.toBeVisible();
   });
 
-  test('should aggregate multiple concurrent background tasks with expandable detail', async ({ page }) => {
+  test('should aggregate multiple concurrent background tasks with expandable detail', async ({
+    page,
+  }) => {
     await expect(page.locator('aside')).toBeVisible();
-    await page.waitForFunction(() => (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__ && (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__['background_task_progress']);
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> })
+          .__TAURI_LISTENERS__ &&
+        (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__[
+          'background_task_progress'
+        ]
+    );
 
     const dispatchProgress = (taskId: string, label: string) =>
       page.evaluate(
@@ -300,21 +382,33 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
   // non-dismissable overlay with a direct System Settings link -- distinct
   // from the dismissable toast the file-access soft-fail case gets
   // (StatementUpload.spec.ts).
-  test('should show a persistent, non-dismissable blocking overlay on Keychain denial', async ({ page }) => {
+  test('should show a persistent, non-dismissable blocking overlay on Keychain denial', async ({
+    page,
+  }) => {
     await expect(page.locator('aside')).toBeVisible();
-    await page.waitForFunction(() => (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__ && (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__['system_warning']);
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> })
+          .__TAURI_LISTENERS__ &&
+        (window as unknown as { __TAURI_LISTENERS__: Record<string, unknown> }).__TAURI_LISTENERS__[
+          'system_warning'
+        ]
+    );
 
     await page.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('test-tauri-event', {
-        detail: {
-          event: 'system_warning',
-          payload: {
-            warning_type: 'keychain_denied',
-            message: 'Dinero cannot access the macOS Keychain, which is required to encrypt your data.',
-            severity: 'hard_fail',
+      window.dispatchEvent(
+        new CustomEvent('test-tauri-event', {
+          detail: {
+            event: 'system_warning',
+            payload: {
+              warning_type: 'keychain_denied',
+              message:
+                'Dinero cannot access the macOS Keychain, which is required to encrypt your data.',
+              severity: 'hard_fail',
+            },
           },
-        },
-      }));
+        })
+      );
     });
 
     const overlay = page.getByTestId('permission-denied-overlay');
@@ -324,7 +418,8 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
 
     // Non-dismissable: there is no close/dismiss control at all.
     await expect(overlay.getByRole('button', { name: /dismiss/i })).toHaveCount(0);
-    await expect(overlay.locator('[aria-label*="Close" i], [aria-label*="Dismiss" i]')).toHaveCount(0);
+    await expect(overlay.locator('[aria-label*="Close" i], [aria-label*="Dismiss" i]')).toHaveCount(
+      0
+    );
   });
-
 });
