@@ -97,8 +97,11 @@ pub struct TransactionRecord {
     pub status: String,
     pub source_mix: Option<String>,
     pub instrument_id: Option<String>,
-    /// e.g. `internal_transfer`, so the list can mark own-funds moves.
+    /// The payment rail (upi, imps, card ...).
     pub channel: Option<String>,
+    /// merchant / person / own_account / bank / government / employer /
+    /// unknown (plan F3); own_account rows are listed but kept out of totals.
+    pub counterparty_kind: Option<String>,
     /// ISO code, so amounts show in the row's own currency (owner decision).
     pub currency: Option<String>,
 }
@@ -330,7 +333,7 @@ pub fn do_fetch_transactions(
 ) -> Result<Vec<TransactionRecord>, String> {
     let (filter_clause, filter_args) = build_filter_clause(filters);
     let sql = format!(
-        "SELECT id, authorization_time, merchant_display_name, amount, category_id, status, source_mix, instrument_id, direction, channel, currency
+        "SELECT id, authorization_time, merchant_display_name, amount, category_id, status, source_mix, instrument_id, direction, channel, currency, counterparty_kind
          FROM transactions
          WHERE is_deleted = 0{filter_clause}
          ORDER BY authorization_time DESC LIMIT ? OFFSET ?"
@@ -359,6 +362,7 @@ pub fn do_fetch_transactions(
             let direction: Option<String> = row.get(8)?;
             let channel: Option<String> = row.get(9)?;
             let currency: Option<String> = row.get(10)?;
+            let counterparty_kind: Option<String> = row.get(11)?;
 
             Ok(TransactionRecord {
                 id: row.get(0)?,
@@ -372,6 +376,7 @@ pub fn do_fetch_transactions(
                 instrument_id,
                 channel,
                 currency,
+                counterparty_kind,
             })
         })
         .map_err(|e| e.to_string())?;
@@ -438,6 +443,7 @@ pub fn do_transactions_search(
             instrument_id: tx.instrument_id,
             channel: tx.channel,
             currency: tx.currency,
+            counterparty_kind: tx.counterparty_kind,
         })
         .collect())
 }
@@ -1242,6 +1248,7 @@ pub fn do_fetch_category_spend(
                      JOIN reconciliation_clusters cl ON cl.id = m.cluster_id
                      WHERE cl.cluster_status IN ('open', 'deferred') AND m.canonical_transaction_id IS NOT NULL
                  )
+                 AND COALESCE(t.counterparty_kind, '') != 'own_account'
                  AND COALESCE(t.channel, '') != 'internal_transfer'
              WHERE c.is_deleted = 0
              GROUP BY c.id
@@ -3732,6 +3739,7 @@ mod tests {
             instrument_id: None,
             channel: None,
             currency: None,
+            counterparty_kind: None,
         };
         let csv = transactions_to_csv(&[
             rec("Flipkart, Bangalore", "debit"),
@@ -3947,6 +3955,7 @@ mod tests {
                 id TEXT PRIMARY KEY,
                 instrument_id TEXT,
                 channel TEXT,
+                counterparty_kind TEXT,
                 direction TEXT,
                 authorization_time TEXT,
                 best_event_time TEXT,

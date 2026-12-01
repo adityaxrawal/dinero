@@ -1462,6 +1462,12 @@ async fn jupiter_pot_template_keeps_the_time_of_day() {
 
 /// Real 2026-11-26 Jupiter mails: Pot moves and a payment to the payer's
 /// own VPA are internal transfers, not spending (audit P3-F, P3-G).
+fn kind_for(body: &str) -> Option<String> {
+    let mut obs = ExtractionResult::default();
+    crate::extraction::counterparty::annotate(&mut obs, body);
+    obs.counterparty_kind
+}
+
 #[test]
 fn own_funds_moves_are_internal_transfers() {
     let obs = ExtractionResult::default();
@@ -1471,12 +1477,13 @@ fn own_funds_moves_are_internal_transfers() {
             "Your UPI payment was successful You paid ₹12528 Paid to ADITYA RAWAL 8127696200@jupiteraxis \
              Date Nov 21, 2026 From Aditya 8127696200@jupiteraxis Transaction ID 1341795273472652",
         ] {
-            assert_eq!(detect_channel(&obs, body), Some("internal_transfer".to_string()), "{body}");
+            assert_eq!(kind_for(body).as_deref(), Some("own_account"), "{body}");
         }
     // A payment to someone else's VPA stays an ordinary UPI payment.
     let p2p = "Your UPI payment was successful You paid ₹14000 Paid to T Jyoshna 7674036967@ybl \
                    Date Nov 03, 2026 From Aditya 8127696200@jupiteraxis Transaction ID 1321793685015242084";
     assert_eq!(detect_channel(&obs, p2p), Some("upi".to_string()));
+    assert_ne!(kind_for(p2p).as_deref(), Some("own_account"));
 }
 
 /// Midnight IST of a date: how a date-only bank date is stored (owner
@@ -2301,10 +2308,9 @@ fn test_detect_channel_hdfc_imps_self_transfer() {
              account ending xxxxxxxxxx1527 via IMPS.\n\nIMPS Reference No: 618139547133\nAvailable \
              Balance: INR 10,000.00";
     let obs = ExtractionResult::default();
-    assert_eq!(
-        detect_channel(&obs, body),
-        Some("internal_transfer".to_string())
-    );
+    // The rail stays IMPS; the self-transfer is the counterparty kind (F3).
+    assert_eq!(detect_channel(&obs, body), Some("imps".to_string()));
+    assert_eq!(kind_for(body).as_deref(), Some("own_account"));
 }
 
 #[test]
@@ -2969,14 +2975,13 @@ fn prose_masked_and_footer_text_are_not_merchants_or_vpas() {
 /// Audit H5/M5: moves between the user's own funds are not spending or income.
 #[test]
 fn card_bill_payments_and_pot_moves_are_internal_transfers() {
-    let obs = ExtractionResult::default();
     for body in [
         "Dear Customer, Payment of Rs. 6,283.37 was received on your FIRST Millennia Credit Card ending with XX3620 on 29 Nov 2025.",
         "Thank you for your Payment of Rs 8,970.00 towards your IndusInd Bank Credit Card ending 7480. Your payment is credited to your Credit Card account on 01/11/2026.",
         "Hey Asha You've added money to your Pot. Pot Name Home trip Amount Added 3000.0",
         "Hey Asha You've taken money out of your Pot. Pot Name Donation Amount withdrawn 1403.0",
     ] {
-        assert_eq!(detect_channel(&obs, body).as_deref(), Some("internal_transfer"), "{body}");
+        assert_eq!(kind_for(body).as_deref(), Some("own_account"), "{body}");
     }
     assert!(is_card_bill_payment(
         "Payment received for IDFC FIRST Credit Card"
@@ -2986,7 +2991,7 @@ fn card_bill_payments_and_pot_moves_are_internal_transfers() {
         "Rs 480.20 spent on your SBI Credit Card ending 7603 at INNOVATIVERETAILCONCEPT on 10/01/26.",
         "Rs 500 paid to Zomato via UPI on 25/05/2023.",
     ] {
-        assert_ne!(detect_channel(&obs, body).as_deref(), Some("internal_transfer"), "{body}");
+        assert_ne!(kind_for(body).as_deref(), Some("own_account"), "{body}");
         assert!(!is_card_bill_payment(body));
     }
     // UPI rides on the bank account; the rail lives in `channel`.

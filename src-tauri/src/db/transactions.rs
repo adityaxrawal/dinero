@@ -540,10 +540,12 @@ pub(crate) const EXCLUDE_OPEN_CLUSTER_MEMBERS: &str = "AND id NOT IN (
                WHERE c.cluster_status IN ('open', 'deferred') AND m.canonical_transaction_id IS NOT NULL
            )";
 
-/// Money moved between the user's own funds (Pot moves, payments to their own
-/// VPA) is neither spending nor income (owner decision 2026-11-26).
+/// Money moved between the user's own funds (self-transfers, Pot moves,
+/// card-bill payments, payments to their own VPA) is neither spending nor
+/// income (owner decisions 2026-11-26, D11). Marked by counterparty_kind since
+/// plan F3; older rows by the former `internal_transfer` channel.
 pub(crate) const EXCLUDE_INTERNAL_TRANSFERS: &str =
-    "AND COALESCE(channel, '') != 'internal_transfer'";
+    "AND COALESCE(counterparty_kind, '') != 'own_account' AND COALESCE(channel, '') != 'internal_transfer'";
 
 /// Total debits so far this calendar month, for budget utilisation.
 pub fn get_global_spend_current_month(

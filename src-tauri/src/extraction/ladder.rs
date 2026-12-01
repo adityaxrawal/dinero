@@ -826,11 +826,11 @@ pub(crate) fn is_own_funds_move(body: &str) -> bool {
 ///
 /// Uses both the message text and what extraction already established, since the
 /// presence of a VPA or a card identifier is itself strong evidence of channel.
+///
+/// The rail only: a transfer between the user's own accounts keeps its rail
+/// (IMPS, UPI ...) and is marked by `counterparty_kind = own_account` instead
+/// (plan F3; it used to be the pseudo-rail `internal_transfer`).
 pub(crate) fn detect_channel(obs: &ExtractionResult, body: &str) -> Option<String> {
-    if is_own_funds_move(body) {
-        return Some("internal_transfer".to_string());
-    }
-
     let lower = body.to_lowercase();
     let has = |w: &str| lower.contains(w);
     // Abbreviations are matched as words -- as substrings they fire on ordinary

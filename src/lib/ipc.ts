@@ -397,6 +397,16 @@ export interface TagRecord {
   created_at: string | null;
 }
 
+/** Who the money went to or came from (plan F3). */
+export type CounterpartyKind =
+  | 'merchant'
+  | 'person'
+  | 'own_account'
+  | 'bank'
+  | 'government'
+  | 'employer'
+  | 'unknown';
+
 export interface TransactionRecord {
   id: string;
   date: string;
@@ -408,10 +418,12 @@ export interface TransactionRecord {
   tags?: string[];
   source_mix: string | null;
   instrument_id: string | null;
-  /** e.g. 'internal_transfer': listed, but excluded from totals. */
+  /** The payment rail: 'upi', 'imps', 'neft', 'pos' ... */
   channel?: string | null;
   /** ISO code; amounts display in the row's own currency. */
   currency?: string | null;
+  /** Who the money went to (plan F3); 'own_account' is listed but excluded from totals. */
+  counterparty_kind?: CounterpartyKind | null;
 }
 
 export interface TransactionsPage {

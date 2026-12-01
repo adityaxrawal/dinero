@@ -1203,7 +1203,8 @@ pub(crate) async fn apply_layer6_success(
             .counterparty_account
             .or(row.counterparty_account.take());
 
-        let is_self_transfer = row.channel.as_deref() == Some("internal_transfer");
+        let is_self_transfer = row.counterparty_kind.as_deref() == Some("own_account")
+            || row.channel.as_deref() == Some("internal_transfer");
         if is_self_transfer {
             if let Some(dest_account) =
                 crate::ingestion::message_processor::MessageProcessor::self_transfer_destination_account(

@@ -1969,6 +1969,19 @@ mod tests {
             crate::db::transactions::count_transactions_current_month(&conn, &event_time).unwrap(),
             2
         );
+
+        // Since plan F3 the counterparty kind marks own-funds moves (a card
+        // bill payment too, D11); the rail stays the rail.
+        conn.execute(
+            "UPDATE transactions SET channel = 'imps', counterparty_kind = 'own_account' WHERE id = 'tx_ambiguous_5'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            crate::db::transactions::get_global_spend_current_month(&conn, &event_time).unwrap(),
+            10.0,
+            "own-account moves stay out of spending"
+        );
     }
 
     #[test]

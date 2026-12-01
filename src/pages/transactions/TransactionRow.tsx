@@ -11,6 +11,7 @@ interface RowTransaction {
   direction: string | null;
   channel?: string | null;
   currency?: string | null;
+  counterparty_kind?: string | null;
 }
 
 /** One transaction row in the feed. */
@@ -28,8 +29,9 @@ export default function TransactionRow({
   onSelect: () => void;
 }) {
   const isDebit = tx.direction === 'debit';
-  // Own-funds moves are listed but kept out of totals (owner decision).
-  const isInternal = tx.channel === 'internal_transfer';
+  // Own-funds moves are listed but kept out of totals (owner decision; older
+  // rows still carry the former 'internal_transfer' channel).
+  const isInternal = tx.counterparty_kind === 'own_account' || tx.channel === 'internal_transfer';
   const amountTone = isSelected ? 'text-white' : isDebit ? 'text-red-700' : 'text-emerald-700';
   const badgeTone = isSelected
     ? 'bg-white/20 text-white border-white/30'
