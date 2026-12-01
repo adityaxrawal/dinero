@@ -427,8 +427,6 @@ impl ExtractionLayer for LearnedFieldLayer {
 
 use std::sync::OnceLock;
 
-static GENERIC_CURRENCY_AMOUNT_PREFIX_RE: OnceLock<Regex> = OnceLock::new();
-static GENERIC_CURRENCY_AMOUNT_SUFFIX_RE: OnceLock<Regex> = OnceLock::new();
 static GENERIC_MERCHANT_RE: OnceLock<Regex> = OnceLock::new();
 static GENERIC_MERCHANT_RE_STRICT: OnceLock<Regex> = OnceLock::new();
 static GENERIC_SELF_REFERENTIAL_MERCHANT_RE: OnceLock<Regex> = OnceLock::new();
@@ -450,31 +448,6 @@ fn contains_word(haystack: &str, needle: &str) -> bool {
         !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
             && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
     })
-}
-
-/// The prefix and suffix currency-amount patterns, compiled once.
-///
-/// Two are needed because both orderings occur in the wild: `INR 1,200.00` and
-/// `1,200.00 INR`. Lazily initialised, since regex compilation is expensive and
-/// these run on every message.
-///
-/// The alphabetic codes are word-anchored: unanchored, `rs` matches inside
-/// "Cards 1234" and "Rewards 500", which turns a card number or a loyalty balance
-/// into the transaction amount.
-fn generic_currency_amount_regexes() -> (&'static Regex, &'static Regex) {
-    let prefix = GENERIC_CURRENCY_AMOUNT_PREFIX_RE.get_or_init(|| {
-        Regex::new(
-            r"(?i)(\brs\.?|\binr|₹|\$|\busd|\beur|\bgbp|\baed|\bsgd|\baud|\bcad|\bjpy|\bchf)\s*([\d,]+(?:\.\d+)?)",
-        )
-        .unwrap()
-    });
-    let suffix = GENERIC_CURRENCY_AMOUNT_SUFFIX_RE.get_or_init(|| {
-        Regex::new(
-            r"(?i)([\d,]+(?:\.\d+)?)\s*(inr\b|rs\.?\b|₹|usd\b|eur\b|gbp\b|aed\b|sgd\b|aud\b|cad\b|jpy\b|chf\b)",
-        )
-        .unwrap()
-    });
-    (prefix, suffix)
 }
 
 /// Rejects merchant candidates that are not merchants.
@@ -892,36 +865,9 @@ pub(crate) fn detect_channel(obs: &ExtractionResult, body: &str) -> Option<Strin
 
 /// Largest amount accepted, in minor units.
 ///
-/// A float-to-int cast saturates instead of wrapping, so without a ceiling a long
-/// reference number misread as an amount is booked as `i64::MAX` paise -- a
-/// silently absurd figure in the ledger rather than a rejected extraction.
-const MAX_PLAUSIBLE_AMOUNT_MINOR: f64 = 1e15;
-
-/// Parses a currency string into integer minor units.
-///
-/// Returns None rather than zero on failure. A zero amount would be recorded as a
-/// real transaction of no value, which is worse than recording nothing.
+/// Parses a captured amount into minor units with the shared grammar (F1).
 fn parse_amount(s: &str) -> Option<i64> {
-    // A dot straight after a letter belongs to the currency abbreviation, not to
-    // the figure: keeping the one in "Rs.2500.00" leaves ".2500.00", which has two
-    // decimal points and fails the whole parse, silently dropping the amount. A
-    // dot after a digit -- or at the very start, as in ".50" -- is the decimal
-    // point and must survive.
-    let mut digits_and_dots = String::with_capacity(s.len());
-    let mut prev: Option<char> = None;
-    for c in s.chars() {
-        if c.is_ascii_digit() || (c == '.' && !prev.is_some_and(char::is_alphabetic)) {
-            digits_and_dots.push(c);
-        }
-        prev = Some(c);
-    }
-    // Bank prose ends amounts with a full stop ("for Rs 706.00.") and the stray
-    // trailing dot fails the parse just as surely.
-    let minor = digits_and_dots.trim_end_matches('.').parse::<f64>().ok()? * 100.0;
-    if !minor.is_finite() || minor > MAX_PLAUSIBLE_AMOUNT_MINOR {
-        return None;
-    }
-    Some(minor.round() as i64)
+    crate::extraction::money::parse_amount_minor(s)
 }
 
 /// Direction assumed when a bank template does not state one.
@@ -1199,16 +1145,9 @@ impl ExtractionLayer for GenericRegexLayer {
                 ..Default::default()
             };
 
-            let (prefix_re, suffix_re) = generic_currency_amount_regexes();
-
-            // `?` here would abandon the whole layer on a group that did not
-            // participate, discarding the fields already recovered.
-            if let Some(caps) = prefix_re.captures(body) {
-                result.currency = caps.get(1).map(|m| normalize_currency(m.as_str()));
-                result.amount_minor = caps.get(2).and_then(|m| parse_amount(m.as_str()));
-            } else if let Some(caps) = suffix_re.captures(body) {
-                result.amount_minor = caps.get(1).and_then(|m| parse_amount(m.as_str()));
-                result.currency = caps.get(2).map(|m| normalize_currency(m.as_str()));
+            if let Some(span) = crate::extraction::money::primary_amount(body) {
+                result.amount_minor = Some(span.minor);
+                result.currency = Some(span.currency.to_string());
             }
 
             let credit_re = GENERIC_CREDIT_DIRECTION_RE.get_or_init(|| {
@@ -1788,14 +1727,9 @@ impl Layer5CrossrefLayer {
     ) -> Option<ExtractionResult> {
         let anchor_date = anchor_date?;
 
-        let (prefix_re, suffix_re) = generic_currency_amount_regexes();
         let ref_re = GENERIC_REF_RE.get_or_init(|| Regex::new(r"\b(\d{12})\b").unwrap());
 
-        let amount_minor = prefix_re
-            .captures(body)
-            .and_then(|c| c.get(2))
-            .or_else(|| suffix_re.captures(body).and_then(|c| c.get(1)))
-            .and_then(|m| parse_amount(m.as_str()));
+        let amount_minor = crate::extraction::money::primary_amount(body).map(|a| a.minor);
         let reference_id = ref_re
             .captures(body)
             .and_then(|c| c.get(1))
@@ -1975,18 +1909,7 @@ enum AmountAgreement {
 /// Three outcomes, not two: finding no amount is inconclusive rather than
 /// disagreement, since many messages state the amount only once.
 fn cross_check_amount(body: &str, claimed_amount_minor: i64) -> AmountAgreement {
-    let (prefix_re, suffix_re) = generic_currency_amount_regexes();
-
-    let independent_amount = prefix_re
-        .captures(body)
-        .and_then(|c| c.get(2))
-        .and_then(|m| parse_amount(m.as_str()))
-        .or_else(|| {
-            suffix_re
-                .captures(body)
-                .and_then(|c| c.get(1))
-                .and_then(|m| parse_amount(m.as_str()))
-        });
+    let independent_amount = crate::extraction::money::primary_amount(body).map(|a| a.minor);
 
     match independent_amount {
         None => AmountAgreement::Inconclusive,

@@ -104,13 +104,13 @@ fn amount_regexes() -> (&'static Regex, &'static Regex) {
     let words = r"rs\.?|inr|usd|eur|gbp|jpy|aed|sgd|aud|cad|chf|hkd|thb|myr|nzd";
     let prefix = PREFIX.get_or_init(|| {
         Regex::new(&format!(
-            r"(?i)(?:\b(?:{words})|[₹$€£¥])[ \u{{a0}}]*(?:[:-][ \u{{a0}}]*)?(?P<fig>{FIGURE})"
+            r"(?i)(?:\b(?:{words})|[₹$€£¥])\s*(?:[:-]\s*)?(?P<fig>{FIGURE})"
         ))
         .unwrap()
     });
     let suffix = SUFFIX.get_or_init(|| {
         Regex::new(&format!(
-            r"(?i)(?P<fig>{FIGURE})[ \u{{a0}}]*(?:/-[ \u{{a0}}]*)?(?P<cur>(?:{words})\b|[₹$€£¥])"
+            r"(?i)(?P<fig>{FIGURE})\s*(?:/-\s*)?(?P<cur>(?:{words})\b|[₹$€£¥])"
         ))
         .unwrap()
     });
@@ -252,6 +252,7 @@ mod tests {
             ("¥1500 charged", 150_000, "JPY", true),
             ("AED 250.00", 25_000, "AED", true),
             ("sgd 3.5", 350, "SGD", true),
+            ("Amount\nINR\n500.00", 50_000, "INR", true),
         ];
         for (text, minor, currency, prefixed) in cases {
             let span = primary_amount(text).unwrap_or_else(|| panic!("no amount in {text:?}"));
@@ -272,6 +273,7 @@ mod tests {
     #[test]
     fn words_merely_containing_a_currency_code_are_not_markers() {
         assert!(find_amounts("Cars 2024 and Paused 300").is_empty());
+        assert!(find_amounts("Cards 1234 and Rewards 500 are active").is_empty());
     }
 
     #[test]

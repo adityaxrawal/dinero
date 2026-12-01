@@ -2576,20 +2576,15 @@ async fn a_learned_last4_rule_capturing_no_digits_is_dropped() {
 
 #[test]
 fn test_currency_amount_regex_ignores_rs_inside_a_word() {
-    let (prefix_re, _) = generic_currency_amount_regexes();
-    let caps = prefix_re
-        .captures("Your Rewards 500 points. Rs 250.00 debited at Zomato.")
-        .expect("the real amount must still match");
+    use crate::extraction::money::{find_amounts, primary_amount};
     assert_eq!(
-        parse_amount(caps.get(2).unwrap().as_str()),
+        primary_amount("Your Rewards 500 points. Rs 250.00 debited at Zomato.").map(|a| a.minor),
         Some(25000),
         "unanchored, `rs` matches inside \"Rewards\" and a loyalty balance \
              becomes the transaction amount"
     );
     assert!(
-        prefix_re
-            .captures("Cards 1234 and 5678 are active.")
-            .is_none(),
+        find_amounts("Cards 1234 and 5678 are active.").is_empty(),
         "a card number is not an amount"
     );
 }
