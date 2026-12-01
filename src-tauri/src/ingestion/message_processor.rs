@@ -363,10 +363,10 @@ impl MessageProcessor {
         let metadata_subject = Self::header_value(&metadata_msg, "subject");
         let metadata_snippet = metadata_msg.snippet.clone().unwrap_or_default();
         let fast_class = ContentClassifier::classify(&metadata_subject, &metadata_snippet);
-        if !Self::content_class_may_be_transactional(&fast_class) {
+        if !Self::gate2a_needs_full_body(&fast_class) {
             crate::ingestion::gmail_telemetry::gmail_telemetry().record_gate_rejection("gate2a");
             let reason = format!("gate2a_reject_{:?}", fast_class);
-            if !matches!(fast_class, ContentClass::Noise | ContentClass::Unknown) {
+            if !matches!(fast_class, ContentClass::Noise) {
                 Self::log_rejection(pool, scan_batcher, message_id, &reason).await?;
             }
             Self::record_skipped(
@@ -1239,6 +1239,15 @@ impl MessageProcessor {
     }
 
     /// Whether a content class could plausibly describe a transaction.
+    /// Whether gate 2a must fetch the full body rather than reject on the
+    /// subject and Gmail snippet alone. The snippet is cut at ~200 characters,
+    /// often before the verb ("Rs.91.54 has been" -- scan verification
+    /// 2026-12-01), so Unknown means "cannot tell yet", never "not a
+    /// transaction". Only a positive non-transaction class is rejected here.
+    pub(crate) fn gate2a_needs_full_body(class: &ContentClass) -> bool {
+        Self::content_class_may_be_transactional(class) || matches!(class, ContentClass::Unknown)
+    }
+
     fn content_class_may_be_transactional(class: &ContentClass) -> bool {
         matches!(
             class,
