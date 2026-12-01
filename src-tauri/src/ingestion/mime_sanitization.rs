@@ -165,6 +165,7 @@ fn push_pdf_attachment(
 
 /// Normalises plain text for parsing.
 pub fn sanitize_plain_text(text: &str) -> String {
+    let text = normalize_invisible_characters(text);
     let lines: Vec<&str> = text.lines().collect();
     let mut sanitized = Vec::new();
 
@@ -183,6 +184,64 @@ pub fn sanitize_plain_text(text: &str) -> String {
     result = re.replace_all(&result, "\n\n").to_string();
 
     result.trim().to_string()
+}
+
+/// Drops invisible format characters and turns unusual spaces into plain ones.
+///
+/// Banks pad mail with zero-width characters -- Slice writes
+/// "₹10,\u{200c}50,\u{200c}000" -- and every parser downstream (templates,
+/// regex, the LLM grounding check) then sees a broken number: the 2026-12-01
+/// scan read ₹10,50,000 as ₹10. Doing it once here covers every layer.
+fn normalize_invisible_characters(text: &str) -> String {
+    text.chars()
+        .filter_map(|c| match c {
+            // Zero-width / joiner / direction marks, soft hyphen, BOM,
+            // combining grapheme joiner, variation selectors, tag characters.
+            '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}' => None,
+            // No-break, narrow, thin and other fixed-width spaces.
+            '\u{00A0}' | '\u{2000}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}' => {
+                Some(' ')
+            }
+            c => Some(c),
+        })
+        .collect()
+}
+
+/// Decodes numeric character references (`&#8377;`, `&#x20B9;`) and the
+/// named invisible ones; unknown or invalid references are left as written.
+fn decode_numeric_entities(text: &str) -> String {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(?i)&#(x[0-9a-f]{1,6}|[0-9]{1,7});|&(zwnj|zwj|shy|nbsp);").unwrap()
+    });
+    re.replace_all(text, |c: &regex::Captures| {
+        if let Some(name) = c.get(2) {
+            return match name.as_str().to_ascii_lowercase().as_str() {
+                "nbsp" => " ".to_string(),
+                _ => String::new(),
+            };
+        }
+        let n = &c[1];
+        let code = if let Some(hex) = n.strip_prefix(['x', 'X']) {
+            u32::from_str_radix(hex, 16).ok()
+        } else {
+            n.parse::<u32>().ok()
+        };
+        code.and_then(char::from_u32)
+            .map(String::from)
+            .unwrap_or_else(|| c[0].to_string())
+    })
+    .into_owned()
 }
 
 /// Strips markup from HTML, leaving text for extraction.
@@ -210,6 +269,7 @@ pub fn sanitize_html(html: &str) -> String {
     text = text.replace("&gt;", ">");
     text = text.replace("&quot;", "\"");
     text = text.replace("&#39;", "'");
+    text = decode_numeric_entities(&text);
 
     sanitize_plain_text(&text)
 }

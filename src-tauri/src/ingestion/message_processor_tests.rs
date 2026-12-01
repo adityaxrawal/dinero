@@ -436,12 +436,12 @@ async fn test_gate2a_rejects_marketing_subject_without_full_fetch() {
             serde_json::json!({
                 "id": "msg1",
                 "threadId": "t1",
-                "snippet": "We've updated our terms. No action needed from you.",
+                "snippet": "Shop on Flipkart this festive season and save more with your card.",
                 "payload": {
                     "mimeType": "multipart/mixed",
                     "headers": [
                         {"name": "From", "value": "\"HDFC Bank\" <alerts@hdfcbank.net>"},
-                        {"name": "Subject", "value": "Updated Privacy Policy"}
+                        {"name": "Subject", "value": "Exclusive cashback offer for you"}
                     ]
                 }
             })
@@ -1199,4 +1199,30 @@ async fn test_balance_update_records_balance_on_the_matching_account_only() {
     assert_eq!(balance, 1_234_500);
     assert_eq!(txns, 0, "a balance update must never create a transaction");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// Scan verification 2026-12-01: the fast check only sees subject + a cut-off
+// snippet. Unknown there means "cannot tell yet", so the full body is read;
+// only a positive non-transaction class is rejected without it.
+#[test]
+fn gate2a_reads_the_body_of_unknown_and_rejects_only_known_noise() {
+    use crate::ingestion::content_classifier::ContentClass;
+    assert!(MessageProcessor::gate2a_needs_full_body(
+        &ContentClass::Unknown
+    ));
+    assert!(MessageProcessor::gate2a_needs_full_body(
+        &ContentClass::TransactionAlert
+    ));
+    for class in [
+        ContentClass::Otp,
+        ContentClass::Marketing,
+        ContentClass::Kyc,
+        ContentClass::Reminder,
+        ContentClass::Noise,
+    ] {
+        assert!(
+            !MessageProcessor::gate2a_needs_full_body(&class),
+            "{class:?}"
+        );
+    }
 }

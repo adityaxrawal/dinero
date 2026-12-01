@@ -300,3 +300,21 @@ fn test_idfc_e_mandate_set_is_a_registration() {
     );
     assert_eq!(class, ContentClass::MandateRegistration);
 }
+
+// Scan verification 2026-12-01: Gmail's snippet of an HDFC RuPay-credit-card
+// UPI alert stops before the verb, so the fast check sees Unknown; the full
+// body is a plain transaction alert. Unknown must therefore reach the body read.
+#[test]
+fn hdfc_rupay_upi_alert_is_unknown_from_snippet_but_a_transaction_from_body() {
+    let subject = "❗  You have done a UPI txn. Check details!";
+    let snippet = "Dear Customer, Greetings from HDFC Bank! We're sharing this alert to help you quickly check a recent UPI transaction made using your RuPay Credit Card. Transaction Details: Rs.91.54 has been";
+    let body = "Dear Customer, Greetings from HDFC Bank! We're sharing this alert to help you quickly check a recent UPI transaction made using your RuPay Credit Card. Transaction Details: Rs.91.54 has been debited from your HDFC Bank RuPay Credit Card XX0614 to VPA swiggy@icici SWIGGY on 06-09-26. Your UPI transaction reference number is 524912345678.";
+    assert_eq!(
+        ContentClassifier::classify(subject, snippet),
+        ContentClass::Unknown
+    );
+    assert_eq!(
+        ContentClassifier::classify(subject, body),
+        ContentClass::TransactionAlert
+    );
+}
