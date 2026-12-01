@@ -423,6 +423,24 @@ impl ContentClassifier {
         ContentClass::Unknown
     }
 
+    /// Whether the message names an amount and one of the user's instruments
+    /// (a card, an account, a VPA or a bank rail / reference). Used to keep an
+    /// `Unknown` message out of the skip pile: a skip needs positive evidence
+    /// (invariant I1, owner decision D3), and wording no verb list knows ("Thank
+    /// you for using your credit card XX3825 for INR 379 at ...") is still a
+    /// transaction. Downstream gates decide; the worst case is a review entry.
+    pub fn has_money_signal(subject: &str, body: &str) -> bool {
+        static MARKER: OnceLock<Regex> = OnceLock::new();
+        let marker = MARKER.get_or_init(|| {
+            Regex::new(
+                r"(?i)\b(?:card|a/c|acct|account|vpa|upi|imps|neft|rtgs|utr)\b|[x*]{2,}\d{3,4}\b",
+            )
+            .unwrap()
+        });
+        let content = format!("{subject} {body}");
+        has_amount_pattern(&content) && marker.is_match(&content)
+    }
+
     /// Whether every phrase `classify` accepts can be reached by the rescue query.
     ///
     /// Exposed for the scan-query test: Gmail ANDs the words inside

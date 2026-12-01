@@ -318,3 +318,34 @@ fn hdfc_rupay_upi_alert_is_unknown_from_snippet_but_a_transaction_from_body() {
         ContentClass::TransactionAlert
     );
 }
+
+/// Invariant I1 / owner decision D3: a skip needs positive evidence. An
+/// Unknown email that names an amount and one of the user's instruments may
+/// be a transaction in wording no verb list knows ("Thank you for using your
+/// credit card XX3825 for INR 379 at ...").
+#[test]
+fn money_signal_needs_an_amount_and_an_instrument_marker() {
+    let yes = [
+        (
+            "Alert",
+            "Thank you for using your HDFC Bank Credit Card ending 4321 for Rs 1,250.00 at AMAZON.",
+        ),
+        (
+            "Update",
+            "Your RTGS of ₹10,50,000 to account XXXX7788 is successful.",
+        ),
+        ("Info", "INR 499 on card XX1234 at NETFLIX"),
+        ("UPI", "Rs 120 to VPA shop@okaxis"),
+    ];
+    for (s, b) in yes {
+        assert!(ContentClassifier::has_money_signal(s, b), "{b}");
+    }
+    let no = [
+        ("Welcome", "Thank you for using Axis Bank NetBanking."),
+        ("Hello", "Get Rs 500 cashback on your next order!"),
+        ("Card delivered", "Your new credit card has been delivered."),
+    ];
+    for (s, b) in no {
+        assert!(!ContentClassifier::has_money_signal(s, b), "{b}");
+    }
+}

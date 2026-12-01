@@ -471,7 +471,19 @@ impl MessageProcessor {
         if let Some(extracted) = extracted_opt {
             let body_text = body_string.as_str();
 
-            let content_class = ContentClassifier::classify(&subject, body_text);
+            let content_class = match ContentClassifier::classify(&subject, body_text) {
+                // Unknown is a lack of evidence, not evidence of "not a
+                // transaction" (I1, D3). With an amount and an instrument
+                // named, the ladder and gate 3 decide; at worst it is
+                // reviewed, or the local AI says it is not a transaction.
+                ContentClass::Unknown
+                    if ContentClassifier::has_money_signal(&subject, body_text) =>
+                {
+                    trace.info("  ↳ ℹ️ Gate 2: no known transaction wording, but an amount and an instrument are named. Extracting.");
+                    ContentClass::TransactionAlert
+                }
+                other => other,
+            };
 
             match content_class {
                 ContentClass::Otp
