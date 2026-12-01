@@ -58,6 +58,17 @@ pub struct ExtractionResult {
     pub event_time_date_only: bool,
     pub date_cross_check_flag: Option<String>,
     pub channel: Option<String>,
+    /// Who the money went to or came from (plan F3): merchant, person,
+    /// own_account, bank, government, employer or unknown. Set by
+    /// `counterparty::annotate`, never guessed.
+    #[serde(default)]
+    pub counterparty_kind: Option<String>,
+    /// The other party's VPA, as printed.
+    #[serde(default)]
+    pub counterparty_vpa: Option<String>,
+    /// The other party's (masked) account, as printed: never the user's.
+    #[serde(default)]
+    pub counterparty_account: Option<String>,
     /// Display label for a counterparty the message has no span for
     /// ("Internal Transfer (A/c 1527)", "Balance Update"). `merchant_raw` only
     /// ever holds text found in the source (audit A-6); the label is stored as
@@ -798,18 +809,25 @@ fn moves_money_between_own_funds(body: &str) -> bool {
         .is_some_and(|c| c[1].eq_ignore_ascii_case(&c[2]))
 }
 
-/// Infers the payment channel -- UPI, card, NEFT, ATM and so on.
-///
-/// Uses both the message text and what extraction already established, since the
-/// presence of a VPA or a card identifier is itself strong evidence of channel.
-pub(crate) fn detect_channel(obs: &ExtractionResult, body: &str) -> Option<String> {
+/// Wording that says money moved between the user's own funds: "credited to
+/// the account ending NN", a Pot move, a card-bill payment, or a UPI payment to
+/// the payer's own VPA.
+pub(crate) fn is_own_funds_move(body: &str) -> bool {
     let internal_transfer_re = INTERNAL_TRANSFER_RE.get_or_init(|| {
         Regex::new(
             r"(?i)credited\s+to\s+(?:the\s+)?account\s+(?:no\.?|number)?\s*(?:ending|no\.?)?\s*[Xx*\-.\s]*\d{2,}",
         )
         .unwrap()
     });
-    if internal_transfer_re.is_match(body) || moves_money_between_own_funds(body) {
+    internal_transfer_re.is_match(body) || moves_money_between_own_funds(body)
+}
+
+/// Infers the payment channel -- UPI, card, NEFT, ATM and so on.
+///
+/// Uses both the message text and what extraction already established, since the
+/// presence of a VPA or a card identifier is itself strong evidence of channel.
+pub(crate) fn detect_channel(obs: &ExtractionResult, body: &str) -> Option<String> {
+    if is_own_funds_move(body) {
         return Some("internal_transfer".to_string());
     }
 
@@ -863,8 +881,6 @@ pub(crate) fn detect_channel(obs: &ExtractionResult, body: &str) -> Option<Strin
     None
 }
 
-/// Largest amount accepted, in minor units.
-///
 /// Parses a captured amount into minor units with the shared grammar (F1).
 fn parse_amount(s: &str) -> Option<i64> {
     crate::extraction::money::parse_amount_minor(s)
@@ -2064,6 +2080,7 @@ async fn finalize_result(
     obs.original_currency = obs.original_currency.take().or(fx.original_currency);
     obs.exchange_rate = obs.exchange_rate.take().or(fx.exchange_rate);
     obs.channel = obs.channel.take().or_else(|| detect_channel(obs, body));
+    crate::extraction::counterparty::annotate(obs, body);
     apply_amount_cross_check(obs, body);
     apply_date_cross_check(obs, internal_date);
 }

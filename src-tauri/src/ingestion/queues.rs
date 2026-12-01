@@ -897,6 +897,7 @@ async fn process_layer6_job(
                 &job.body_text,
             );
             enriched.channel = crate::extraction::ladder::detect_channel(&enriched, &job.body_text);
+            crate::extraction::counterparty::annotate(&mut enriched, &job.body_text);
 
             let confirmed = enriched.clone();
             // The model has answered; a failed write must not throw that away

@@ -14,6 +14,7 @@
 //! covers more over time.
 pub mod benchmark;
 pub mod classifier;
+pub mod counterparty;
 pub mod currency_handler;
 pub mod emi_detector;
 pub mod fingerprint;

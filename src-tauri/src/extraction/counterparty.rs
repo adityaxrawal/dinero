@@ -1,0 +1,485 @@
+//! Who the money went to, and over which rail (plan F3, U-05, U-08).
+//!
+//! Runs after every extraction layer, the AI included. It only reads spans the
+//! email prints: the other party's VPA and account, the kind of counterparty,
+//! and a rail from the reference number's shape when the wording names none.
+//! Anything it cannot establish stays `unknown` / `None`.
+use crate::extraction::ladder::ExtractionResult;
+use regex::Regex;
+use std::sync::OnceLock;
+
+pub const KINDS: &[&str] = &[
+    "merchant",
+    "person",
+    "own_account",
+    "bank",
+    "government",
+    "employer",
+    "unknown",
+];
+
+fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(pattern).unwrap())
+}
+
+/// Fills `counterparty_vpa`, `counterparty_account`, `counterparty_kind` and,
+/// when still empty, `channel` from the reference shape.
+pub fn annotate(obs: &mut ExtractionResult, body: &str) {
+    if obs.counterparty_vpa.is_none() {
+        obs.counterparty_vpa = counterparty_vpa(body);
+    }
+    if obs.counterparty_account.is_none() {
+        obs.counterparty_account = counterparty_account(body, obs.direction.as_deref());
+    }
+    if obs.channel.is_none() {
+        obs.channel = obs
+            .reference_id
+            .as_deref()
+            .and_then(rail_from_reference)
+            .map(str::to_string);
+    }
+    if obs.counterparty_kind.is_none() {
+        obs.counterparty_kind = Some(kind(obs, body).to_string());
+    }
+}
+
+/// The payee's / payer's VPA: "to VPA x@y", "from VPA x@y", "VPA: x@y".
+/// Fully masked handles ("VPA ********20") are not a VPA.
+fn counterparty_vpa(body: &str) -> Option<String> {
+    static VPA: OnceLock<Regex> = OnceLock::new();
+    re(
+        &VPA,
+        r"(?i)\b(?:to|from|by)\s+(?:the\s+)?vpa[:\s]+([\w.\-]+@[a-z][\w.\-]*)",
+    )
+    .captures(body)
+    .map(|c| c[1].to_lowercase())
+}
+
+/// The other party's account: "to account *6969", "beneficiary A/c ending
+/// XX5544", and on a credit "from ... account XX7788".
+fn counterparty_account(body: &str, direction: Option<&str>) -> Option<String> {
+    static TO: OnceLock<Regex> = OnceLock::new();
+    static FROM: OnceLock<Regex> = OnceLock::new();
+    let acct = r"(?:a/c|acc|acct|account)(?:\s+(?:no\.?|number|ending(?:\s+in)?|ending\s+with))?[\s:]*([Xx*]*\d{3,})";
+    let to = re(
+        &TO,
+        &format!(r"(?i)(?:\bto\s+(?:the\s+)?|beneficiary\s+(?:\w+\s+){{0,2}}?){acct}"),
+    );
+    if let Some(c) = to.captures(body) {
+        return Some(c[1].to_string());
+    }
+    if direction == Some("credit") {
+        let from = re(
+            &FROM,
+            &format!(r"(?i)\bfrom\s+(?:[A-Za-z]+\s+){{0,3}}?{acct}"),
+        );
+        return from.captures(body).map(|c| c[1].to_string());
+    }
+    None
+}
+
+/// Rail from a reference number's shape. A 12-digit RRN is shared by UPI and
+/// IMPS, so it decides nothing.
+pub fn rail_from_reference(reference: &str) -> Option<&'static str> {
+    let r = reference.trim().as_bytes();
+    let ifsc = |r: &[u8]| r.len() > 5 && r[..4].iter().all(u8::is_ascii_uppercase);
+    match r.len() {
+        16 if ifsc(r) && r[4] == b'N' => Some("neft"),
+        22 if ifsc(r) && r[4] == b'R' => Some("rtgs"),
+        _ => None,
+    }
+}
+
+const BUSINESS_MARKERS: &[&str] = &[
+    "pvt",
+    "private",
+    "ltd",
+    "limited",
+    "llp",
+    "inc",
+    "technologies",
+    "technology",
+    "retail",
+    "india",
+    "services",
+    "enterprises",
+    "solutions",
+    "stores",
+    "store",
+    "stall",
+    "shop",
+    "mart",
+    "cafe",
+    "restaurant",
+    "hotel",
+    "traders",
+    "trading",
+    "medical",
+    "pharma",
+    "pharmacy",
+    "foods",
+    "agency",
+    "agencies",
+    "centre",
+    "center",
+    "bazaar",
+    "corporation",
+    "co",
+    "company",
+    "industries",
+    "motors",
+    "fuels",
+    "petroleum",
+    "hospital",
+    "clinic",
+    "school",
+    "college",
+    "university",
+    "marketplace",
+    "internet",
+    "online",
+    "digital",
+    "networks",
+    "telecom",
+    "insurance",
+    "finance",
+    "securities",
+    "capital",
+    "subscr",
+    "subscription",
+];
+
+/// Payment-aggregator merchant names ("PYU*SWIGGY", "RAZ*ZOMATO").
+fn aggregator_prefix(name: &str) -> bool {
+    static P: OnceLock<Regex> = OnceLock::new();
+    re(&P, r"(?i)^(?:pyu|raz|rsp|cas|paytm|bpcl|ccavenue)\s*[*_\-]").is_match(name)
+}
+
+/// A VPA that belongs to a business: a payment-gateway handle or a merchant
+/// QR code.
+fn merchant_vpa(vpa: &str) -> bool {
+    let v = vpa.to_lowercase();
+    [
+        "rzp",
+        "razorpay",
+        "payu",
+        "paytmqr",
+        "bharatpe",
+        "cashfree",
+        "billdesk",
+        "ccavenue",
+        "phonepe.merchant",
+        "pinelabs",
+        "juspay",
+    ]
+    .iter()
+    .any(|m| v.contains(m))
+}
+
+fn phone_vpa(vpa: &str) -> bool {
+    static P: OnceLock<Regex> = OnceLock::new();
+    re(&P, r"^(?:\+?91)?[6-9]\d{9}@").is_match(vpa)
+}
+
+fn words(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// 2-4 alphabetic words (initials allowed) with no business marker:
+/// "M R Manoj", "PRIYA SHARMA".
+fn looks_like_personal_name(name: &str) -> bool {
+    let w = words(name);
+    (2..=4).contains(&w.len())
+        && name
+            .chars()
+            .all(|c| c.is_alphabetic() || c == ' ' || c == '.')
+        && !w.iter().any(|x| BUSINESS_MARKERS.contains(&x.as_str()))
+}
+
+/// First matching rule wins; each rule has a test below.
+fn kind(obs: &ExtractionResult, body: &str) -> &'static str {
+    static BANK: OnceLock<Regex> = OnceLock::new();
+    static GOVT: OnceLock<Regex> = OnceLock::new();
+    static SALARY: OnceLock<Regex> = OnceLock::new();
+    let name = obs.merchant_raw.as_deref().unwrap_or("");
+    let lower_body = body.to_lowercase();
+
+    // 1. Own funds: a transfer between the user's accounts, a Pot move, a
+    //    card-bill payment, or a payment to the payer's own VPA.
+    if crate::extraction::ladder::is_own_funds_move(body) {
+        return "own_account";
+    }
+    // 2. Bank charges and interest; tax.
+    let bank = re(
+        &BANK,
+        r"(?i)\b(?:interest\s+(?:credited|paid|charged)|annual\s+(?:card\s+)?fee|joining\s+fee|renewal\s+fee|late\s+payment\s+(?:fee|charges?)|finance\s+charges?|service\s+charges?|sms\s+charges?|atm\s+(?:fee|charges?)|processing\s+fee|gst\s+on\s+(?:fee|charges?|interest))\b",
+    );
+    if bank.is_match(name) || bank.is_match(&lower_body) {
+        return "bank";
+    }
+    let govt = re(
+        &GOVT,
+        r"(?i)\b(?:tds|income\s+tax|advance\s+tax|gst\s+(?:challan|payment)|cbdt|tin[-\s]?nsdl|e-?pay\s+tax)\b",
+    );
+    if govt.is_match(name) || govt.is_match(&lower_body) {
+        return "government";
+    }
+    // 3. Salary credits.
+    let salary = re(&SALARY, r"(?i)\b(?:salary|sal)\b");
+    if obs.direction.as_deref() == Some("credit")
+        && (salary.is_match(name) || salary.is_match(&lower_body))
+    {
+        return "employer";
+    }
+    // 4. Business markers, aggregators, merchant VPAs, card purchases.
+    let vpa = obs.counterparty_vpa.as_deref().unwrap_or("");
+    if words(name)
+        .iter()
+        .any(|w| BUSINESS_MARKERS.contains(&w.as_str()))
+        || aggregator_prefix(name)
+        || merchant_vpa(vpa)
+        || merchant_vpa(name)
+    {
+        return "merchant";
+    }
+    let card = matches!(
+        obs.instrument_type.as_deref(),
+        Some("credit_card" | "debit_card")
+    );
+    let card_rail = matches!(obs.channel.as_deref(), None | Some("pos" | "emi"));
+    if card && card_rail && !name.is_empty() {
+        return "merchant";
+    }
+    // 5. A phone-number VPA, or a personal name on a person-to-person rail.
+    let p2p = matches!(
+        obs.channel.as_deref(),
+        Some("upi" | "imps" | "neft" | "rtgs")
+    );
+    if phone_vpa(vpa) || (p2p && looks_like_personal_name(name)) {
+        return "person";
+    }
+    // 6. Not established.
+    "unknown"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn obs(
+        merchant: &str,
+        direction: &str,
+        instrument: Option<&str>,
+        channel: Option<&str>,
+    ) -> ExtractionResult {
+        ExtractionResult {
+            merchant_raw: (!merchant.is_empty()).then(|| merchant.to_string()),
+            direction: Some(direction.to_string()),
+            instrument_type: instrument.map(str::to_string),
+            channel: channel.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    fn kind_of(o: ExtractionResult, body: &str) -> String {
+        let mut o = o;
+        annotate(&mut o, body);
+        o.counterparty_kind.unwrap()
+    }
+
+    #[test]
+    fn own_funds_moves_are_own_account() {
+        let body = "Payment of Rs 6,283.00 was received on your HDFC Bank Credit Card ending 4321.";
+        assert_eq!(
+            kind_of(obs("", "credit", Some("credit_card"), None), body),
+            "own_account"
+        );
+        let body = "Rs.25000.00 has been credited to the account ending xxxx5544 via IMPS.";
+        assert_eq!(
+            kind_of(obs("", "debit", None, Some("imps")), body),
+            "own_account"
+        );
+    }
+
+    #[test]
+    fn charges_interest_and_tax() {
+        assert_eq!(
+            kind_of(
+                obs("Annual Card Fee", "debit", Some("credit_card"), None),
+                "Rs 100 debited towards Annual Card Fee"
+            ),
+            "bank"
+        );
+        assert_eq!(
+            kind_of(
+                obs("", "credit", None, None),
+                "Interest credited Rs 312.00 to a/c XX7788"
+            ),
+            "bank"
+        );
+        assert_eq!(
+            kind_of(
+                obs("CBDT TAX PAYMENT", "debit", None, Some("neft")),
+                "Rs 5000 paid to CBDT for Advance Tax"
+            ),
+            "government"
+        );
+    }
+
+    #[test]
+    fn salary_credit_is_employer_but_a_salary_debit_is_not() {
+        assert_eq!(
+            kind_of(
+                obs("ACME SAL NOV", "credit", None, Some("neft")),
+                "Rs 90,000 credited by NEFT ACME SAL NOV"
+            ),
+            "employer"
+        );
+        assert_ne!(
+            kind_of(
+                obs("ACME SAL NOV", "debit", None, Some("neft")),
+                "Rs 90,000 debited ACME SAL NOV"
+            ),
+            "employer"
+        );
+    }
+
+    #[test]
+    fn merchants_by_marker_aggregator_vpa_or_card_purchase() {
+        assert_eq!(
+            kind_of(obs("SWIGGY PVT LTD", "debit", None, Some("upi")), ""),
+            "merchant"
+        );
+        assert_eq!(
+            kind_of(obs("PYU*SWIGGY", "debit", Some("credit_card"), None), ""),
+            "merchant"
+        );
+        assert_eq!(
+            kind_of(
+                obs("ZEPTO", "debit", None, Some("upi")),
+                "Rs 91 to VPA zepto.payu@hdfcbank ZEPTO"
+            ),
+            "merchant"
+        );
+        assert_eq!(
+            kind_of(
+                obs("AMAZON", "debit", Some("credit_card"), None),
+                "Rs 1,250 spent at AMAZON"
+            ),
+            "merchant"
+        );
+    }
+
+    #[test]
+    fn people_by_phone_vpa_or_personal_name_on_a_p2p_rail() {
+        assert_eq!(
+            kind_of(obs("M R Manoj", "debit", None, Some("upi")), ""),
+            "person"
+        );
+        assert_eq!(
+            kind_of(obs("PRIYA SHARMA", "credit", None, Some("upi")), ""),
+            "person"
+        );
+        assert_eq!(
+            kind_of(
+                obs("CHAI", "debit", None, Some("upi")),
+                "Rs 20 to VPA 9876543210@ybl"
+            ),
+            "person"
+        );
+    }
+
+    #[test]
+    fn otherwise_unknown_never_guessed() {
+        // One word on UPI could be a shop or a person.
+        assert_eq!(
+            kind_of(obs("BIGBASKET", "debit", None, Some("upi")), ""),
+            "unknown"
+        );
+        // A shop name with a business word is not a person.
+        assert_eq!(
+            kind_of(obs("SURESH TEA STALL", "debit", None, Some("upi")), ""),
+            "merchant"
+        );
+        assert_eq!(
+            kind_of(obs("", "debit", None, None), "Rs 120 debited"),
+            "unknown"
+        );
+    }
+
+    #[test]
+    fn counterparty_spans_are_read_from_the_email() {
+        let mut o = obs("", "debit", None, Some("upi"));
+        annotate(
+            &mut o,
+            "Rs.25000.00 has been debited from account 7788 to account *5544 on 03-11-26.",
+        );
+        assert_eq!(o.counterparty_account.as_deref(), Some("*5544"));
+
+        let mut o = obs("", "debit", None, Some("rtgs"));
+        annotate(
+            &mut o,
+            "RTGS of Rs.2,00,000.00. Credited to beneficiary A/c ending XX5544 with NESF.",
+        );
+        assert_eq!(o.counterparty_account.as_deref(), Some("XX5544"));
+
+        let mut o = obs("", "credit", None, Some("imps"));
+        annotate(
+            &mut o,
+            "₹98,775.27 credited to your slice account via IMPS from HDFC BANK account XX7788.",
+        );
+        assert_eq!(o.counterparty_account.as_deref(), Some("XX7788"));
+
+        let mut o = obs("RAMESH KUMAR", "debit", None, Some("upi"));
+        annotate(
+            &mut o,
+            "Rs.450.00 has been debited from account 7788 to VPA chaiwala@okaxis RAMESH KUMAR",
+        );
+        assert_eq!(o.counterparty_vpa.as_deref(), Some("chaiwala@okaxis"));
+
+        let mut o = obs("", "debit", None, Some("upi"));
+        annotate(
+            &mut o,
+            "debited from your account ending in 7788 to VPA ********20 on 18-11-26",
+        );
+        assert_eq!(
+            o.counterparty_vpa, None,
+            "a fully masked handle is not a VPA"
+        );
+    }
+
+    #[test]
+    fn the_users_own_account_is_never_the_counterparty() {
+        let mut o = obs("", "debit", None, Some("upi"));
+        annotate(
+            &mut o,
+            "Rs.450.00 has been debited from account 7788 to VPA shop@okaxis SHOP",
+        );
+        assert_eq!(o.counterparty_account, None);
+    }
+
+    #[test]
+    fn rail_from_reference_shape() {
+        assert_eq!(rail_from_reference("HDFCR52026102777158293"), Some("rtgs"));
+        assert_eq!(rail_from_reference("NESFR22026102300000144"), Some("rtgs"));
+        assert_eq!(
+            rail_from_reference("SBIN226274000123"),
+            None,
+            "SBIN2... has no N at position 5"
+        );
+        assert_eq!(
+            rail_from_reference("HDFCN52026102712345"),
+            None,
+            "wrong length"
+        );
+        assert_eq!(rail_from_reference("UTIBN52026102712"), Some("neft"));
+        assert_eq!(
+            rail_from_reference("633463791997"),
+            None,
+            "12-digit RRN is UPI or IMPS"
+        );
+    }
+}
