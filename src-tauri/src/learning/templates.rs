@@ -1,0 +1,345 @@
+//! Learns bank templates from trusted results (plan F5.2, F5.5, F5.6).
+//!
+//! Every trusted result teaches, with no drift precondition (U-09):
+//! - it is evidence for or against each live template of the bank that
+//!   matches the same email (agreement or disagreement);
+//! - a grounded AI answer or a user correction is also stored as an example
+//!   of the email's cluster, and once a cluster has three examples and no
+//!   template, one is synthesised and starts in shadow.
+//!
+//! Lifecycle: `shadow` never books; three agreements with no disagreement make
+//! it `active`; twenty make it `trusted`; any disagreement makes it `flagged`
+//! (never booked from again). A template's confidence is the lower bound of
+//! its agreement record, so it books only once its own evidence clears the
+//! ledger floor.
+use crate::db::templates as store;
+use crate::extraction::ladder::{
+    apply_pattern, compile_pattern, BankPatternTemplate, ExtractionResult,
+};
+use crate::extraction::template_synthesis::{agrees, synthesise};
+use anyhow::Result;
+use rusqlite::{params, Connection};
+
+/// Agreements that make a shadow template active.
+pub const ACTIVE_AFTER: i64 = 3;
+/// Agreements that make an active template trusted.
+pub const TRUSTED_AFTER: i64 = 20;
+
+/// Wilson score lower bound with z = 1. With z = 1, three agreements and no
+/// disagreement give exactly 0.75, the ledger floor, matching the plan's
+/// "active after 3"; the 95% bound (z = 1.96) would need twelve.
+pub fn wilson_lower(agreements: i64, disagreements: i64) -> f64 {
+    let n = (agreements + disagreements) as f64;
+    if n == 0.0 {
+        return 0.0;
+    }
+    let p = agreements as f64 / n;
+    let z2 = 1.0;
+    (p + z2 / (2.0 * n) - (p * (1.0 - p) / n + z2 / (4.0 * n * n)).sqrt()) / (1.0 + z2 / n)
+}
+
+/// Where a trusted result came from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Source {
+    /// Booked by a template (bundled or learned): evidence only.
+    Template,
+    /// A grounded AI answer that was booked.
+    Llm,
+    /// A user confirmation or correction.
+    User,
+}
+
+impl Source {
+    fn as_str(self) -> &'static str {
+        match self {
+            Source::Template => "template",
+            Source::Llm => "llm",
+            Source::User => "user",
+        }
+    }
+}
+
+/// Learns from one trusted result. `producer` is the learned template that
+/// produced it, which is not evidence for itself.
+pub fn learn(
+    conn: &Connection,
+    bank: &str,
+    body: &str,
+    trusted: &ExtractionResult,
+    observation_id: Option<&str>,
+    source: Source,
+    producer: Option<&str>,
+) -> Result<()> {
+    let labels = store::Labels::from_result(trusted);
+    if labels.amount_minor.is_none() || labels.direction.is_none() {
+        return Ok(());
+    }
+    let names: Vec<&str> = labels.merchant.as_deref().into_iter().collect();
+    let cluster = store::assign_cluster(conn, bank, body, &names)?;
+
+    for t in store::live_templates(conn, bank)? {
+        if Some(t.id.as_str()) == producer || t.status == "flagged" {
+            continue;
+        }
+        let Some(compiled) = compiled(&t) else {
+            continue;
+        };
+        if let Some(r) = apply_pattern(&compiled, body) {
+            record_outcome(conn, &t, agrees(&r, &labels))?;
+        }
+    }
+
+    if source == Source::Template {
+        return Ok(());
+    }
+    let count = store::add_example(
+        conn,
+        &cluster,
+        observation_id,
+        source.as_str(),
+        body,
+        &labels,
+    )?;
+    if count < crate::extraction::template_synthesis::MIN_EXAMPLES as i64
+        || store::template_for_cluster(conn, &cluster)?.is_some()
+    {
+        return Ok(());
+    }
+    let examples = store::examples(conn, &cluster)?;
+    let Some(pattern) = synthesise(bank, &examples) else {
+        return Ok(());
+    };
+    // F5.4 negative check: it must not match another cluster's examples.
+    if matches_other_clusters(conn, bank, &cluster, &pattern)? {
+        return Ok(());
+    }
+    store::insert_learned(conn, &cluster, bank, &serde_json::to_string(&pattern)?)?;
+    Ok(())
+}
+
+fn compiled(t: &store::LearnedTemplate) -> Option<crate::extraction::ladder::CompiledBankPattern> {
+    let p: BankPatternTemplate = serde_json::from_str(&t.pattern_json).ok()?;
+    compile_pattern(p).ok()
+}
+
+fn matches_other_clusters(
+    conn: &Connection,
+    bank: &str,
+    cluster: &str,
+    pattern: &BankPatternTemplate,
+) -> Result<bool> {
+    let Ok(compiled) = compile_pattern(pattern.clone()) else {
+        return Ok(true);
+    };
+    let mut stmt = conn.prepare(
+        "SELECT e.body FROM template_examples e JOIN template_clusters c ON c.id = e.cluster_id
+         WHERE c.bank_name = ?1 AND c.id != ?2",
+    )?;
+    let bodies = stmt.query_map(params![bank, cluster], |r| r.get::<_, String>(0))?;
+    for body in bodies {
+        if compiled.regex.is_match(&body?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Records one agreement or disagreement and moves the template along its
+/// lifecycle.
+pub fn record_outcome(conn: &Connection, t: &store::LearnedTemplate, agree: bool) -> Result<()> {
+    let (agreements, disagreements) = if agree {
+        (t.agreements + 1, t.disagreements)
+    } else {
+        (t.agreements, t.disagreements + 1)
+    };
+    let status = match t.status.as_str() {
+        _ if disagreements > 0 => "flagged",
+        "shadow" if agreements >= ACTIVE_AFTER => "active",
+        "active" if agreements >= TRUSTED_AFTER => "trusted",
+        s => s,
+    };
+    conn.execute(
+        "UPDATE learned_templates SET agreements = ?2, disagreements = ?3, status = ?4,
+                last_matched_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?1",
+        params![t.id, agreements, disagreements, status],
+    )?;
+    if status != t.status {
+        crate::db::audit_log::insert(
+            conn,
+            &crate::db::audit_log::AuditLogRow {
+                id: uuid::Uuid::new_v4().to_string(),
+                actor_type: Some("system".to_string()),
+                actor_id: Some("template_learning".to_string()),
+                action: Some("template_status_changed".to_string()),
+                resource_type: Some("learned_template".to_string()),
+                resource_id: Some(t.id.clone()),
+                before_json: Some(serde_json::json!({ "status": t.status })),
+                after_json: Some(serde_json::json!({ "status": status })),
+                created_at: chrono::Utc::now(),
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// Runs a bank's active and trusted templates over an email (the ladder's
+/// learned-template layer). The result carries the template's id in
+/// `parser_version` and its evidence as confidence.
+pub fn extract(conn: &Connection, bank: &str, body: &str) -> Result<Option<ExtractionResult>> {
+    let mut first: Option<ExtractionResult> = None;
+    for t in store::live_templates(conn, bank)? {
+        if !matches!(t.status.as_str(), "active" | "trusted") {
+            continue;
+        }
+        let Some(compiled) = compiled(&t) else {
+            continue;
+        };
+        let Some(mut r) = apply_pattern(&compiled, body) else {
+            continue;
+        };
+        r.extraction_method = "learned_template".to_string();
+        r.parser_version = Some(t.id.clone());
+        r.confidence_score = Some(wilson_lower(t.agreements, t.disagreements));
+        if r.is_valid() {
+            return Ok(Some(r));
+        }
+        first.get_or_insert(r);
+    }
+    Ok(first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn result(amount: i64, merchant: &str) -> ExtractionResult {
+        ExtractionResult {
+            amount_minor: Some(amount),
+            currency: Some("INR".into()),
+            direction: Some("debit".into()),
+            merchant_raw: Some(merchant.into()),
+            masked_identifier: Some("4691".into()),
+            instrument_type: Some("bank_account".into()),
+            ..Default::default()
+        }
+    }
+
+    fn email(amount: &str, merchant: &str, day: u32) -> String {
+        format!("Dear Customer, Rs.{amount} has been debited from your HDFC Bank account ending in 4691 to {merchant} on {day:02}-11-26. UPI Ref 6301122334{day:02}. Not you? Call 18002586161.")
+    }
+
+    #[test]
+    fn the_confidence_bound_reaches_the_floor_at_three_clean_agreements() {
+        assert_eq!(wilson_lower(0, 0), 0.0);
+        assert!(wilson_lower(2, 0) < 0.75);
+        assert!((wilson_lower(3, 0) - 0.75).abs() < 1e-9);
+        assert!(wilson_lower(20, 1) > 0.85);
+        assert!(wilson_lower(3, 1) < 0.75);
+    }
+
+    /// U-09 end to end: three AI answers teach a template, three more
+    /// agreements activate it, and it then reads the email with no AI.
+    #[test]
+    fn ai_answers_teach_a_template_that_then_books_on_its_own() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let teach = [
+            ("450.00", 45_000, "RAMESH KUMAR"),
+            ("1,299.00", 129_900, "BIGBASKET"),
+            ("80.00", 8_000, "T JYOSHNA"),
+        ];
+        for (i, (s, a, m)) in teach.iter().enumerate() {
+            let body = email(s, m, i as u32 + 1);
+            learn(
+                &conn,
+                "HDFC",
+                &body,
+                &result(*a, m),
+                Some(&format!("o{i}")),
+                Source::Llm,
+                None,
+            )
+            .unwrap();
+        }
+        let t = &store::live_templates(&conn, "HDFC").unwrap()[0];
+        assert_eq!(t.status, "shadow");
+        let probe = email("25,000.00", "SWIGGY", 21);
+        assert!(
+            extract(&conn, "HDFC", &probe).unwrap().is_none(),
+            "shadow never books"
+        );
+
+        for (i, (s, a, m)) in [
+            ("10.00", 1_000, "ZEPTO"),
+            ("20.00", 2_000, "OLA"),
+            ("30.00", 3_000, "UBER"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let body = email(s, m, i as u32 + 10);
+            learn(
+                &conn,
+                "HDFC",
+                &body,
+                &result(*a, m),
+                None,
+                Source::Template,
+                None,
+            )
+            .unwrap();
+        }
+        let t = &store::live_templates(&conn, "HDFC").unwrap()[0];
+        assert_eq!((t.status.as_str(), t.agreements), ("active", 3));
+
+        let r = extract(&conn, "HDFC", &probe)
+            .unwrap()
+            .expect("active template reads it");
+        assert_eq!(r.amount_minor, Some(2_500_000));
+        assert_eq!(r.merchant_raw.as_deref(), Some("SWIGGY"));
+        assert_eq!(r.extraction_method, "learned_template");
+        assert!(crate::extraction::ladder::meets_confidence_floor(
+            r.confidence_score
+        ));
+    }
+
+    #[test]
+    fn a_disagreement_flags_the_template_and_it_stops_booking() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        for (i, (s, a, m)) in [
+            ("450.00", 45_000, "RAMESH KUMAR"),
+            ("1,299.00", 129_900, "BIGBASKET"),
+            ("80.00", 8_000, "T JYOSHNA"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            learn(
+                &conn,
+                "HDFC",
+                &email(s, m, i as u32 + 1),
+                &result(*a, m),
+                Some(&format!("o{i}")),
+                Source::Llm,
+                None,
+            )
+            .unwrap();
+        }
+        // The AI says this one was ₹1 more than the template reads.
+        learn(
+            &conn,
+            "HDFC",
+            &email("50.00", "OLA", 15),
+            &result(5_001, "OLA"),
+            None,
+            Source::Llm,
+            None,
+        )
+        .unwrap();
+        let t = &store::live_templates(&conn, "HDFC").unwrap()[0];
+        assert_eq!(t.status, "flagged");
+        assert!(extract(&conn, "HDFC", &email("9.00", "X Y", 20))
+            .unwrap()
+            .is_none());
+    }
+}

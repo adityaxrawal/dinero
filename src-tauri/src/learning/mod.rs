@@ -6,3 +6,4 @@
 pub mod worker;
 
 pub use worker::{enqueue, spawn_learning_worker, FeedbackJob, LearningHandle};
+pub mod templates;

@@ -925,9 +925,25 @@ async fn process_layer6_job(
                     // A committed, grounded LLM value is the evidence pending
                     // drift rules need to be promoted or retired (M10).
                     let (bank, body) = (job.bank_name.clone(), job.body_text.clone());
+                    let observation_id = job.observation_id.clone();
                     if let Ok(conn) = pool.get().await {
                         let _ = conn
                             .interact(move |c| {
+                                // A booked AI answer passed grounding and every
+                                // guard: an example for its template (F5.2).
+                                if did_book {
+                                    if let Err(e) = crate::learning::templates::learn(
+                                        c,
+                                        &bank,
+                                        &body,
+                                        &confirmed,
+                                        Some(&observation_id),
+                                        crate::learning::templates::Source::Llm,
+                                        None,
+                                    ) {
+                                        tracing::warn!("Template learning failed: {e:#}");
+                                    }
+                                }
                                 crate::db::field_rules::shadow_evaluate_pending(
                                     c, &bank, "email", &body, &confirmed,
                                 )

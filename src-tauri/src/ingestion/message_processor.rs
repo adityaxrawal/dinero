@@ -738,6 +738,8 @@ impl MessageProcessor {
                                 Some(body_text),
                             )
                             .await;
+                            Self::learn_from_booking(pool, &current_bank_name, body_text, &obs)
+                                .await;
                             return Ok(Some(ProcessResult::TransactionAlert(
                                 extracted,
                                 Box::new(obs),
@@ -894,6 +896,37 @@ impl MessageProcessor {
         } else {
             ids.is_some().then_some(ProcessResult::SentToReview)
         })
+    }
+
+    /// A result booked by the rule layers is evidence for or against the
+    /// bank's learned templates (plan F5.2); best-effort.
+    async fn learn_from_booking(
+        pool: &Pool,
+        bank: &str,
+        body: &str,
+        obs: &crate::extraction::ladder::ExtractionResult,
+    ) {
+        let Ok(conn) = pool.get().await else { return };
+        let (bank, body, obs) = (bank.to_string(), body.to_string(), obs.clone());
+        let producer = (obs.extraction_method == "learned_template")
+            .then(|| obs.parser_version.clone())
+            .flatten();
+        let outcome = conn
+            .interact(move |c| {
+                crate::learning::templates::learn(
+                    c,
+                    &bank,
+                    &body,
+                    &obs,
+                    None,
+                    crate::learning::templates::Source::Template,
+                    producer.as_deref(),
+                )
+            })
+            .await;
+        if let Ok(Err(e)) = outcome {
+            tracing::warn!("Template learning failed: {e:#}");
+        }
     }
 
     /// Drops a merchant the email does not contain, or one too generic to be
