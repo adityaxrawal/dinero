@@ -818,10 +818,7 @@ static PAYEE_PAYER_VPA_RE: OnceLock<Regex> = OnceLock::new();
 /// (audit P3-F, P3-G): a Jupiter Pot top-up or withdrawal, or a UPI payment
 /// whose payee VPA is exactly the payer's own VPA.
 fn moves_money_between_own_funds(body: &str) -> bool {
-    let pot = POT_MOVE_RE.get_or_init(|| {
-        Regex::new(r"(?i)(?:added\s+money\s+to|taken\s+money\s+out\s+of)\s+your\s+pot").unwrap()
-    });
-    if pot.is_match(body) || is_card_bill_payment(body) {
+    if pot_move(body).is_some() || is_card_bill_payment(body) {
         return true;
     }
     let vpas = PAYEE_PAYER_VPA_RE.get_or_init(|| {
@@ -830,6 +827,16 @@ fn moves_money_between_own_funds(body: &str) -> bool {
     });
     vpas.captures(body)
         .is_some_and(|c| c[1].eq_ignore_ascii_case(&c[2]))
+}
+
+/// A Jupiter Pot move: `Some(true)` when money was added to a pot,
+/// `Some(false)` when it was taken out.
+pub(crate) fn pot_move(body: &str) -> Option<bool> {
+    let pot = POT_MOVE_RE.get_or_init(|| {
+        Regex::new(r"(?i)(added\s+money\s+to|taken\s+money\s+out\s+of)\s+your\s+pot").unwrap()
+    });
+    pot.captures(body)
+        .map(|c| c[1].to_lowercase().starts_with("added"))
 }
 
 /// Wording that says money moved between the user's own funds: "credited to

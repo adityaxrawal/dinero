@@ -41,6 +41,16 @@ pub fn annotate(obs: &mut ExtractionResult, body: &str) {
     if obs.counterparty_kind.is_none() {
         obs.counterparty_kind = Some(kind(obs, body).to_string());
     }
+    // Owner decision D9 (U-16): a Jupiter Pot move names no card or account;
+    // it is booked on a "Jupiter Pots" sub-account, from the pot's side.
+    if obs.masked_identifier.is_none() {
+        if let Some(added) = crate::extraction::ladder::pot_move(body) {
+            obs.instrument_type = Some("wallet".to_string());
+            obs.issuer_name = Some("Jupiter Pots".to_string());
+            obs.masked_identifier = Some("Pots".to_string());
+            obs.direction = Some(if added { "credit" } else { "debit" }.to_string());
+        }
+    }
 }
 
 /// What to show for a counterparty the email names only by account or VPA:
@@ -338,6 +348,28 @@ mod tests {
         // A refund is not a repayment.
         let refund = "We've received your refund request of ₹1,098.25 for the slice credit card.";
         assert!(!crate::extraction::ladder::is_card_bill_payment(refund));
+    }
+
+    /// D9 (U-16): a Pot move books on the "Jupiter Pots" sub-account, seen
+    /// from the pot: money added is a credit to it, money taken out a debit.
+    #[test]
+    fn a_pot_move_is_booked_on_the_pots_sub_account() {
+        for (body, direction) in [
+            ("Hey Aditya You've added money to your Pot. Pot Name Home trip cost Amount Added 3000.0", "credit"),
+            ("Hey Aditya You've taken money out of your Pot. Pot Name Donation Amount withdrawn 1403.0", "debit"),
+        ] {
+            let mut o = obs("Home trip cost", "debit", Some("wallet"), None);
+            annotate(&mut o, body);
+            assert_eq!(o.counterparty_kind.as_deref(), Some("own_account"));
+            assert_eq!(o.issuer_name.as_deref(), Some("Jupiter Pots"));
+            assert_eq!(o.instrument_type.as_deref(), Some("wallet"));
+            assert!(o.masked_identifier.is_some());
+            assert_eq!(o.direction.as_deref(), Some(direction), "{body}");
+        }
+        // Any other payment keeps the instrument it was read with.
+        let mut o = obs("SWIGGY", "debit", None, None);
+        annotate(&mut o, "You paid Rs 249 to SWIGGY");
+        assert_eq!(o.issuer_name, None);
     }
 
     #[test]
