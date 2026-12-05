@@ -1,7 +1,7 @@
 /**
  * Display text for a transaction's counterparty kind (plan F3).
  */
-import type { CounterpartyKind } from '@/lib/ipc';
+import type { CounterpartyKind, TransferOtherLeg } from '@/lib/ipc';
 
 /** Choices for the inspector's "Type" dropdown (D10). */
 export const COUNTERPARTY_KIND_OPTIONS: { id: CounterpartyKind; label: string }[] = [
@@ -65,4 +65,19 @@ export function counterpartyRowTag(kind: string | null | undefined): string | nu
     default:
       return null;
   }
+}
+
+/**
+ * Where a transfer between the user's accounts went or came from (plan F4),
+ * or that its other side has not been booked yet. Null for anything else.
+ */
+export function transferNote(
+  kind: string | null | undefined,
+  direction: string | null | undefined,
+  otherLeg: TransferOtherLeg | null | undefined
+): string | null {
+  if (kind !== 'own_account') return null;
+  if (!otherLeg) return 'Other side not found yet';
+  const label = otherLeg.instrument_label || 'another of your accounts';
+  return direction === 'credit' ? `Came from your ${label}` : `Went to your ${label}`;
 }

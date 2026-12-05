@@ -142,6 +142,34 @@ pub fn link(conn: &Connection, transaction_id: &str) -> Result<()> {
     Ok(())
 }
 
+/// The other leg of a linked self-transfer, for the inspector.
+#[derive(Debug, serde::Serialize, PartialEq)]
+pub struct OtherLeg {
+    pub transaction_id: String,
+    /// "Slice 5544": the account the money went to or came from.
+    pub instrument_label: String,
+}
+
+/// The other leg linked to a transaction, if any.
+pub fn other_leg(conn: &Connection, transaction_id: &str) -> Result<Option<OtherLeg>> {
+    Ok(conn
+        .query_row(
+            "SELECT o.id, TRIM(COALESCE(i.issuer_name, '') || ' ' || COALESCE(i.masked_identifier, ''))
+             FROM transactions t
+             JOIN transactions o ON o.transfer_group_id = t.transfer_group_id AND o.id != t.id
+             LEFT JOIN instruments i ON i.id = o.instrument_id
+             WHERE t.id = ?1 AND t.transfer_group_id IS NOT NULL AND o.is_deleted = 0",
+            [transaction_id],
+            |r| {
+                Ok(OtherLeg {
+                    transaction_id: r.get(0)?,
+                    instrument_label: r.get(1)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
 fn load(conn: &Connection, id: &str) -> Result<Option<Leg>> {
     Ok(conn
         .query_row(
@@ -771,6 +799,13 @@ mod tests {
         );
         let credit = canonical_of(&conn, "received");
         assert!(linked(&conn, &debit, &credit));
+        assert_eq!(
+            other_leg(&conn, &debit).unwrap(),
+            Some(OtherLeg {
+                transaction_id: credit.clone(),
+                instrument_label: "slice 5544".to_string()
+            })
+        );
         let live: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM transactions WHERE is_deleted = 0",

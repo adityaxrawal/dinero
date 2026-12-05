@@ -51,13 +51,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { COUNTERPARTY_KIND_OPTIONS, counterpartyHeading } from '@/lib/counterparty';
+import { COUNTERPARTY_KIND_OPTIONS, counterpartyHeading, transferNote } from '@/lib/counterparty';
 import type {
   CategoryRecord,
   TagRecord,
   TransactionObservation,
   CanonicalTransaction,
   CounterpartyKind,
+  TransferOtherLeg,
 } from '@/lib/ipc';
 
 type Tab = 'details' | 'evidence' | 'emi';
@@ -414,6 +415,7 @@ type TransactionForm = ReturnType<typeof useTransactionForm>;
 function DetailsPanel({
   show,
   tx,
+  otherLeg,
   form,
   categories,
   isAuditOpen,
@@ -421,12 +423,14 @@ function DetailsPanel({
 }: {
   show: boolean;
   tx: CanonicalTransaction;
+  otherLeg: TransferOtherLeg | null | undefined;
   form: TransactionForm;
   categories: CategoryRecord[];
   isAuditOpen: boolean;
   setIsAuditOpen: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
   if (!show) return null;
+  const transfer = transferNote(form.counterpartyKind, form.direction, otherLeg);
   return (
     <div
       id="panel-details"
@@ -513,6 +517,7 @@ function DetailsPanel({
                 {[tx.counterparty_vpa, tx.counterparty_account].filter(Boolean).join(' · ')}
               </p>
             )}
+            {transfer && <p className="text-[11px] text-emerald-ink/85">{transfer}</p>}
           </div>
 
           <div className="space-y-1.5">
@@ -934,6 +939,7 @@ function InspectorBody({
           <DetailsPanel
             show={activeTab === 'details'}
             tx={tx}
+            otherLeg={detail?.transfer_other_leg}
             form={form}
             categories={categories}
             isAuditOpen={isAuditOpen}

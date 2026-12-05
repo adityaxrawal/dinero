@@ -3245,6 +3245,8 @@ pub struct TransactionDetail {
     pub transaction: crate::db::transactions::TransactionsRow,
     pub observations: Vec<crate::db::transaction_observations::TransactionObservationsRow>,
     pub match_decisions: Vec<crate::db::match_decisions::MatchDecisionsRow>,
+    /// The other leg when this is a linked self-transfer (plan F4).
+    pub transfer_other_leg: Option<crate::reconciliation::transfers::OtherLeg>,
 }
 
 #[tauri::command]
@@ -3273,10 +3275,13 @@ pub async fn transactions_get(
                 match_decisions.extend(decisions);
             }
         }
+        let transfer_other_leg = crate::reconciliation::transfers::other_leg(c, &id)
+            .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
         Ok(TransactionDetail {
             transaction,
             observations,
             match_decisions,
+            transfer_other_leg,
         })
     })
     .await
@@ -3497,6 +3502,8 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         data::settings_get_background_sync_enabled,
         data::settings_set_background_sync_enabled,
         data::settings_get_low_battery_poll_threshold_percent,
+        data::settings_get_holder_names,
+        data::settings_set_holder_names,
         data::settings_set_low_battery_poll_threshold_percent,
         auth_google_start,
         reconciliation_clusters_resolve,
@@ -3808,6 +3815,7 @@ mod tests {
         ("scans_status", "read-only query"),
         ("settings_get_background_sync_enabled", "read-only query"),
         ("settings_get_connected_accounts", "read-only query"),
+        ("settings_get_holder_names", "read-only query"),
         ("settings_get_launch_at_login", "read-only query"),
         (
             "settings_get_low_battery_poll_threshold_percent",

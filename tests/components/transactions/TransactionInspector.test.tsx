@@ -405,4 +405,25 @@ describe('TransactionInspector details panel', () => {
       expect(screen.getByText(/Updated/)).toBeInTheDocument();
     });
   });
+
+  describe('self-transfer (plan F4)', () => {
+    it('names the account on the other side of a linked transfer', () => {
+      form = baseForm({
+        counterpartyKind: 'own_account',
+        detail: {
+          transaction: tx(),
+          observations: [],
+          transfer_other_leg: { transaction_id: 'tx2', instrument_label: 'Slice 5544' },
+        },
+      });
+      renderInspector();
+      expect(screen.getByText('Went to your Slice 5544')).toBeInTheDocument();
+    });
+
+    it('says when the other side has not been booked yet', () => {
+      form = baseForm({ counterpartyKind: 'own_account' });
+      renderInspector();
+      expect(screen.getByText('Other side not found yet')).toBeInTheDocument();
+    });
+  });
 });

@@ -4,6 +4,7 @@ import {
   counterpartyRowTag,
   COUNTERPARTY_KIND_OPTIONS,
   PAID_TO_OPTIONS,
+  transferNote,
 } from '@/lib/counterparty';
 
 describe('counterparty labels (plan F3)', () => {
@@ -40,5 +41,19 @@ describe('counterparty labels (plan F3)', () => {
       'employer',
       'unknown',
     ]);
+  });
+});
+
+describe('transfer note (plan F4)', () => {
+  const leg = { transaction_id: 't2', instrument_label: 'Slice 5544' };
+  it('names the account on the other side of a linked transfer', () => {
+    expect(transferNote('own_account', 'debit', leg)).toBe('Went to your Slice 5544');
+    expect(transferNote('own_account', 'credit', leg)).toBe('Came from your Slice 5544');
+  });
+  it('says when the other side has not arrived yet', () => {
+    expect(transferNote('own_account', 'debit', null)).toBe('Other side not found yet');
+  });
+  it('says nothing for other kinds', () => {
+    expect(transferNote('person', 'debit', leg)).toBeNull();
   });
 });

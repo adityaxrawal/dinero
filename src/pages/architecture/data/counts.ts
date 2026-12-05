@@ -9,10 +9,10 @@ export const COUNTS = {
   migrations: 84,
   triggers: 17,
   /** Entries in capabilities/app-commands.json (generated from generate_handler!). */
-  commands: 152,
+  commands: 154,
   debugCommands: 8,
   /** Commands that call assert_write_allowed (every other one is on UNGATED with a reason). */
-  gatedCommands: 51,
+  gatedCommands: 52,
   dbSourceFiles: 64,
   appEvents: 27,
   /** TanStack query and mutation hook call sites in src/ (excluding tests). */

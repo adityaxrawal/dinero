@@ -48,6 +48,21 @@ export default function PreferencesStep({ prefs }: { prefs: Prefs }) {
         {prefs.limitError && <p className="text-xs text-red-700">{prefs.limitError}</p>}
       </div>
 
+      <div className="space-y-2">
+        <Label htmlFor="holder-names">Your name as banks print it (optional)</Label>
+        <Input
+          id="holder-names"
+          value={prefs.holderNames}
+          onChange={(e) => prefs.setHolderNames(e.target.value)}
+          placeholder="e.g. Priya Sharma, P Sharma"
+          aria-describedby="holder-names-hint"
+        />
+        <p id="holder-names-hint" className="text-xs text-muted-foreground">
+          Helps recognise transfers between your own accounts. Stays on this Mac; you can change it
+          in Settings.
+        </p>
+      </div>
+
       <StatementPrefPicker value={prefs.statementPref} onChange={prefs.setStatementPref} />
 
       <div className="space-y-2">

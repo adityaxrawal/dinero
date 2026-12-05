@@ -16,6 +16,7 @@ export function useOnboardingPreferences() {
   const [monthlyLimit, setMonthlyLimit] = useState('50000');
   const [limitError, setLimitError] = useState<string | null>(null);
   const [statementPref, setStatementPref] = useState<StatementPref>('auto');
+  const [holderNames, setHolderNames] = useState('');
 
   const [availableModels, setAvailableModels] = useState<LlmModelInfo[]>([]);
   const [llmConfig, setLlmConfig] = useState('gemma4_e4b');
@@ -61,6 +62,7 @@ export function useOnboardingPreferences() {
       historicalScanMonths: parseInt(SCAN_RANGE, 10) || 3,
       llmModel: llmConfig,
       statementPreference: statementPref,
+      holderNames,
     });
   };
 
@@ -72,6 +74,8 @@ export function useOnboardingPreferences() {
     limitError,
     statementPref,
     setStatementPref,
+    holderNames,
+    setHolderNames,
     availableModels,
     llmConfig,
     setLlmConfig,

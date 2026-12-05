@@ -147,3 +147,49 @@ pub fn set_llm_ram_override(conn: &Connection, allow: bool) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// The account-holder name(s) as banks print them (owner decision D1),
+/// comma-separated; empty when none were given.
+pub fn get_holder_names(conn: &Connection) -> Result<String> {
+    Ok(crate::reconciliation::transfers::holder_names(conn)?.join(", "))
+}
+
+/// Stores the holder names, trimmed and with empty entries dropped; nothing
+/// given clears them. Kept only in this local database.
+pub fn set_holder_names(conn: &Connection, names: &str) -> Result<()> {
+    let cleaned: Vec<&str> = names
+        .split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
+    let value = (!cleaned.is_empty()).then(|| cleaned.join(", "));
+    conn.execute(
+        "UPDATE local_profile SET holder_names = ?1 WHERE id = 1",
+        params![value],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod holder_names_tests {
+    use super::*;
+
+    #[test]
+    fn holder_names_are_trimmed_and_cleared_when_empty() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        conn.execute("INSERT OR IGNORE INTO local_profile (id) VALUES (1)", [])
+            .unwrap();
+        set_holder_names(&conn, "  Aditya Rawal , ,A RAWAL ").unwrap();
+        assert_eq!(get_holder_names(&conn).unwrap(), "Aditya Rawal, A RAWAL");
+        set_holder_names(&conn, " , ").unwrap();
+        assert_eq!(get_holder_names(&conn).unwrap(), "");
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT holder_names FROM local_profile WHERE id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(raw, None);
+    }
+}

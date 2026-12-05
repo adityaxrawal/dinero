@@ -211,10 +211,18 @@ interface MatchDecision {
   created_at: string | null;
 }
 
+/** The other leg of a linked self-transfer (plan F4). */
+export interface TransferOtherLeg {
+  transaction_id: string;
+  /** "Slice 5544": the account the money went to or came from. */
+  instrument_label: string;
+}
+
 interface TransactionDetailResponse {
   transaction: CanonicalTransaction;
   observations: TransactionObservation[];
   match_decisions: MatchDecision[];
+  transfer_other_leg?: TransferOtherLeg | null;
 }
 
 interface EmiInstallmentDetail {
@@ -1063,6 +1071,7 @@ export const API = {
       historicalScanMonths: number;
       llmModel: string;
       statementPreference: string;
+      holderNames?: string;
     }) =>
       invokeCommand<string>('onboarding_save_preferences', {
         preferences: {
@@ -1071,6 +1080,7 @@ export const API = {
           historical_scan_months: prefs.historicalScanMonths,
           llm_model: prefs.llmModel,
           statement_preference: prefs.statementPreference,
+          holder_names: prefs.holderNames ?? null,
         },
       }),
   },
@@ -1280,6 +1290,11 @@ export const API = {
     getEnabled: () => invokeCommand<boolean>('settings_get_menu_bar_extra_enabled'),
     setEnabled: (enabled: boolean) =>
       invokeCommand<void>('settings_set_menu_bar_extra_enabled', { enabled }),
+  },
+  /** Account-holder name(s) as banks print them (D1), comma-separated. */
+  holderNames: {
+    get: () => invokeCommand<string>('settings_get_holder_names'),
+    set: (names: string) => invokeCommand<void>('settings_set_holder_names', { names }),
   },
   lifecycle: {
     getLaunchAtLogin: () => invokeCommand<boolean>('settings_get_launch_at_login'),

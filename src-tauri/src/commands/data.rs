@@ -3025,6 +3025,39 @@ pub async fn settings_set_low_battery_poll_threshold_percent(
     Ok(())
 }
 
+#[tauri::command]
+/// The account-holder name(s) as banks print them (owner decision D1).
+pub async fn settings_get_holder_names(
+    pool: State<'_, deadpool_sqlite::Pool>,
+) -> Result<String, crate::error::AppError> {
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    conn.interact(|c| crate::db::local_profile::get_holder_names(c))
+        .await
+        .map_err(|e| crate::error::AppError::Internal(e.to_string()))?
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))
+}
+
+#[tauri::command]
+/// Saves the holder names: supporting evidence that a transfer is between
+/// the user's own accounts (plan F4). Stored only in the local database.
+pub async fn settings_set_holder_names(
+    pool: State<'_, deadpool_sqlite::Pool>,
+    names: String,
+) -> Result<(), crate::error::AppError> {
+    crate::licensing::gate::assert_write_allowed(pool.inner()).await?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    conn.interact(move |c| crate::db::local_profile::set_holder_names(c, &names))
+        .await
+        .map_err(|e| crate::error::AppError::Internal(e.to_string()))?
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct OnboardingPreferences {
     pub timezone: String,
@@ -3032,6 +3065,9 @@ pub struct OnboardingPreferences {
     pub historical_scan_months: i64,
     pub llm_model: String,
     pub statement_preference: String,
+    /// Optional account-holder name(s), comma-separated (D1).
+    #[serde(default)]
+    pub holder_names: Option<String>,
 }
 
 #[tauri::command]
@@ -3069,6 +3105,9 @@ pub async fn onboarding_save_preferences(
             .map_err(|e| e.to_string())?;
         if changed == 0 {
             return Err("The local profile is missing".to_string());
+        }
+        if let Some(names) = preferences.holder_names.as_deref() {
+            crate::db::local_profile::set_holder_names(c, names).map_err(|e| e.to_string())?;
         }
         Ok::<_, String>(())
     })
