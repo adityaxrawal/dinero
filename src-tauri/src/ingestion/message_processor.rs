@@ -713,6 +713,13 @@ impl MessageProcessor {
                         }
 
                         Self::clean_merchant(&mut obs, body_text);
+                        if obs.merchant_raw.is_none() && obs.merchant_label.is_none() {
+                            obs.merchant_label = crate::extraction::counterparty::fallback_label(
+                                obs.direction.as_deref(),
+                                obs.counterparty_account.as_deref(),
+                                obs.counterparty_vpa.as_deref(),
+                            );
+                        }
 
                         let confident =
                             crate::extraction::ladder::meets_confidence_floor(obs.confidence_score);
@@ -1021,7 +1028,7 @@ impl MessageProcessor {
         obs: &crate::extraction::ladder::ExtractionResult,
     ) -> &'static str {
         let has_amount = obs.amount_minor.is_some();
-        let has_entity = obs.merchant_raw.is_some();
+        let has_entity = obs.has_counterparty();
         let has_instrument = obs.instrument_type.is_some()
             && obs.issuer_name.is_some()
             && obs.masked_identifier.is_some();

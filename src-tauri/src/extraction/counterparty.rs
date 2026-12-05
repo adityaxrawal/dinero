@@ -43,6 +43,24 @@ pub fn annotate(obs: &mut ExtractionResult, body: &str) {
     }
 }
 
+/// What to show for a counterparty the email names only by account or VPA:
+/// "To A/c *5544", "From friend@okaxis". The account wins, being the more
+/// specific; with neither there is nothing to show.
+pub fn fallback_label(
+    direction: Option<&str>,
+    account: Option<&str>,
+    vpa: Option<&str>,
+) -> Option<String> {
+    let side = if direction == Some("credit") {
+        "From"
+    } else {
+        "To"
+    };
+    account
+        .map(|a| format!("{side} A/c {a}"))
+        .or_else(|| vpa.map(|v| format!("{side} {v}")))
+}
+
 /// The payee's / payer's VPA: "to VPA x@y", "from VPA x@y", "VPA: x@y".
 /// Fully masked handles ("VPA ********20") are not a VPA.
 fn counterparty_vpa(body: &str) -> Option<String> {
@@ -288,6 +306,38 @@ mod tests {
         let mut o = o;
         annotate(&mut o, body);
         o.counterparty_kind.unwrap()
+    }
+
+    #[test]
+    fn a_nameless_counterparty_is_labelled_by_its_account_or_vpa() {
+        assert_eq!(
+            fallback_label(Some("debit"), Some("*5544"), None).as_deref(),
+            Some("To A/c *5544")
+        );
+        assert_eq!(
+            fallback_label(Some("credit"), Some("XX7788"), Some("me@okhdfc")).as_deref(),
+            Some("From A/c XX7788")
+        );
+        assert_eq!(
+            fallback_label(Some("debit"), None, Some("friend@okaxis")).as_deref(),
+            Some("To friend@okaxis")
+        );
+        assert_eq!(fallback_label(Some("debit"), None, None), None);
+    }
+
+    /// U-17: a card repayment worded as "received your repayment".
+    #[test]
+    fn a_card_repayment_is_own_account() {
+        let body =
+            "We've received your repayment of ₹1,098.25 for the slice credit card. Thank you!";
+        assert!(crate::extraction::ladder::is_card_bill_payment(body));
+        assert_eq!(
+            kind_of(obs("", "credit", Some("credit_card"), None), body),
+            "own_account"
+        );
+        // A refund is not a repayment.
+        let refund = "We've received your refund request of ₹1,098.25 for the slice credit card.";
+        assert!(!crate::extraction::ladder::is_card_bill_payment(refund));
     }
 
     #[test]

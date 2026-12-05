@@ -1220,6 +1220,19 @@ pub(crate) async fn apply_layer6_success(
                 row.merchant_normalized = Some(format!("Internal Transfer (A/c {dest_account})"));
             }
         }
+        if row.merchant_raw.is_none() && row.merchant_normalized.is_none() {
+            row.merchant_normalized = crate::extraction::counterparty::fallback_label(
+                row.direction.as_deref(),
+                row.counterparty_account.as_deref(),
+                row.counterparty_vpa.as_deref(),
+            );
+        }
+        let has_counterparty = crate::extraction::ladder::has_counterparty(
+            row.merchant_raw.as_deref(),
+            row.counterparty_account.as_deref(),
+            row.counterparty_vpa.as_deref(),
+            row.counterparty_kind.as_deref(),
+        );
         // The LLM supplies event_time, so out-of-range values are expected input,
         // not an impossibility -- unwrapping one panics the worker thread. Fall back
         // to the message's own timestamp when the model's is unusable.
@@ -1299,7 +1312,7 @@ pub(crate) async fn apply_layer6_success(
             && confident_enough
             && crate::extraction::ladder::evaluate_gate3(
                 row.amount_minor.is_some(),
-                row.merchant_raw.is_some(),
+                has_counterparty,
                 true,
             );
         // Same order of blame as `gate3_failure_reason`, which is what wrote
@@ -1310,7 +1323,7 @@ pub(crate) async fn apply_layer6_success(
             None
         } else if row.amount_minor.is_none() {
             Some("gate3_failed:missing_amount")
-        } else if row.merchant_raw.is_none() {
+        } else if !has_counterparty {
             Some("gate3_failed:missing_counterparty")
         } else if row.direction.is_none() {
             Some("gate3_failed:missing_direction")
@@ -2949,6 +2962,129 @@ mod layer6_tests {
             .unwrap();
         assert_eq!(count, 1, "replay must not mint a duplicate transaction");
 
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn a_nameless_transfer_to_a_printed_account_promotes_u06() {
+        let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&temp_dir).unwrap();
+        let pool = init_db(temp_dir.join("test.db"))
+            .await
+            .expect("DB init failed");
+        let conn = pool.get().await.unwrap();
+
+        let observation_id = uuid::Uuid::new_v4().to_string();
+        let unassigned_id = uuid::Uuid::new_v4().to_string();
+
+        let base_row = crate::db::transaction_observations::TransactionObservationsRow {
+            id: observation_id.clone(),
+            canonical_transaction_id: None,
+            source_pipeline: Some("gmail_transaction".to_string()),
+            source_record_id: Some("msg_u06".to_string()),
+            source_message_id: Some("msg_u06".to_string()),
+            source_thread_id: None,
+            statement_id: None,
+            statement_entry_id: None,
+            instrument_id: None,
+            direction: None,
+            amount: None,
+            amount_minor: None,
+            currency: None,
+            event_time: None,
+            event_time_confidence: None,
+            posting_date: None,
+            merchant_raw: None,
+            merchant_normalized: None,
+            reference_id: None,
+            original_amount_minor: None,
+            original_currency: None,
+            exchange_rate: None,
+            balance_after_transaction: None,
+            timezone_at_ingestion: None,
+            fingerprint: Some(format!("pending_{}", observation_id)),
+            extraction_method: Some("pending_llm_enrichment".to_string()),
+            confidence_score: None,
+            raw_payload_json: None,
+            parser_version: None,
+            emi_total_installments: None,
+            emi_installment_number: None,
+            emi_original_amount_minor: None,
+            channel: None,
+            counterparty_kind: None,
+            counterparty_vpa: None,
+            counterparty_account: None,
+            is_deleted: false,
+            created_at: Some(chrono::Utc::now().naive_utc()),
+            updated_at: Some(chrono::Utc::now().naive_utc()),
+            rfc822_message_id: None,
+        };
+        conn.interact({
+            let row = base_row.clone();
+            move |c| crate::db::transaction_observations::insert_observation(c, &row)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        conn.interact({
+            let unassigned_id = unassigned_id.clone();
+            let observation_id = observation_id.clone();
+            move |c| {
+                crate::db::unassigned_transactions::insert(
+                    c,
+                    &crate::db::unassigned_transactions::UnassignedTransactionRow {
+                        id: unassigned_id,
+                        observation_id,
+                        reason: "gate3_failed:low_confidence".to_string(),
+                        status: "open".to_string(),
+                        created_at: None,
+                    },
+                )
+            }
+        })
+        .await
+        .unwrap()
+        .unwrap();
+
+        let enriched = crate::extraction::ladder::ExtractionResult {
+            amount_minor: Some(8216400),
+            currency: Some("INR".to_string()),
+            direction: Some("debit".to_string()),
+            merchant_raw: None,
+            counterparty_account: Some("*6969".to_string()),
+            extraction_method: "llm_layer6".to_string(),
+            confidence_score: Some(0.95),
+            instrument_type: Some("bank_account".to_string()),
+            issuer_name: Some("HDFC Bank".to_string()),
+            masked_identifier: Some("4691".to_string()),
+            channel: Some("imps".to_string()),
+            ..Default::default()
+        };
+
+        apply_layer6_success(
+            &pool,
+            &observation_id,
+            &unassigned_id,
+            enriched,
+            Some(1_780_000_000),
+        )
+        .await
+        .unwrap();
+
+        let updated = conn
+            .interact({
+                let id = observation_id.clone();
+                move |c| crate::db::transaction_observations::get_observation(c, &id)
+            })
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(
+            updated.canonical_transaction_id.is_some(),
+            "a transfer whose only counterparty is a printed account must book (U-06)"
+        );
+        assert_eq!(updated.merchant_normalized.as_deref(), Some("To A/c *6969"));
         let _ = fs::remove_dir_all(&temp_dir);
     }
 

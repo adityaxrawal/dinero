@@ -329,6 +329,48 @@ fn test_gate3_fails_amount_only() {
     );
 }
 
+/// Plan F4 / U-06: a transfer to "account *5544" names no person or
+/// merchant, and needs none: the printed account is the other side.
+#[test]
+fn test_gate3_counts_a_printed_account_or_vpa_as_the_counterparty() {
+    let base = ExtractionResult {
+        amount_minor: Some(2_500_000),
+        direction: Some("debit".to_string()),
+        instrument_type: Some("bank_account".to_string()),
+        issuer_name: Some("HDFC Bank".to_string()),
+        masked_identifier: Some("7788".to_string()),
+        event_time: Some(1710000000),
+        extraction_method: "test".to_string(),
+        ..Default::default()
+    };
+    let to_account = ExtractionResult {
+        counterparty_account: Some("*5544".to_string()),
+        ..base.clone()
+    };
+    assert!(to_account.passes_gate3());
+    let to_vpa = ExtractionResult {
+        counterparty_vpa: Some("friend@okaxis".to_string()),
+        ..base.clone()
+    };
+    assert!(to_vpa.passes_gate3());
+    // A card-bill payment or a Pot move: the other side is the user's own.
+    let own = ExtractionResult {
+        counterparty_kind: Some("own_account".to_string()),
+        ..base.clone()
+    };
+    assert!(own.passes_gate3());
+    // A kind alone, other than own_account, still names nobody.
+    let unknown = ExtractionResult {
+        counterparty_kind: Some("unknown".to_string()),
+        ..base
+    };
+    assert!(!unknown.passes_gate3());
+    assert_eq!(
+        MessageProcessor::gate3_failure_reason(&unknown),
+        "gate3_failed:missing_counterparty"
+    );
+}
+
 #[test]
 fn test_gate3_fails_merchant_only() {
     let obs = ExtractionResult {

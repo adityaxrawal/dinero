@@ -96,6 +96,19 @@ pub fn evaluate_gate3(has_amount: bool, has_entity: bool, has_instrument: bool) 
     has_amount && has_entity && has_instrument
 }
 
+/// Whether the email identifies the other side of the payment (plan F4,
+/// U-06): a name, or else the other party's account or VPA as printed, or
+/// wording that the money stayed in the user's own funds (a card-bill payment,
+/// a Pot move). A transfer "to account *5544" names nobody and needs no name.
+pub fn has_counterparty(
+    merchant: Option<&str>,
+    account: Option<&str>,
+    vpa: Option<&str>,
+    kind: Option<&str>,
+) -> bool {
+    merchant.is_some() || account.is_some() || vpa.is_some() || kind == Some("own_account")
+}
+
 impl ExtractionResult {
     /// Gate 3: whether extraction recovered enough to record a transaction.
     ///
@@ -111,8 +124,18 @@ impl ExtractionResult {
 
         evaluate_gate3(
             self.amount_minor.is_some(),
-            self.merchant_raw.is_some(),
+            self.has_counterparty(),
             has_instrument,
+        )
+    }
+
+    /// See [`has_counterparty`].
+    pub fn has_counterparty(&self) -> bool {
+        has_counterparty(
+            self.merchant_raw.as_deref(),
+            self.counterparty_account.as_deref(),
+            self.counterparty_vpa.as_deref(),
+            self.counterparty_kind.as_deref(),
         )
     }
 
@@ -783,7 +806,7 @@ pub(crate) fn is_card_bill_payment(body: &str) -> bool {
     CARD_BILL_PAYMENT_RE
         .get_or_init(|| {
             Regex::new(
-                r"(?is)\bpayment\s+of\s+\S{0,4}\s*[\d,.]+\s+(?:was\s+|is\s+)?(?:received|credited)\s+(?:on|towards|to)\s+your\b.{0,60}?credit\s+card|\bpayment\s+received\s+for\s+.{0,40}?credit\s+card|\bthank\s+you\s+for\s+your\s+payment\s+of\s+.{0,40}?towards\s+your\b.{0,40}?credit\s+card",
+                r"(?is)\bpayment\s+of\s+\S{0,4}\s*[\d,.]+\s+(?:was\s+|is\s+)?(?:received|credited)\s+(?:on|towards|to)\s+your\b.{0,60}?credit\s+card|\bpayment\s+received\s+for\s+.{0,40}?credit\s+card|\bthank\s+you\s+for\s+your\s+payment\s+of\s+.{0,40}?towards\s+your\b.{0,40}?credit\s+card|\breceived\s+your\s+(?:re)?payment\s+of\s+\S{0,4}\s*[\d,.]+\s+(?:for|towards|on)\s+(?:your\s+|the\s+)?.{0,30}?credit\s+card",
             )
             .unwrap()
         })
