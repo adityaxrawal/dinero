@@ -1,6 +1,7 @@
 /**
- * Bank email formats Dinero learned from the user's own mail (plan F5): each
- * one's status and evidence, and a way to retire it.
+ * Bank email formats Dinero learned from the user's own mail, and the built-in
+ * ones that have been checked against it (plan F5): each one's status and
+ * evidence, and a way to retire it.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Mail } from 'lucide-react';
@@ -54,7 +55,8 @@ export default function LearnedTemplates() {
         {shown.map((t) => (
           <li key={t.id} className="flex items-center gap-2 p-3 text-[13px] text-emerald-ink">
             <span className="flex-1">
-              <strong className="font-semibold">{t.bank_name}</strong> · {templateStatusText(t)}
+              <strong className="font-semibold">{t.bank_name}</strong>
+              {t.origin === 'seed' ? ' (built-in format)' : ''} · {templateStatusText(t)}
             </span>
             <Button size="sm" variant="ghost" onClick={() => retire(t.id)}>
               Retire

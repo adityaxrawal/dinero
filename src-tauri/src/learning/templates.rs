@@ -92,6 +92,9 @@ pub fn learn(
     if source == Source::Template {
         return Ok(());
     }
+    // An independent result (the AI, the user) is evidence for the bundled
+    // templates too: one that disagrees stops booking.
+    record_seed_evidence(conn, bank, body, &labels)?;
     let count = store::add_example(
         conn,
         &cluster,
@@ -115,6 +118,85 @@ pub fn learn(
     }
     store::insert_learned(conn, &cluster, bank, &serde_json::to_string(&pattern)?)?;
     Ok(())
+}
+
+fn record_seed_evidence(
+    conn: &Connection,
+    bank: &str,
+    body: &str,
+    labels: &store::Labels,
+) -> Result<()> {
+    let Some(patterns) = crate::extraction::ladder::bank_templates().get(bank) else {
+        return Ok(());
+    };
+    for p in patterns {
+        if p.txn_type.as_deref() == Some("mandate") {
+            continue;
+        }
+        if let Some(r) = apply_pattern(p, body) {
+            let seed = store::seed(conn, bank, &p.name)?;
+            if seed.status != "retired" && seed.status != "flagged" {
+                record_outcome(conn, &seed, agrees(&r, labels))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Learns from a user's correction of a booked email transaction (F5.2c):
+/// the observation's values with the corrected field replaced are trusted.
+pub fn learn_from_correction(
+    conn: &Connection,
+    bank: &str,
+    body: &str,
+    observation_id: &str,
+    field: &str,
+    new_value: &str,
+) -> Result<()> {
+    let Some(obs) = crate::db::transaction_observations::get_observation(conn, observation_id)?
+    else {
+        return Ok(());
+    };
+    let instrument: Option<(String, String)> = match obs.instrument_id.as_deref() {
+        Some(id) => conn
+            .query_row(
+                "SELECT type, masked_identifier FROM instruments WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok(),
+        None => None,
+    };
+    let mut trusted = ExtractionResult {
+        amount_minor: obs.amount_minor,
+        currency: obs.currency.clone(),
+        direction: obs.direction.clone(),
+        merchant_raw: obs.merchant_raw.clone(),
+        reference_id: obs.reference_id.clone(),
+        counterparty_account: obs.counterparty_account.clone(),
+        counterparty_vpa: obs.counterparty_vpa.clone(),
+        instrument_type: instrument.as_ref().map(|i| i.0.clone()),
+        masked_identifier: instrument.map(|i| i.1),
+        ..Default::default()
+    };
+    match field {
+        // Only a name the email prints can label a merchant slot.
+        "merchant" => {
+            trusted.merchant_raw = body.contains(new_value).then(|| new_value.to_string())
+        }
+        "amount" => trusted.amount_minor = crate::extraction::money::parse_amount_minor(new_value),
+        "direction" => trusted.direction = Some(new_value.to_string()),
+        _ => return Ok(()),
+    }
+    learn(
+        conn,
+        bank,
+        body,
+        &trusted,
+        Some(observation_id),
+        Source::User,
+        None,
+    )
 }
 
 fn compiled(t: &store::LearnedTemplate) -> Option<crate::extraction::ladder::CompiledBankPattern> {
@@ -341,5 +423,74 @@ mod tests {
         assert!(extract(&conn, "HDFC", &email("9.00", "X Y", 20))
             .unwrap()
             .is_none());
+    }
+
+    /// Owner, 2026-12-05: bundled templates keep booking and learn quietly;
+    /// one that disagrees with an independent result stops.
+    #[test]
+    fn a_bundled_template_that_disagrees_with_the_ai_stops_booking() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let body = "Dear Card Member, Thank you for using your HDFC Bank Credit Card ending 4321 for Rs 1,250.00 at AMAZON PAY INDIA on 14-09-2026 10:15:32. Authorization code:- 012345.";
+        let mut right = result(125_000, "AMAZON PAY INDIA");
+        right.masked_identifier = Some("4321".into());
+        right.instrument_type = Some("credit_card".into());
+        learn(
+            &conn,
+            "HDFC Bank",
+            body,
+            &right,
+            Some("o1"),
+            Source::Llm,
+            None,
+        )
+        .unwrap();
+        assert!(store::stopped_seed_names(&conn, "HDFC Bank")
+            .unwrap()
+            .is_empty());
+
+        let mut wrong = right.clone();
+        wrong.amount_minor = Some(12_500);
+        learn(
+            &conn,
+            "HDFC Bank",
+            body,
+            &wrong,
+            Some("o2"),
+            Source::Llm,
+            None,
+        )
+        .unwrap();
+        assert!(!store::stopped_seed_names(&conn, "HDFC Bank")
+            .unwrap()
+            .is_empty());
+    }
+
+    /// F5.2c: correcting an amount the bundled template got wrong stops it.
+    #[test]
+    fn a_user_correction_is_evidence_against_the_template_that_booked() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let body = "Dear Card Member, Thank you for using your HDFC Bank Credit Card ending 4321 for Rs 1,250.00 at AMAZON PAY INDIA on 14-09-2026 10:15:32. Authorization code:- 012345.";
+        let row = crate::db::transaction_observations::TransactionObservationsRow {
+            id: "obs".into(),
+            source_pipeline: Some("gmail_transaction".into()),
+            source_record_id: Some("m".into()),
+            amount_minor: Some(125_000),
+            currency: Some("INR".into()),
+            direction: Some("debit".into()),
+            merchant_raw: Some("AMAZON PAY INDIA".into()),
+            ..Default::default()
+        };
+        crate::db::transaction_observations::insert_observation(&conn, &row).unwrap();
+        learn_from_correction(&conn, "HDFC Bank", body, "obs", "amount", "12.50").unwrap();
+        assert!(!store::stopped_seed_names(&conn, "HDFC Bank")
+            .unwrap()
+            .is_empty());
+        // An edit of a field templates do not read teaches nothing.
+        let conn = crate::db::test_helpers::setup_test_db();
+        crate::db::transaction_observations::insert_observation(&conn, &row).unwrap();
+        learn_from_correction(&conn, "HDFC Bank", body, "obs", "event_time", "x").unwrap();
+        assert!(store::stopped_seed_names(&conn, "HDFC Bank")
+            .unwrap()
+            .is_empty());
     }
 }

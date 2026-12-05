@@ -72,6 +72,26 @@ pub(crate) async fn process_feedback_job(job: FeedbackJob, pool: &Pool) -> bool 
         return false;
     }
 
+    // A correction is a trusted result for the template system (plan F5.2c).
+    if let (Some(obs_id), Ok(conn)) = (job.observation_id.clone(), pool.get().await) {
+        let (bank, body, field, value) = (
+            job.bank_name.clone(),
+            job.source_text.clone(),
+            job.field_name.clone(),
+            job.new_value.clone(),
+        );
+        let outcome = conn
+            .interact(move |c| {
+                crate::learning::templates::learn_from_correction(
+                    c, &bank, &body, &obs_id, &field, &value,
+                )
+            })
+            .await;
+        if let Ok(Err(e)) = outcome {
+            tracing::warn!("Template learning from a correction failed: {e:#}");
+        }
+    }
+
     let template_hash = crate::extraction::ladder::compute_template_hash(&job.source_text);
 
     let authored = match crate::extraction::rule_synthesis::synthesize(

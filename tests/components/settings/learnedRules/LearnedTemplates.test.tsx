@@ -39,6 +39,7 @@ describe('LearnedTemplates', () => {
     asMock(API.learnedTemplates.list).mockResolvedValue([
       t({}),
       t({ id: 'b', status: 'retired', bank_name: 'Slice' }),
+      t({ id: 'c', origin: 'seed', bank_name: 'Axis', status: 'flagged' }),
     ]);
     asMock(API.learnedTemplates.retire).mockResolvedValue(undefined);
     render(
@@ -48,7 +49,8 @@ describe('LearnedTemplates', () => {
     );
     await waitFor(() => expect(screen.getByText('HDFC')).toBeInTheDocument());
     expect(screen.queryByText('Slice')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Retire' }));
+    expect(screen.getByText(/built-in format/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Retire' })[0]);
     await waitFor(() => expect(API.learnedTemplates.retire).toHaveBeenCalledWith('a'));
   });
 });

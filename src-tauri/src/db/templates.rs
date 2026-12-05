@@ -196,10 +196,54 @@ pub fn template_for_cluster(
 pub fn live_templates(conn: &Connection, bank: &str) -> Result<Vec<LearnedTemplate>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {TEMPLATE_COLUMNS} FROM learned_templates
-         WHERE bank_name = ?1 AND status != 'retired' ORDER BY created_at"
+         WHERE bank_name = ?1 AND origin = 'learned' AND status != 'retired' ORDER BY created_at"
     ))?;
     let rows = stmt.query_map([bank], map_template)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The evidence row of a bundled ("seed") template pattern, created on its
+/// first evidence. Seeds start active: they booked before learning existed
+/// and keep booking until something disagrees with them (owner, 2026-12-05).
+pub fn seed(conn: &Connection, bank: &str, pattern_name: &str) -> Result<LearnedTemplate> {
+    let key = serde_json::json!({ "seed": pattern_name }).to_string();
+    let find = |conn: &Connection| {
+        conn.query_row(
+            &format!(
+                "SELECT {TEMPLATE_COLUMNS} FROM learned_templates
+                 WHERE origin = 'seed' AND bank_name = ?1 AND pattern_json = ?2"
+            ),
+            params![bank, key],
+            map_template,
+        )
+        .optional()
+    };
+    if let Some(t) = find(conn)? {
+        return Ok(t);
+    }
+    conn.execute(
+        "INSERT INTO learned_templates (id, bank_name, pattern_json, origin, status)
+         VALUES (?1, ?2, ?3, 'seed', 'active')",
+        params![uuid::Uuid::new_v4().to_string(), bank, key],
+    )?;
+    Ok(find(conn)?.expect("seed row just inserted"))
+}
+
+/// Bundled pattern names of a bank that evidence has stopped (flagged) or the
+/// user retired: the bank-template layer skips them.
+pub fn stopped_seed_names(conn: &Connection, bank: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT pattern_json FROM learned_templates
+         WHERE origin = 'seed' AND bank_name = ?1 AND status IN ('flagged', 'retired')",
+    )?;
+    let rows = stmt.query_map([bank], |r| r.get::<_, String>(0))?;
+    let mut names = Vec::new();
+    for raw in rows {
+        if let Some(name) = serde_json::from_str::<serde_json::Value>(&raw?)?["seed"].as_str() {
+            names.push(name.to_string());
+        }
+    }
+    Ok(names)
 }
 
 /// Stores a newly synthesised template in shadow. Returns its id.

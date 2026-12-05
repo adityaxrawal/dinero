@@ -1136,16 +1136,28 @@ impl ExtractionLayer for BankTemplateLayer {
     /// what makes a fresh install useful on day one.
     fn extract<'a>(
         &'a self,
-        _pool: &'a Pool,
+        pool: &'a Pool,
         bank_name: &'a str,
         body: &'a str,
     ) -> BoxFuture<'a, Option<ExtractionResult>> {
         Box::pin(async move {
             let patterns = bank_templates().get(bank_name)?;
+            // Patterns evidence has stopped or the user retired (plan F5.8).
+            let stopped: Vec<String> = match pool.get().await {
+                Ok(conn) => {
+                    let bank = bank_name.to_string();
+                    conn.interact(move |c| crate::db::templates::stopped_seed_names(c, &bank))
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .unwrap_or_default()
+                }
+                Err(_) => Vec::new(),
+            };
             let mut first_match: Option<ExtractionResult> = None;
 
             for p in patterns {
-                if p.txn_type.as_deref() == Some("mandate") {
+                if p.txn_type.as_deref() == Some("mandate") || stopped.contains(&p.name) {
                     continue;
                 }
                 let Some(result) = apply_pattern(p, body) else {
