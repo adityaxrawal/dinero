@@ -252,6 +252,7 @@ pub fn ingest_observation(
             let decision = match reconciled {
                 Ok(decision) => {
                     conn.execute_batch("RELEASE reconcile")?;
+                    link_transfer(conn, &row.id, &decision);
                     Some(decision)
                 }
                 Err(e) => {
@@ -369,6 +370,7 @@ pub fn complete_observation(
         };
         let decision = fetch_candidates(conn, &incoming)
             .and_then(|candidates| reconcile(conn, &incoming, candidates))?;
+        link_transfer(conn, &row.id, &decision);
         crate::db::unassigned_transactions::settle_if_open(conn, unassigned_id, "resolved")?;
         Ok(Some(decision))
     })();
@@ -381,6 +383,28 @@ pub fn complete_observation(
             let _ = rollback_scope(conn, nested);
             Err(e)
         }
+    }
+}
+
+/// Once an observation is booked, checks whether its transaction is one leg of
+/// a transfer between the user's own accounts (plan F4).
+fn link_transfer(conn: &Connection, observation_id: &str, decision: &DecisionType) {
+    if matches!(decision, DecisionType::AmbiguousPending(_)) {
+        return;
+    }
+    use rusqlite::OptionalExtension;
+    let canonical: Option<String> = conn
+        .query_row(
+            "SELECT canonical_transaction_id FROM transaction_observations WHERE id = ?1",
+            [observation_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .flatten();
+    if let Some(id) = canonical {
+        crate::reconciliation::transfers::link_quietly(conn, &id);
     }
 }
 

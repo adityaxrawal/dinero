@@ -22,6 +22,7 @@ pub mod feedback;
 pub mod post_processing;
 pub mod prefilter;
 pub mod scorer;
+pub mod transfers;
 
 #[cfg(test)]
 mod engine_tests;
