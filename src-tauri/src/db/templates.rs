@@ -219,6 +219,70 @@ pub fn insert_learned(
     Ok(id)
 }
 
+/// A learned template as Settings lists it.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct TemplateSummary {
+    pub id: String,
+    pub bank_name: String,
+    pub status: String,
+    pub origin: String,
+    pub agreements: i64,
+    pub disagreements: i64,
+    pub examples: i64,
+    pub last_matched_at: Option<String>,
+    pub created_at: String,
+}
+
+/// Every learned template, newest first, retired ones included.
+pub fn list_all(conn: &Connection) -> Result<Vec<TemplateSummary>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.bank_name, t.status, t.origin, t.agreements, t.disagreements,
+                (SELECT COUNT(*) FROM template_examples e WHERE e.cluster_id = t.cluster_id),
+                t.last_matched_at, t.created_at
+         FROM learned_templates t ORDER BY t.created_at DESC, t.rowid DESC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(TemplateSummary {
+            id: r.get(0)?,
+            bank_name: r.get(1)?,
+            status: r.get(2)?,
+            origin: r.get(3)?,
+            agreements: r.get(4)?,
+            disagreements: r.get(5)?,
+            examples: r.get(6)?,
+            last_matched_at: r.get(7)?,
+            created_at: r.get(8)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Retires a template from Settings: it never runs again, and its cluster
+/// may learn a fresh one from new examples.
+pub fn retire(conn: &Connection, id: &str) -> Result<()> {
+    let before: Option<String> = conn
+        .query_row(
+            "SELECT status FROM learned_templates WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(before) = before else {
+        return Ok(());
+    };
+    conn.execute(
+        "UPDATE learned_templates SET status = 'retired', updated_at = CURRENT_TIMESTAMP WHERE id = ?1",
+        [id],
+    )?;
+    change_log(
+        conn,
+        id,
+        "template_retired_by_user",
+        Some(&before),
+        Some("retired"),
+    )
+}
+
 fn change_log(
     conn: &Connection,
     id: &str,
@@ -312,5 +376,12 @@ mod tests {
             (id.as_str(), "shadow", "learned")
         );
         assert_eq!(live_templates(&conn, "HDFC").unwrap().len(), 1);
+
+        let listed = list_all(&conn).unwrap();
+        assert_eq!((listed.len(), listed[0].status.as_str()), (1, "shadow"));
+        retire(&conn, &id).unwrap();
+        assert!(live_templates(&conn, "HDFC").unwrap().is_empty());
+        assert!(template_for_cluster(&conn, &c).unwrap().is_none());
+        assert_eq!(list_all(&conn).unwrap()[0].status, "retired");
     }
 }

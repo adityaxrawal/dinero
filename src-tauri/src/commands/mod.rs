@@ -3116,6 +3116,39 @@ pub async fn settings_learned_rules_revert(
 }
 
 #[tauri::command]
+/// Templates learned from the user's mail (plan F5), for Settings.
+pub async fn settings_learned_templates_list(
+    pool: tauri::State<'_, deadpool_sqlite::Pool>,
+) -> Result<Vec<crate::db::templates::TemplateSummary>, crate::error::AppError> {
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    conn.interact(|c| crate::db::templates::list_all(c))
+        .await
+        .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))
+}
+
+#[tauri::command]
+/// Retires a learned template; it never books again.
+pub async fn settings_learned_templates_retire(
+    template_id: String,
+    pool: tauri::State<'_, deadpool_sqlite::Pool>,
+) -> Result<(), crate::error::AppError> {
+    crate::ipc::validation::validate_uuid("template_id", &template_id)?;
+    crate::licensing::gate::assert_write_allowed(pool.inner()).await?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    conn.interact(move |c| crate::db::templates::retire(c, &template_id))
+        .await
+        .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))
+}
+
+#[tauri::command]
 pub async fn settings_sender_overrides_list(
     pool: tauri::State<'_, deadpool_sqlite::Pool>,
 ) -> Result<Vec<crate::db::sender_bank_overrides::SenderBankOverride>, crate::error::AppError> {
@@ -3522,6 +3555,8 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         feedback_report_wrong_bank,
         settings_known_bank_names,
         settings_learned_rules_list,
+        settings_learned_templates_list,
+        settings_learned_templates_retire,
         settings_learned_rules_revert,
         settings_sender_overrides_list,
         settings_sender_overrides_revert,
@@ -3825,6 +3860,7 @@ mod tests {
         ("settings_get_network_activity", "read-only query"),
         ("settings_known_bank_names", "read-only query"),
         ("settings_learned_rules_list", "read-only query"),
+        ("settings_learned_templates_list", "read-only query"),
         ("settings_pdf_passwords_list", "read-only query"),
         ("settings_sender_overrides_list", "read-only query"),
         ("statements_get_draft", "read-only query"),

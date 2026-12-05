@@ -112,6 +112,8 @@
     "allow-settings-known-bank-names",
     "allow-settings-learned-rules-list",
     "allow-settings-learned-rules-revert",
+    "allow-settings-learned-templates-list",
+    "allow-settings-learned-templates-retire",
     "allow-settings-pdf-passwords-delete",
     "allow-settings-pdf-passwords-list",
     "allow-settings-restore-backup",

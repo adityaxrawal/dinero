@@ -211,6 +211,19 @@ interface MatchDecision {
   created_at: string | null;
 }
 
+/** A template learned from the user's mail (plan F5). */
+export interface LearnedTemplate {
+  id: string;
+  bank_name: string;
+  status: 'shadow' | 'active' | 'trusted' | 'flagged' | 'retired';
+  origin: 'learned' | 'seed';
+  agreements: number;
+  disagreements: number;
+  examples: number;
+  last_matched_at: string | null;
+  created_at: string;
+}
+
 /** The other leg of a linked self-transfer (plan F4). */
 export interface TransferOtherLeg {
   transaction_id: string;
@@ -1226,6 +1239,12 @@ export const API = {
       invokeCommand<number>('skipped_emails_trust_sender', { senderDomain }),
   },
   /** "Always use this card" rules for alerts with no card number (owner decision Q-6). */
+  /** Bank email formats learned from the user's own mail (plan F5). */
+  learnedTemplates: {
+    list: () => invokeCommand<LearnedTemplate[]>('settings_learned_templates_list'),
+    retire: (templateId: string) =>
+      invokeCommand<void>('settings_learned_templates_retire', { templateId }),
+  },
   instrumentRules: {
     create: (issuerName: string, instrumentType: string, instrumentId: string) =>
       invokeCommand<string>('instrument_rules_create', {

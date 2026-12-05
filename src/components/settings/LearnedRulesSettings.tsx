@@ -6,6 +6,7 @@
  * every future extraction from that bank.
  */
 import CardRules from './learnedRules/CardRules';
+import LearnedTemplates from './learnedRules/LearnedTemplates';
 import { useState } from 'react';
 import { AlertTriangle, GraduationCap, Undo2 } from 'lucide-react';
 import type { LearnedRule, SenderBankOverride } from '@/lib/ipc';
@@ -54,6 +55,8 @@ export default function LearnedRulesSettings() {
           onRetire={setPendingRule}
         />
       )}
+
+      <LearnedTemplates />
 
       <CardRules />
 
