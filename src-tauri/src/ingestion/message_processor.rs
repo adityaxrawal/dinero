@@ -582,6 +582,10 @@ impl MessageProcessor {
                         "  ↳ ✅ Gate 2 Passed: Full body confirmed as {:?}. Extracting mandate fields...",
                         event_type
                     ));
+                    // Same debug trace as transaction alerts (N-C1): without it
+                    // a mandate that fails to match cannot be diagnosed (U-14).
+                    trace.info(format!("       Subject: {}", subject));
+                    trace.info(format!("       Snippet: {}", email_meta.snippet));
                     let mandate_fields =
                         crate::extraction::mandate_extractor::bank_mandate_template(
                             &current_bank_name,

@@ -66,21 +66,37 @@ pub fn fallback_label(
     } else {
         "To"
     };
-    account
-        .map(|a| format!("{side} A/c {a}"))
-        .or_else(|| vpa.map(|v| format!("{side} {v}")))
+    account.map(|a| format!("{side} A/c {a}")).or_else(|| {
+        vpa.map(|v| {
+            if v.starts_with('*') {
+                format!("{side} VPA {v}")
+            } else {
+                format!("{side} {v}")
+            }
+        })
+    })
 }
 
 /// The payee's / payer's VPA: "to VPA x@y", "from VPA x@y", "VPA: x@y".
-/// Fully masked handles ("VPA ********20") are not a VPA.
+/// A fully masked handle ("to VPA ********20") is kept exactly as printed
+/// (owner decision D7, U-11): it is the only counterparty such alerts carry.
 fn counterparty_vpa(body: &str) -> Option<String> {
     static VPA: OnceLock<Regex> = OnceLock::new();
+    static MASKED: OnceLock<Regex> = OnceLock::new();
     re(
         &VPA,
         r"(?i)\b(?:to|from|by)\s+(?:the\s+)?vpa[:\s]+([\w.\-]+@[a-z][\w.\-]*)",
     )
     .captures(body)
     .map(|c| c[1].to_lowercase())
+    .or_else(|| {
+        re(
+            &MASKED,
+            r"(?i)\b(?:to|from|by)\s+(?:the\s+)?vpa[:\s]+(\*{3,}[\w]{1,4})\b",
+        )
+        .captures(body)
+        .map(|c| c[1].to_string())
+    })
 }
 
 /// The other party's account: "to account *6969", "beneficiary A/c ending
@@ -527,9 +543,13 @@ mod tests {
             &mut o,
             "debited from your account ending in 7788 to VPA ********20 on 18-11-26",
         );
+        // D7 (U-11): a fully masked handle is the only counterparty printed;
+        // it is kept as printed, and names nobody, so the kind stays unknown.
+        assert_eq!(o.counterparty_vpa.as_deref(), Some("********20"));
+        assert_eq!(o.counterparty_kind.as_deref(), Some("unknown"));
         assert_eq!(
-            o.counterparty_vpa, None,
-            "a fully masked handle is not a VPA"
+            fallback_label(Some("debit"), None, o.counterparty_vpa.as_deref()).as_deref(),
+            Some("To VPA ********20")
         );
     }
 
