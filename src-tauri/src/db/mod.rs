@@ -78,6 +78,7 @@ pub mod statements;
 pub mod tags;
 #[cfg(test)]
 mod tags_tests;
+pub mod templates;
 #[cfg(test)]
 pub mod test_helpers;
 mod tests;

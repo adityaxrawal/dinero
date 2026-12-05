@@ -492,6 +492,46 @@ export const ENTITIES: EntityDef[] = [
     ],
   },
   {
+    id: 'template_clusters',
+    name: 'template_clusters',
+    group: 'reconciliation',
+    description:
+      "One bank's emails grouped by structural skeleton (values slotted as {AMT}, {NAME} ...), plan F5.",
+    columns: [
+      { name: 'id', type: 'TEXT', key: 'PK' },
+      { name: 'bank_name', type: 'TEXT' },
+      { name: 'skeleton', type: 'TEXT' },
+      { name: 'member_count', type: 'INTEGER' },
+    ],
+  },
+  {
+    id: 'template_examples',
+    name: 'template_examples',
+    group: 'reconciliation',
+    description:
+      'Trusted results for a cluster (grounded AI answers, user corrections): synthesis input, newest 10 kept.',
+    columns: [
+      { name: 'id', type: 'TEXT', key: 'PK' },
+      { name: 'cluster_id', type: 'TEXT', key: 'FK' },
+      { name: 'source', type: 'TEXT', note: 'template | llm | user | fixture' },
+      { name: 'labels_json', type: 'TEXT' },
+    ],
+  },
+  {
+    id: 'learned_templates',
+    name: 'learned_templates',
+    group: 'reconciliation',
+    description:
+      'Templates synthesised from examples: shadow until 3 agreements, flagged on any disagreement; confidence is the agreement record.',
+    columns: [
+      { name: 'id', type: 'TEXT', key: 'PK' },
+      { name: 'cluster_id', type: 'TEXT', key: 'FK' },
+      { name: 'status', type: 'TEXT', note: 'shadow | active | trusted | flagged | retired' },
+      { name: 'agreements', type: 'INTEGER' },
+      { name: 'disagreements', type: 'INTEGER' },
+    ],
+  },
+  {
     id: 'rule_change_log',
     name: 'rule_change_log',
     group: 'reconciliation',
