@@ -493,4 +493,63 @@ mod tests {
             .unwrap()
             .is_empty());
     }
+
+    /// Plan F5 acceptance: a bank changes its wording; the old template stops
+    /// matching, the new wording falls through to the AI, and three of its
+    /// answers plus three agreements make a template that books it.
+    #[test]
+    fn a_changed_wording_is_learned_again_from_ai_answers() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let teach =
+            |conn: &Connection, make: &dyn Fn(&str, &str, u32) -> String, base: u32, source| {
+                for (i, (s, a, m)) in [
+                    ("450.00", 45_000, "RAMESH KUMAR"),
+                    ("1,299.00", 129_900, "BIGBASKET"),
+                    ("80.00", 8_000, "T JYOSHNA"),
+                    ("10.00", 1_000, "ZEPTO"),
+                    ("20.00", 2_000, "OLA"),
+                    ("30.00", 3_000, "UBER"),
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let day = base + i as u32;
+                    let obs = format!("o{day}");
+                    learn(
+                        conn,
+                        "HDFC",
+                        &make(s, m, day),
+                        &result(*a, m),
+                        Some(&obs),
+                        source,
+                        None,
+                    )
+                    .unwrap();
+                }
+            };
+        teach(&conn, &email, 1, Source::Llm);
+        let changed = |amount: &str, merchant: &str, day: u32| {
+            format!("Hello, your a/c XX4691 is debited for INR {amount} on {day:02}/11/26 towards {merchant}. UPI reference 6301122334{day:02}. Report fraud: 18002586161.")
+        };
+        let probe = changed("25,000.00", "SWIGGY", 27);
+        assert!(
+            extract(&conn, "HDFC", &probe).unwrap().is_none(),
+            "old template does not read the new wording"
+        );
+
+        teach(&conn, &changed, 10, Source::Llm);
+        let r = extract(&conn, "HDFC", &probe)
+            .unwrap()
+            .expect("new wording learned");
+        assert_eq!(
+            (r.amount_minor, r.merchant_raw.as_deref()),
+            (Some(2_500_000), Some("SWIGGY"))
+        );
+        assert!(
+            extract(&conn, "HDFC", &email("5.00", "PAYTM", 28))
+                .unwrap()
+                .is_some(),
+            "old wording still read"
+        );
+    }
 }

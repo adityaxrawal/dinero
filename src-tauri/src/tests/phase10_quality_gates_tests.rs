@@ -239,7 +239,6 @@ mod tests {
                 false,
                 None,
                 &mut layer6_timed_out,
-                None,
                 &mut crate::logging::EmailTrace::new("test"),
             )
             .await
@@ -366,7 +365,6 @@ mod tests {
                 false,
                 None,
                 &mut layer6_timed_out,
-                None,
                 &mut crate::logging::EmailTrace::new("test"),
             )
             .await

@@ -17,7 +17,6 @@ use crate::extraction::normalization::clean_masked_identifier;
 use anyhow::Result;
 use deadpool_sqlite::Pool;
 use regex::Regex;
-use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::future::Future;
 use std::pin::Pin;
@@ -1444,8 +1443,8 @@ pub(crate) fn parse_date_generic(s: &str) -> Option<DateParseResult> {
     // A bank-printed time of day is Indian local time; ExtractionResult holds
     // UTC epochs and normalisation converts back to IST. Dropping the time
     // left every such alert at the date-only placeholder (audit P3-I).
-    // "%Y-%m-%d %H:%M:%S" is the shape learning writes back (in IST, see
-    // enqueue_drift_candidates), so it round-trips exactly.
+    // "%Y-%m-%d %H:%M:%S" is the IST shape learned values were written back
+    // in, so stored values round-trip exactly.
     const DATETIME_FORMATS: &[&str] = &[
         "%a, %b %d, %Y, %I:%M %p",
         "%b %d, %Y, %I:%M %p",
@@ -1755,47 +1754,6 @@ impl ExtractionLayer for NlpLayer {
     fn layer_name(&self) -> &'static str {
         "nlp"
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct DriftResult {
-    pub drift_detected: bool,
-    pub template_hash: String,
-}
-
-/// Detects that a bank has changed a template this app had learned.
-///
-/// The signal is the combination of two facts: extraction produced nothing, yet
-/// rules exist for this exact template hash. Rules that used to match and no
-/// longer do means the template moved underneath them.
-///
-/// A successful extraction is never drift, which is why that case returns early.
-pub fn detect_pattern_drift(
-    conn: &Connection,
-    bank_name: &str,
-    body: &str,
-    ladder_result: &Option<ExtractionResult>,
-) -> Result<DriftResult> {
-    let template_hash = compute_template_hash(body);
-
-    if ladder_result.is_some() {
-        return Ok(DriftResult {
-            drift_detected: false,
-            template_hash,
-        });
-    }
-
-    let known_rule_count = crate::db::field_rules::count_live_by_bank_and_hash(
-        conn,
-        bank_name,
-        &template_hash,
-        "email",
-    )?;
-
-    Ok(DriftResult {
-        drift_detected: known_rule_count > 0,
-        template_hash,
-    })
 }
 
 /// Confidence for a result completed from a parsed statement.
@@ -2183,7 +2141,6 @@ pub async fn run_extraction_ladder(
     llm_eligible: bool,
     internal_date: Option<i64>,
     layer6_timed_out: &mut bool,
-    learning: Option<&crate::learning::LearningHandle>,
     trace: &mut crate::logging::EmailTrace,
 ) -> Result<Option<ExtractionResult>> {
     let layers: [&dyn ExtractionLayer; 5] = [
@@ -2279,18 +2236,6 @@ pub async fn run_extraction_ladder(
             if llm_result.is_valid() {
                 finalize_result(pool, bank_name, body, internal_date, &mut llm_result).await;
 
-                if let Some(handle) = learning {
-                    enqueue_drift_candidates_if_drifted(
-                        pool,
-                        handle,
-                        bank_name,
-                        body,
-                        &llm_result,
-                        app_dir.clone(),
-                    )
-                    .await;
-                }
-
                 return Ok(Some(llm_result));
             }
             Ok(None)
@@ -2309,91 +2254,6 @@ pub async fn run_extraction_ladder(
             );
             Ok(None)
         }
-    }
-}
-
-/// Queues rule re-synthesis when drift was detected.
-///
-/// Gated on drift so the expensive authoring path runs only when a bank actually
-/// changed something, rather than on every failed extraction.
-pub async fn enqueue_drift_candidates_if_drifted(
-    pool: &Pool,
-    learning: &crate::learning::LearningHandle,
-    bank_name: &str,
-    body: &str,
-    result: &ExtractionResult,
-    app_dir: Option<std::path::PathBuf>,
-) {
-    let b_name = bank_name.to_string();
-    let body_owned = body.to_string();
-    let drift = {
-        let Ok(conn) = pool.get().await else { return };
-        conn.interact(move |c| detect_pattern_drift(c, &b_name, &body_owned, &None))
-            .await
-        // The pooled connection is released here rather than being held across
-        // the enqueue below, which needs no database of its own.
-    };
-    let Ok(Ok(drift)) = drift else { return };
-    if !drift.drift_detected {
-        return;
-    }
-    tracing::warn!(
-        bank_name = bank_name,
-        template_hash = %drift.template_hash,
-        "Template drift detected — queueing replacement rules."
-    );
-    enqueue_drift_candidates(learning, bank_name, body, result, app_dir).await;
-}
-
-/// Queues the messages that will be used to author replacement rules.
-async fn enqueue_drift_candidates(
-    handle: &crate::learning::LearningHandle,
-    bank_name: &str,
-    body: &str,
-    result: &ExtractionResult,
-    app_dir: Option<std::path::PathBuf>,
-) {
-    let fields: Vec<(&str, String)> = [
-        result.merchant_raw.clone().map(|v| ("merchant", v)),
-        result.amount_minor.map(|v| ("amount", v.to_string())),
-        result.reference_id.clone().map(|v| ("reference_id", v)),
-        result.balance_after.map(|v| ("balance", v.to_string())),
-        result.event_time.and_then(|ts| {
-            // IST wall time, the convention parse_date_generic reads back;
-            // UTC text would move a midnight-IST date to the previous day.
-            let ist = chrono::FixedOffset::east_opt(5 * 3600 + 30 * 60)?;
-            chrono::DateTime::from_timestamp(ts, 0).map(|dt| {
-                (
-                    "event_time",
-                    dt.with_timezone(&ist)
-                        .naive_local()
-                        .format("%Y-%m-%d %H:%M:%S")
-                        .to_string(),
-                )
-            })
-        }),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-
-    for (field_name, new_value) in fields {
-        crate::learning::enqueue(
-            handle,
-            crate::learning::FeedbackJob {
-                feedback_log_id: String::new(),
-                bank_name: bank_name.to_string(),
-                field_name: field_name.to_string(),
-                source_type: "email".to_string(),
-                source_text: body.to_string(),
-                old_value: None,
-                new_value,
-                observation_id: None,
-                learned_from: "drift_llm".to_string(),
-                app_dir: app_dir.clone(),
-            },
-        )
-        .await;
     }
 }
 

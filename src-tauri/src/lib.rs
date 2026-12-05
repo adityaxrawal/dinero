@@ -503,12 +503,11 @@ pub fn run() {
                     crate::commands::data::spawn_rules_recheck(app.clone(), pool.clone())
                 })
             };
-            app.manage(learning_handle.clone());
+            app.manage(learning_handle);
 
             let queue_handles = crate::ingestion::queues::spawn_queues(
                 app.handle().clone(),
                 pool_clone.clone(),
-                learning_handle,
             );
             // The layer-6 sender is captured before the handles are moved into
             // managed state, so the replay task below can still reach the queue.

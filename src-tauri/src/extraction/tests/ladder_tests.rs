@@ -507,7 +507,6 @@ async fn test_orchestrator_stops_at_first_valid_layer() {
         false,
         None,
         &mut layer6_timed_out,
-        None,
         &mut crate::logging::EmailTrace::new("test"),
     )
     .await
@@ -531,7 +530,6 @@ async fn test_learned_merchant_rule_overrides_a_later_layers_merchant() {
         false,
         None,
         &mut timed_out,
-        None,
         &mut crate::logging::EmailTrace::new("test"),
     )
     .await
@@ -568,7 +566,6 @@ async fn test_learned_merchant_rule_overrides_a_later_layers_merchant() {
         false,
         None,
         &mut timed_out,
-        None,
         &mut crate::logging::EmailTrace::new("test"),
     )
     .await
@@ -618,7 +615,6 @@ async fn test_learned_merchant_rule_does_not_leak_to_other_email_shapes() {
         false,
         None,
         &mut timed_out,
-        None,
         &mut crate::logging::EmailTrace::new("test"),
     )
     .await
@@ -670,7 +666,6 @@ async fn test_ensemble_lite_amount_disagreement_downgrades_confidence() {
         false,
         None,
         &mut layer6_timed_out,
-        None,
         &mut crate::logging::EmailTrace::new("test"),
     )
     .await
@@ -708,7 +703,6 @@ async fn test_orchestrator_fails_if_all_layers_empty() {
         false,
         None,
         &mut layer6_timed_out,
-        None,
         &mut crate::logging::EmailTrace::new("test"),
     )
     .await
@@ -760,7 +754,6 @@ async fn test_llm_skipped_when_ineligible() {
         false,
         None,
         &mut layer6_timed_out,
-        None,
         &mut crate::logging::EmailTrace::new("test"),
     )
     .await
@@ -1042,109 +1035,6 @@ async fn the_layer_returns_none_without_a_complete_result() {
         .extract(&pool, "HDFC Bank", body)
         .await
         .is_none());
-}
-
-#[tokio::test]
-async fn drift_is_not_declared_for_an_unknown_template() {
-    let pool = dummy_migrated_pool().await;
-    let conn = pool.get().await.unwrap();
-    let drift = conn
-        .interact(|c| detect_pattern_drift(c, "HDFC Bank", "a body never seen before", &None))
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(!drift.drift_detected);
-}
-
-#[tokio::test]
-async fn drift_is_declared_when_a_known_template_stops_extracting() {
-    let pool = dummy_migrated_pool().await;
-    let body = "Rs 500 spent at SWIGGY on 01/07/26";
-    let conn = pool.get().await.unwrap();
-    let b = body.to_string();
-    let drift = conn
-        .interact(move |c| {
-            seed_rule(
-                c,
-                "HDFC Bank",
-                "merchant",
-                &b,
-                serde_json::json!({"regex": r"at\s+(.{1,80}?)\s+on", "capture_group": 1}),
-                "active",
-            );
-            detect_pattern_drift(c, "HDFC Bank", &b, &None)
-        })
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        drift.drift_detected,
-        "rules exist for this shape yet nothing extracted"
-    );
-}
-
-#[tokio::test]
-async fn a_successful_extraction_is_never_drift() {
-    let pool = dummy_migrated_pool().await;
-    let body = "Rs 500 spent at SWIGGY on 01/07/26";
-    let conn = pool.get().await.unwrap();
-    let b = body.to_string();
-    let drift = conn
-        .interact(move |c| {
-            seed_rule(
-                c,
-                "HDFC Bank",
-                "merchant",
-                &b,
-                serde_json::json!({"regex": r"at\s+(.{1,80}?)\s+on", "capture_group": 1}),
-                "active",
-            );
-            detect_pattern_drift(c, "HDFC Bank", &b, &Some(ExtractionResult::default()))
-        })
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(!drift.drift_detected);
-}
-
-#[tokio::test]
-async fn drift_does_not_see_a_statement_rule_as_a_known_email_template() {
-    let pool = dummy_migrated_pool().await;
-    let body = "Rs 500 spent at SWIGGY on 01/07/26";
-    let conn = pool.get().await.unwrap();
-    let b = body.to_string();
-    let drift = conn
-        .interact(move |c| {
-            let now = chrono::Utc::now().naive_utc();
-            crate::db::field_rules::upsert_variant(
-                c,
-                &crate::db::field_rules::FieldRuleVariant {
-                    id: "pdf_rule".to_string(),
-                    bank_name: "HDFC Bank".to_string(),
-                    field_name: "merchant".to_string(),
-                    source_type: "statement_pdf".to_string(),
-                    template_hash: compute_template_hash(&b),
-                    rule_payload_json: serde_json::json!({
-                        "regex": "(.+)", "capture_group": 1
-                    }),
-                    status: "active".to_string(),
-                    success_count: 5,
-                    failure_count: 0,
-                    confidence: 1.0,
-                    authored_by: "deterministic".to_string(),
-                    learned_from: "user_edit".to_string(),
-                    created_at: Some(now),
-                    updated_at: Some(now),
-                },
-                None,
-            )
-            .unwrap();
-            detect_pattern_drift(c, "HDFC Bank", &b, &None)
-        })
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(!drift.drift_detected);
 }
 
 #[tokio::test]
@@ -2033,7 +1923,6 @@ async fn test_ladder_augments_result_with_instrument_signals() {
         false,
         None,
         &mut layer6_timed_out,
-        None,
         &mut crate::logging::EmailTrace::new("test"),
     )
     .await
@@ -2176,89 +2065,6 @@ async fn test_layer5_no_anchor_date_returns_none() {
         .extract(&pool, "HDFC Bank", body, None)
         .await;
     assert!(result.is_none());
-}
-
-async fn setup_drift_db(bank_name: &str, body_to_register: &str) -> (Pool, String) {
-    let pool = dummy_migrated_pool().await;
-    let template_hash = compute_template_hash(body_to_register);
-    let registered_body = body_to_register.to_string();
-    let bank_name_str = bank_name.to_string();
-
-    let conn = pool.get().await.unwrap();
-    conn.interact(move |c| {
-        seed_rule(
-            c,
-            &bank_name_str,
-            "amount",
-            &registered_body,
-            serde_json::json!({ "regex": r"Rs ([\d,]+) spent", "capture_group": 1 }),
-            "active",
-        );
-    })
-    .await
-    .unwrap();
-
-    (pool, template_hash)
-}
-
-#[tokio::test]
-async fn test_drift_detected_for_changed_hdfc_template() {
-    let original_body =
-        "Rs 1500 spent on HDFC Bank CREDIT Card ending 1234 at Amazon on 25-May-23.";
-    let (_pool, registered_hash) = setup_drift_db("HDFC Bank", original_body).await;
-
-    let changed_body =
-        "HDFC Bank: Transaction of INR 1500 done at merchant Amazon on 25-May-2023. New format.";
-    let changed_hash = compute_template_hash(changed_body);
-    assert_ne!(
-        registered_hash, changed_hash,
-        "Changed body must produce a different template hash to simulate drift"
-    );
-
-    let conn = crate::db::test_helpers::setup_test_db_async().await;
-
-    let drift_new_template = detect_pattern_drift(&conn, "HDFC Bank", changed_body, &None).unwrap();
-    assert!(
-        !drift_new_template.drift_detected,
-        "A genuinely new (never-seen) template must NOT be flagged as drift; \
-             got drift_detected = true"
-    );
-    assert_eq!(drift_new_template.template_hash, changed_hash);
-
-    seed_rule(
-        &conn,
-        "HDFC Bank",
-        "amount",
-        original_body,
-        serde_json::json!({ "regex": r"Rs ([\d,]+) spent", "capture_group": 1 }),
-        "active",
-    );
-
-    let drift_known_template =
-        detect_pattern_drift(&conn, "HDFC Bank", original_body, &None).unwrap();
-    assert!(
-        drift_known_template.drift_detected,
-        "Known template (active rules exist) + ladder returned None must be drift; \
-             got drift_detected = false"
-    );
-    assert_eq!(drift_known_template.template_hash, registered_hash);
-
-    let successful_result = Some(ExtractionResult {
-        amount_minor: Some(150000),
-        currency: Some("INR".to_string()),
-        direction: Some("debit".to_string()),
-        event_time: Some(1704067200),
-        merchant_raw: Some("Amazon".to_string()),
-        extraction_method: "bank_templates".to_string(),
-        ..Default::default()
-    });
-    let drift_on_success =
-        detect_pattern_drift(&conn, "HDFC Bank", original_body, &successful_result).unwrap();
-    assert!(
-        !drift_on_success.drift_detected,
-        "When the ladder succeeds, drift must never be flagged; \
-             got drift_detected = true"
-    );
 }
 
 #[tokio::test]

@@ -137,7 +137,6 @@ async fn main() {
             false,
             internal_date,
             &mut timed_out,
-            None,
             &mut dinero_app_lib::logging::EmailTrace::new("test"),
         )
         .await

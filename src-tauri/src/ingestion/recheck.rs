@@ -97,7 +97,6 @@ pub async fn recheck_entry(
         false,
         entry.event_time_seconds,
         &mut false,
-        None,
         &mut trace,
     )
     .await?;
@@ -256,7 +255,6 @@ pub async fn preview_entry(
         false,
         entry.event_time_seconds,
         &mut false,
-        None,
         &mut trace,
     )
     .await?;

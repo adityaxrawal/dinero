@@ -671,7 +671,6 @@ impl MessageProcessor {
                         false,
                         internal_date_seconds,
                         &mut _layer6_timed_out_unused,
-                        None,
                         &mut trace,
                     )
                     // An error is a failed message (recorded for retry by the

@@ -544,11 +544,7 @@ pub async fn pipeline_status(
 /// Stages are decoupled by queue because their costs differ sharply: fetching is
 /// I/O bound while LLM extraction is compute bound, so running them inline would
 /// let the slowest stage throttle the fastest.
-pub fn spawn_queues<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    pool: Pool,
-    learning: crate::learning::LearningHandle,
-) -> QueueHandles {
+pub fn spawn_queues<R: tauri::Runtime>(app: tauri::AppHandle<R>, pool: Pool) -> QueueHandles {
     let (transaction_tx, transaction_rx) =
         mpsc::channel::<TransactionJob>(TRANSACTION_QUEUE_CAPACITY);
     let (statement_tx, statement_rx) = mpsc::channel::<StatementJob>(STATEMENT_QUEUE_CAPACITY);
@@ -570,7 +566,6 @@ pub fn spawn_queues<R: tauri::Runtime>(
         layer6_priority_rx,
         layer6_tx.clone(),
         pool,
-        learning,
     );
 
     let handles = QueueHandles {
@@ -663,7 +658,6 @@ fn spawn_layer6_workers<R: tauri::Runtime>(
     priority_rx: mpsc::Receiver<Layer6Job>,
     tx: mpsc::Sender<Layer6Job>,
     pool: Pool,
-    learning: crate::learning::LearningHandle,
 ) {
     // A fixed pool (review M4). One task per job let an unbounded number pile
     // up behind the sidecar's own semaphore; now the channel's capacity is
@@ -674,7 +668,6 @@ fn spawn_layer6_workers<R: tauri::Runtime>(
         let rx = Arc::clone(&rx);
         let priority_rx = Arc::clone(&priority_rx);
         let pool = pool.clone();
-        let learning = learning.clone();
         let tx = tx.clone();
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -703,7 +696,7 @@ fn spawn_layer6_workers<R: tauri::Runtime>(
                 // minutes without using an attempt (owner decision 2026-11-25:
                 // incomplete mail always waits for the LLM).
                 let done = if crate::startup::llm_ready(&app) {
-                    process_layer6_job(job, &pool, &learning).await
+                    process_layer6_job(job, &pool).await
                 } else if !review_entry_open(&pool, &id).await {
                     // The user finished or dismissed the entry while it was
                     // held (owner decision Q-2 lets them): drop the job
@@ -865,11 +858,7 @@ where
 /// The durable row survives until the outcome is committed: extraction runs for a
 /// long time, and deleting up front means a quit or crash mid-run loses the work
 /// the persistence exists to protect.
-async fn process_layer6_job(
-    job: Layer6Job,
-    pool: &Pool,
-    learning: &crate::learning::LearningHandle,
-) -> Layer6Done {
+async fn process_layer6_job(job: Layer6Job, pool: &Pool) -> Layer6Done {
     use crate::extraction::llm::Layer6Outcome;
 
     let layer = crate::extraction::ladder::Layer6LlmLayer {
@@ -881,16 +870,6 @@ async fn process_layer6_job(
     let completed = match result {
         Layer6Outcome::Extracted(enriched) => {
             let mut enriched = *enriched;
-            crate::extraction::ladder::enqueue_drift_candidates_if_drifted(
-                pool,
-                learning,
-                &job.bank_name,
-                &job.body_text,
-                &enriched,
-                Some(job.app_dir.clone()),
-            )
-            .await;
-
             crate::extraction::ladder::apply_instrument_signals(
                 &mut enriched,
                 &job.bank_name,
@@ -3786,8 +3765,6 @@ mod layer6_attempt_policy_tests {
             .await
             .unwrap()
             .unwrap();
-        let (tx, _rx) = mpsc::channel(1);
-        let learning = crate::learning::LearningHandle { tx };
         let job = Layer6Job {
             observation_id: "o1".into(),
             unassigned_id: "u1".into(),
@@ -3797,7 +3774,7 @@ mod layer6_attempt_policy_tests {
             internal_date_seconds: None,
         };
 
-        let done = process_layer6_job(job, &pool, &learning).await;
+        let done = process_layer6_job(job, &pool).await;
         assert!(!done.completed);
         assert_eq!(done.retry_after, Some(LAYER6_NO_MODEL_RECHECK));
 
