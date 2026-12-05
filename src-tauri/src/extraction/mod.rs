@@ -32,3 +32,5 @@ pub mod normalization;
 pub mod recurring_detector;
 pub mod rule_llm;
 pub mod rule_synthesis;
+pub mod template_mining;
+pub mod template_synthesis;

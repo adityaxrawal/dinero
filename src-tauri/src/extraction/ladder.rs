@@ -938,34 +938,33 @@ pub const TEMPLATE_TXN_TYPES: &[&str] = &[
     "wallet",
 ];
 
-#[derive(Debug, serde::Deserialize)]
-struct BankPatternTemplate {
-    #[allow(dead_code)]
-    name: String,
-    regex: String,
-    amount_group: usize,
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, PartialEq)]
+pub(crate) struct BankPatternTemplate {
+    pub(crate) name: String,
+    pub(crate) regex: String,
+    pub(crate) amount_group: usize,
     #[serde(default)]
-    merchant_group: Option<usize>,
+    pub(crate) merchant_group: Option<usize>,
     #[serde(default)]
-    date_group: Option<usize>,
+    pub(crate) date_group: Option<usize>,
     #[serde(default)]
-    date_fallback_epoch: Option<i64>,
+    pub(crate) date_fallback_epoch: Option<i64>,
     #[serde(default = "default_pattern_direction")]
-    direction: String,
+    pub(crate) direction: String,
     #[serde(default)]
-    txn_type: Option<String>,
+    pub(crate) txn_type: Option<String>,
     #[serde(default)]
-    balance_group: Option<usize>,
+    pub(crate) balance_group: Option<usize>,
     #[serde(default)]
-    reference_group: Option<usize>,
+    pub(crate) reference_group: Option<usize>,
     #[serde(default)]
-    last4_group: Option<usize>,
+    pub(crate) last4_group: Option<usize>,
     #[serde(default)]
-    upi_vpa_group: Option<usize>,
+    pub(crate) upi_vpa_group: Option<usize>,
     #[serde(default)]
-    cadence_group: Option<usize>,
+    pub(crate) cadence_group: Option<usize>,
     #[serde(default = "default_pattern_currency")]
-    currency: String,
+    pub(crate) currency: String,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -1015,32 +1014,101 @@ pub(crate) fn bank_templates(
             let compiled: Vec<CompiledBankPattern> = file
                 .patterns
                 .into_iter()
-                .map(|p| CompiledBankPattern {
-                    regex: Regex::new(&p.regex).unwrap_or_else(|e| {
+                .map(|p| {
+                    let name = p.name.clone();
+                    compile_pattern(p).unwrap_or_else(|e| {
                         panic!(
-                            "bank_templates/{filename} pattern {:?} has an uncompilable regex: {e}",
-                            p.name
+                            "bank_templates/{filename} pattern {name:?} has an uncompilable regex: {e}"
                         )
-                    }),
-                    name: p.name,
-                    amount_group: p.amount_group,
-                    merchant_group: p.merchant_group,
-                    date_group: p.date_group,
-                    date_fallback_epoch: p.date_fallback_epoch,
-                    direction: p.direction,
-                    txn_type: p.txn_type,
-                    balance_group: p.balance_group,
-                    reference_group: p.reference_group,
-                    last4_group: p.last4_group,
-                    upi_vpa_group: p.upi_vpa_group,
-                    cadence_group: p.cadence_group,
-                    currency: p.currency,
+                    })
                 })
                 .collect();
             map.insert(file.bank_name, compiled);
         }
         map
     })
+}
+
+/// Compiles a template pattern (bundled JSON or learned, plan F5).
+pub(crate) fn compile_pattern(p: BankPatternTemplate) -> Result<CompiledBankPattern, regex::Error> {
+    Ok(CompiledBankPattern {
+        regex: Regex::new(&p.regex)?,
+        name: p.name,
+        amount_group: p.amount_group,
+        merchant_group: p.merchant_group,
+        date_group: p.date_group,
+        date_fallback_epoch: p.date_fallback_epoch,
+        direction: p.direction,
+        txn_type: p.txn_type,
+        balance_group: p.balance_group,
+        reference_group: p.reference_group,
+        last4_group: p.last4_group,
+        upi_vpa_group: p.upi_vpa_group,
+        cadence_group: p.cadence_group,
+        currency: p.currency,
+    })
+}
+
+/// Runs one compiled pattern over a message: the bank-template layer's
+/// extraction, shared with learned templates (plan F5).
+pub(crate) fn apply_pattern(p: &CompiledBankPattern, body: &str) -> Option<ExtractionResult> {
+    let caps = p.regex.captures(body)?;
+
+    // Built fresh per pattern: a shared accumulator would carry a
+    // previous pattern's fields into this one's result.
+    let mut result = ExtractionResult {
+        extraction_method: "bank_templates".to_string(),
+        confidence_score: Some(LAYER12_CONFIDENCE),
+        direction: Some(p.direction.clone()),
+        currency: Some(p.currency.clone()),
+        ..Default::default()
+    };
+    result.amount_minor = caps
+        .get(p.amount_group)
+        .and_then(|m| parse_amount(m.as_str()));
+    result.merchant_raw = p
+        .merchant_group
+        .and_then(|g| caps.get(g))
+        .map(|m| m.as_str().trim().to_string())
+        .filter(|m| !m.is_empty());
+    let parsed_date = p.date_group.and_then(|g| caps.get(g)).and_then(|m| {
+        let date = parse_date_generic(m.as_str())?;
+        // A template that captures only the date still keeps a
+        // time printed right after it (audit P3-I), read from
+        // the email text rather than guessed.
+        Some(match (date.date_only, time_after(&body[m.end()..])) {
+            (true, Some(secs)) => DateParseResult {
+                timestamp: date.timestamp + secs,
+                ambiguous: date.ambiguous,
+                date_only: false,
+            },
+            _ => date,
+        })
+    });
+    result.event_time_ambiguous = parsed_date.as_ref().is_some_and(|d| d.ambiguous);
+    result.event_time_date_only = parsed_date.as_ref().is_some_and(|d| d.date_only);
+    result.event_time = parsed_date.map(|d| d.timestamp).or(p.date_fallback_epoch);
+    result.balance_after = p
+        .balance_group
+        .and_then(|g| caps.get(g))
+        .and_then(|m| parse_amount(m.as_str()));
+    result.reference_id = p
+        .reference_group
+        .and_then(|g| caps.get(g))
+        .map(|m| m.as_str().trim().to_string())
+        .filter(|r| !r.is_empty());
+    result.masked_identifier = p
+        .last4_group
+        .and_then(|g| caps.get(g))
+        .map(|m| clean_masked_identifier(m.as_str()))
+        .filter(|d| !d.is_empty());
+    result.upi_vpa = p
+        .upi_vpa_group
+        .and_then(|g| caps.get(g))
+        .map(|m| m.as_str().trim().to_lowercase())
+        .filter(|v| !v.is_empty());
+    result.instrument_type = p.txn_type.as_deref().and_then(instrument_type_for_txn_type);
+    Some(result)
 }
 
 /// Maps a template's transaction type onto an instrument type.
@@ -1080,66 +1148,9 @@ impl ExtractionLayer for BankTemplateLayer {
                 if p.txn_type.as_deref() == Some("mandate") {
                     continue;
                 }
-                let Some(caps) = p.regex.captures(body) else {
+                let Some(result) = apply_pattern(p, body) else {
                     continue;
                 };
-
-                // Built fresh per pattern: a shared accumulator would carry a
-                // previous pattern's fields into this one's result.
-                let mut result = ExtractionResult {
-                    extraction_method: "bank_templates".to_string(),
-                    confidence_score: Some(LAYER12_CONFIDENCE),
-                    direction: Some(p.direction.clone()),
-                    currency: Some(p.currency.clone()),
-                    ..Default::default()
-                };
-                result.amount_minor = caps
-                    .get(p.amount_group)
-                    .and_then(|m| parse_amount(m.as_str()));
-                result.merchant_raw = p
-                    .merchant_group
-                    .and_then(|g| caps.get(g))
-                    .map(|m| m.as_str().trim().to_string())
-                    .filter(|m| !m.is_empty());
-                let parsed_date = p.date_group.and_then(|g| caps.get(g)).and_then(|m| {
-                    let date = parse_date_generic(m.as_str())?;
-                    // A template that captures only the date still keeps a
-                    // time printed right after it (audit P3-I), read from
-                    // the email text rather than guessed.
-                    Some(match (date.date_only, time_after(&body[m.end()..])) {
-                        (true, Some(secs)) => DateParseResult {
-                            timestamp: date.timestamp + secs,
-                            ambiguous: date.ambiguous,
-                            date_only: false,
-                        },
-                        _ => date,
-                    })
-                });
-                result.event_time_ambiguous = parsed_date.as_ref().is_some_and(|d| d.ambiguous);
-                result.event_time_date_only = parsed_date.as_ref().is_some_and(|d| d.date_only);
-                result.event_time = parsed_date.map(|d| d.timestamp).or(p.date_fallback_epoch);
-                result.balance_after = p
-                    .balance_group
-                    .and_then(|g| caps.get(g))
-                    .and_then(|m| parse_amount(m.as_str()));
-                result.reference_id = p
-                    .reference_group
-                    .and_then(|g| caps.get(g))
-                    .map(|m| m.as_str().trim().to_string())
-                    .filter(|r| !r.is_empty());
-                result.masked_identifier = p
-                    .last4_group
-                    .and_then(|g| caps.get(g))
-                    .map(|m| clean_masked_identifier(m.as_str()))
-                    .filter(|d| !d.is_empty());
-                result.upi_vpa = p
-                    .upi_vpa_group
-                    .and_then(|g| caps.get(g))
-                    .map(|m| m.as_str().trim().to_lowercase())
-                    .filter(|v| !v.is_empty());
-                result.instrument_type =
-                    p.txn_type.as_deref().and_then(instrument_type_for_txn_type);
-
                 // Stopping at the first pattern that merely *matched* threw the
                 // layer away whenever a loose pattern matched first and produced
                 // an unusable result -- the later, tighter pattern that would
@@ -1172,6 +1183,33 @@ const LAYER3_EXPLICIT_DIRECTION_BONUS: f64 = 0.10;
 const LAYER3_STRICT_MERCHANT_BONUS: f64 = 0.15;
 const LAYER3_AMBIGUOUS_MERCHANT_BONUS: f64 = 0.05;
 const LAYER3_REFERENCE_ID_BONUS: f64 = 0.05;
+
+/// Layer 2b: templates learned from this user's own mail (plan F5). Only
+/// active and trusted ones run, scored by their agreement record.
+pub struct LearnedTemplateLayer;
+impl ExtractionLayer for LearnedTemplateLayer {
+    fn extract<'a>(
+        &'a self,
+        pool: &'a Pool,
+        bank_name: &'a str,
+        body: &'a str,
+    ) -> BoxFuture<'a, Option<ExtractionResult>> {
+        Box::pin(async move {
+            let conn = pool.get().await.ok()?;
+            let (bank, body) = (bank_name.to_string(), body.to_string());
+            conn.interact(move |c| crate::learning::templates::extract(c, &bank, &body))
+                .await
+                .ok()?
+                .unwrap_or_else(|e| {
+                    tracing::warn!("Learned-template layer failed: {e:#}");
+                    None
+                })
+        })
+    }
+    fn layer_name(&self) -> &'static str {
+        "learned_template"
+    }
+}
 
 pub struct GenericRegexLayer;
 impl ExtractionLayer for GenericRegexLayer {
@@ -2136,9 +2174,10 @@ pub async fn run_extraction_ladder(
     learning: Option<&crate::learning::LearningHandle>,
     trace: &mut crate::logging::EmailTrace,
 ) -> Result<Option<ExtractionResult>> {
-    let layers: [&dyn ExtractionLayer; 4] = [
+    let layers: [&dyn ExtractionLayer; 5] = [
         &LearnedFieldLayer,
         &BankTemplateLayer,
+        &LearnedTemplateLayer,
         &GenericRegexLayer,
         &NlpLayer,
     ];
