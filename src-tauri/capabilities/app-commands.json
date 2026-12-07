@@ -30,6 +30,7 @@
     "allow-debug-fetch-reconciliation-clusters",
     "allow-debug-fetch-unprocessed-statements",
     "allow-debug-get-pipeline-state",
+    "allow-debug-scan-health",
     "allow-debug-set-gmail-poll-paused",
     "allow-debug-set-scan-queue-paused",
     "allow-export-logs",

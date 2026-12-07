@@ -133,3 +133,15 @@ pub async fn debug_audit_scan_coverage<R: tauri::Runtime>(
         .await
         .map_err(|e| AppError::Unknown(e.to_string()))
 }
+
+/// The post-scan health report (plan F7, U-20).
+#[tauri::command]
+pub async fn debug_scan_health(
+    pool: tauri::State<'_, deadpool_sqlite::Pool>,
+) -> Result<crate::db::scan_health::ScanHealth, AppError> {
+    let conn = pool.get().await.map_err(|e| AppError::Db(e.to_string()))?;
+    conn.interact(|c| crate::db::scan_health::report(c))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+        .map_err(|e| AppError::Db(e.to_string()))
+}

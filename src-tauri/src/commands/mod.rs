@@ -3158,7 +3158,7 @@ pub async fn settings_learned_templates_list(
         .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     conn.interact(|c| crate::db::templates::list_all(c))
         .await
-        .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
+        .map_err(|e| crate::error::AppError::Internal(e.to_string()))?
         .map_err(|e| crate::error::AppError::Db(e.to_string()))
 }
 
@@ -3176,7 +3176,7 @@ pub async fn settings_learned_templates_retire(
         .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     conn.interact(move |c| crate::db::templates::retire(c, &template_id))
         .await
-        .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
+        .map_err(|e| crate::error::AppError::Internal(e.to_string()))?
         .map_err(|e| crate::error::AppError::Db(e.to_string()))
 }
 
@@ -3706,6 +3706,8 @@ pub fn get_handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         #[cfg(debug_assertions)]
         debug::debug_get_pipeline_state,
         #[cfg(debug_assertions)]
+        debug::debug_scan_health,
+        #[cfg(debug_assertions)]
         debug::debug_set_gmail_poll_paused,
         #[cfg(debug_assertions)]
         debug::debug_set_scan_queue_paused,
@@ -4050,6 +4052,7 @@ mod tests {
             "debug-build diagnostics",
         ),
         ("debug_get_pipeline_state", "debug-build diagnostics"),
+        ("debug_scan_health", "debug-build diagnostics"),
         ("debug_set_gmail_poll_paused", "debug-build diagnostics"),
         ("debug_set_scan_queue_paused", "debug-build diagnostics"),
     ];

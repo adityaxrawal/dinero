@@ -67,6 +67,7 @@ pub mod recurring_payments;
 mod recurring_payments_tests;
 pub mod retention;
 pub mod scan_failed_messages;
+pub mod scan_health;
 pub mod scoping;
 pub mod sender_bank_overrides;
 pub mod sender_reputation;

@@ -15,6 +15,7 @@ import { AuditLogViewer } from '../components/debug/AuditLogViewer';
 import { ReleaseReadinessViewer } from '../components/debug/ReleaseReadinessViewer';
 import { useDebugMetrics } from './debug/useDebugMetrics';
 import PipelineSection from './debug/PipelineSection';
+import ScanHealthSection from './debug/ScanHealthSection';
 import SystemMetricsSection from './debug/SystemMetricsSection';
 
 const TABS = [
@@ -63,7 +64,12 @@ export default function Debug() {
 
       <div className="flex-1 h-full bg-champagne relative overflow-y-auto p-8 lg:p-12 text-emerald-ink">
         <div className="max-w-4xl mx-auto space-y-12">
-          {activeTab === 'pipeline' && <PipelineSection debug={debug} />}
+          {activeTab === 'pipeline' && (
+            <>
+              <ScanHealthSection />
+              <PipelineSection debug={debug} />
+            </>
+          )}
 
           {activeTab === 'extraction' && (
             <div className="animate-in fade-in duration-300 flex flex-col gap-8">

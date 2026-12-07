@@ -211,6 +211,18 @@ interface MatchDecision {
   created_at: string | null;
 }
 
+/** The post-scan health report (plan F7). */
+export interface ScanHealth {
+  since: string | null;
+  last_scan: string | null;
+  skipped: { label: string; count: number }[];
+  review_reasons: { label: string; count: number }[];
+  duplicate_references: number;
+  unpaired_transfers: number;
+  new_instruments: { issuer_name: string; instrument_type: string; masked_identifier: string }[];
+  flagged_templates: { label: string; count: number }[];
+}
+
 /** A template learned from the user's mail (plan F5). */
 export interface LearnedTemplate {
   id: string;
@@ -1209,6 +1221,7 @@ export const API = {
     fetchReconciliationClusters: <T = JsonRow>() =>
       invokeCommand<T[]>('debug_fetch_reconciliation_clusters'),
     getPipelineState: <T = JsonRow>() => invokeCommand<T>('debug_get_pipeline_state'),
+    scanHealth: () => invokeCommand<ScanHealth>('debug_scan_health'),
     setGmailPollPaused: (paused: boolean) =>
       invokeCommand<void>('debug_set_gmail_poll_paused', { paused }),
     setScanQueuePaused: (paused: boolean) =>
