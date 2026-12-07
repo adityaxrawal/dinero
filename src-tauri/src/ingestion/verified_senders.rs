@@ -105,6 +105,26 @@ impl SenderValidator {
         names
     }
 
+    /// The registry bank this is an unlisted subdomain of (`custcomm.hsbc.bank.in`
+    /// -> `hsbc.bank.in`), if any. Listed domains and listed subdomains return
+    /// None: they are verified outright.
+    pub fn parent_of_subdomain(&self, domain: &str) -> Option<&VerifiedSenderConfig> {
+        let domain = domain.trim().trim_end_matches('.').to_lowercase();
+        if self
+            .registry
+            .senders
+            .iter()
+            .any(|s| s.domain == domain || s.subdomains.contains(&domain))
+        {
+            return None;
+        }
+        self.registry
+            .senders
+            .iter()
+            .filter(|s| domain.ends_with(&format!(".{}", s.domain)))
+            .max_by_key(|s| s.domain.len())
+    }
+
     /// Decides whether a sender is a genuine financial institution.
     ///
     /// The registry establishes which domains are legitimate; a matching display name

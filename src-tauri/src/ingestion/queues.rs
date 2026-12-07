@@ -1255,11 +1255,18 @@ pub(crate) async fn apply_layer6_success(
             .or(row.extraction_method.take());
         row.confidence_score = enriched.confidence_score;
         // An untrusted sender (audit E-3 / N-E1) is only ever pre-filled.
-        let review_only = row
+        let payload = row
             .raw_payload_json
             .as_deref()
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok());
+        let review_only = payload
+            .as_ref()
             .is_some_and(|v| v["review_only"] == serde_json::Value::Bool(true));
+        let sender_domain = payload.as_ref().and_then(|v| {
+            v["sender_email"]
+                .as_str()
+                .and_then(crate::ingestion::message_processor::MessageProcessor::address_domain)
+        });
 
         let resolved = crate::db::instruments::resolve_instrument(
             c,
@@ -1329,7 +1336,11 @@ pub(crate) async fn apply_layer6_success(
         } else if !has_instrument {
             Some("gate3_failed:missing_instrument")
         } else if review_only {
-            Some("unverified_sender")
+            Some(
+                crate::ingestion::message_processor::MessageProcessor::review_only_reason(
+                    sender_domain.as_deref(),
+                ),
+            )
         } else {
             Some("gate3_failed:low_confidence")
         };

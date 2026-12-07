@@ -84,6 +84,7 @@ const REVIEW_REASON_LABEL: Record<string, string> = {
   llm_value_not_in_email: 'Not in the email',
   instrument_archived: 'Archived card',
   unverified_sender: 'Unverified sender',
+  new_bank_address: 'New bank address',
 };
 
 export function reviewReasonLabel(reason: string): string {

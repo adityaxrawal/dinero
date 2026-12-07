@@ -245,6 +245,7 @@ impl MessageProcessor {
                     .and_then(|p| p.headers.as_deref())
                     .is_none_or(|h| crate::ingestion::auth_results::sender_unverifiable(h, domain))
         });
+        let review_only_reason = Self::review_only_reason(sender_domain.as_deref());
         let gate_result =
             Self::evaluate_metadata_gate(&metadata_msg, &approved_senders, &bank_overrides);
 
@@ -752,7 +753,7 @@ impl MessageProcessor {
                             crate::ingestion::gmail_telemetry::gmail_telemetry()
                                 .record_gate_rejection("gate3");
                             let reason = if obs.passes_gate3() && confident {
-                                "unverified_sender"
+                                review_only_reason
                             } else if obs.passes_gate3() {
                                 "low_confidence"
                             } else {
@@ -1133,7 +1134,25 @@ impl MessageProcessor {
                 .find(|p| Self::normalize_domain(&p.domain) == domain)
         };
 
-        let verify_result = if let Some(approved) = approved_match {
+        // An unlisted subdomain of a registry bank that Gmail authenticated as
+        // the bank's own mail is read as that bank (owner decision D2, U-18).
+        let bank_subdomain = get_sender_validator()
+            .parent_of_subdomain(&domain)
+            .filter(|p| {
+                crate::ingestion::auth_results::authenticated_within(headers, &domain, &p.domain)
+            });
+
+        let verify_result = if let Some(parent) = bank_subdomain {
+            match parent.classification.as_str() {
+                "transaction_candidate" => {
+                    SenderVerificationResult::VerifiedTransactionCandidate(parent.bank_name.clone())
+                }
+                "statement_candidate" => {
+                    SenderVerificationResult::VerifiedStatementCandidate(parent.bank_name.clone())
+                }
+                _ => SenderVerificationResult::VerifiedNoise,
+            }
+        } else if let Some(approved) = approved_match {
             match approved.classification.as_str() {
                 "statement_candidate" => {
                     SenderVerificationResult::VerifiedStatementCandidate(approved.bank_name.clone())
@@ -1155,15 +1174,32 @@ impl MessageProcessor {
         Self::apply_bank_override(verify_result, &domain, bank_overrides)
     }
 
+    /// The review reason for a complete result from a review-only sender: a
+    /// bank's new address (confirming it trusts the address, D2) or a sender
+    /// the user approved.
+    pub(crate) fn review_only_reason(domain: Option<&str>) -> &'static str {
+        if domain.is_some_and(|d| get_sender_validator().parent_of_subdomain(d).is_some()) {
+            "new_bank_address"
+        } else {
+            "unverified_sender"
+        }
+    }
+
     /// Whether a sender is trusted only by the user's approval, not by the
     /// verified registry: its mail is read, but goes to review (audit E-3).
     pub(crate) fn is_review_only_sender(
         domain: &str,
         approved_senders: &[crate::db::sender_reputation::PendingSenderRow],
     ) -> bool {
-        approved_senders
+        let approved = approved_senders
             .iter()
-            .any(|p| Self::normalize_domain(&p.domain) == Self::normalize_domain(domain))
+            .any(|p| Self::normalize_domain(&p.domain) == Self::normalize_domain(domain));
+        // A bank's unlisted subdomain: review-only until the user trusts it,
+        // by confirming its first transaction or from Skipped emails (D2).
+        if get_sender_validator().parent_of_subdomain(domain).is_some() {
+            return !approved;
+        }
+        approved
             && !matches!(
                 get_sender_validator().verify_sender(&format!("sender@{domain}"), None),
                 SenderVerificationResult::VerifiedTransactionCandidate(_)

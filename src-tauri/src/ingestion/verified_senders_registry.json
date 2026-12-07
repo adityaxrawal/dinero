@@ -4,7 +4,8 @@
       "domain": "sbi.co.in",
       "bank_name": "State Bank of India",
       "display_names": ["State Bank of India", "SBI"],
-      "classification": "transaction_candidate"
+      "classification": "transaction_candidate",
+      "subdomains": ["alerts.sbi.co.in"]
     },
     {
       "domain": "onlinesbi.com",

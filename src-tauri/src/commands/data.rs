@@ -2677,6 +2677,7 @@ fn score_rules_from_resolution(
     let Some(payload) = raw.and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok()) else {
         return Ok(0);
     };
+    trust_bank_subdomain_on_confirm(c, &payload)?;
     let (Some(bank), Some(body)) = (payload["bank"].as_str(), payload["body"].as_str()) else {
         return Ok(0);
     };
@@ -2688,6 +2689,31 @@ fn score_rules_from_resolution(
         )
         .optional()?;
     crate::db::field_rules::shadow_evaluate_pending(c, bank, "email", body, &confirmed)
+}
+
+/// Confirming the first review entry from a bank's unlisted subdomain trusts
+/// that subdomain: its later mail books normally (owner decision D2, U-18).
+/// A review-only sender that is not a bank subdomain stays review-only.
+fn trust_bank_subdomain_on_confirm(
+    c: &rusqlite::Connection,
+    payload: &serde_json::Value,
+) -> anyhow::Result<()> {
+    if payload["review_only"] != serde_json::Value::Bool(true) {
+        return Ok(());
+    }
+    let Some(domain) = payload["sender_email"]
+        .as_str()
+        .and_then(crate::ingestion::message_processor::MessageProcessor::address_domain)
+    else {
+        return Ok(());
+    };
+    if crate::ingestion::message_processor::get_sender_validator()
+        .parent_of_subdomain(&domain)
+        .is_some()
+    {
+        crate::db::sender_reputation::approve_domain(c, &domain)?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -5050,6 +5076,33 @@ mod source_email_tests {
 mod resolution_scoring_tests {
     /// M10 follow-up: resolving a review entry scores pending rules for the
     /// bank stored with it; an entry without a stored bank is skipped.
+    #[test]
+    fn confirming_a_bank_subdomains_first_entry_trusts_it() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        conn.execute(
+            "INSERT INTO transaction_observations (id, source_pipeline, source_record_id, fingerprint, raw_payload_json)
+             VALUES ('o1', 'gmail_transaction', 'm1', 'f1', '{\"review_only\": true, \"sender_email\": \"alerts@custcomm.hsbc.bank.in\"}'),
+                    ('o2', 'gmail_transaction', 'm2', 'f2', '{\"review_only\": true, \"sender_email\": \"alerts@dhan.co\"}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO unassigned_transactions (id, observation_id, reason, status)
+             VALUES ('u1', 'o1', 'r', 'open'), ('u2', 'o2', 'r', 'open')",
+            [],
+        )
+        .unwrap();
+        for id in ["u1", "u2"] {
+            super::score_rules_from_resolution(&conn, id, "none", Default::default()).unwrap();
+        }
+        let approved: Vec<String> = crate::db::sender_reputation::select_approved_domains(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.domain)
+            .collect();
+        assert_eq!(approved, vec!["custcomm.hsbc.bank.in".to_string()]);
+    }
+
     #[test]
     fn resolving_a_review_entry_scores_pending_rules() {
         let conn = crate::db::test_helpers::setup_test_db();

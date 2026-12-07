@@ -137,6 +137,28 @@ pub fn sender_unverifiable(headers: &[MessagePartHeader], from_domain: &str) -> 
     }
 }
 
+/// Whether Gmail authenticated `from_domain` as mail of the bank at `parent`:
+/// DMARC passed for exactly this From domain, and the DKIM signature that
+/// passed belongs to the bank's own domain, not a third-party mailer (D2).
+pub fn authenticated_within(
+    headers: &[MessagePartHeader],
+    from_domain: &str,
+    parent: &str,
+) -> bool {
+    let Some(a) = parse_authentication_results(headers) else {
+        return false;
+    };
+    let parent = normalize(parent);
+    a.dmarc.as_deref() == Some("pass")
+        && a.dkim.as_deref() == Some("pass")
+        && a.dmarc_from_domain
+            .is_some_and(|d| normalize(&d) == normalize(from_domain))
+        && a.dkim_domain.is_some_and(|d| {
+            let d = normalize(&d);
+            d == parent || d.ends_with(&format!(".{parent}"))
+        })
+}
+
 fn normalize(domain: &str) -> String {
     crate::ingestion::message_processor::MessageProcessor::normalize_domain(domain)
 }

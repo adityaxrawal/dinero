@@ -1310,3 +1310,76 @@ fn gate2a_reads_the_body_of_unknown_and_rejects_only_known_noise() {
         );
     }
 }
+
+/// Owner decision D2 (U-18): an unlisted subdomain of a registry bank is read
+/// as that bank when Gmail's DMARC passed for it and DKIM is signed within
+/// the bank's domain; anything less stays rejected.
+#[test]
+fn an_authenticated_subdomain_of_a_listed_bank_passes_gate_one() {
+    let gate = |auth: &str| {
+        MessageProcessor::evaluate_metadata_gate(
+            &create_metadata_message(vec![
+                ("From", "\"HSBC India\" <alerts@custcomm.hsbc.bank.in>"),
+                ("Subject", "Debit alert"),
+                ("Authentication-Results", auth),
+            ]),
+            &[],
+            &[],
+        )
+    };
+    assert_eq!(
+        gate("mx.google.com; dkim=pass header.i=@custcomm.hsbc.bank.in; spf=pass; dmarc=pass (p=REJECT) header.from=custcomm.hsbc.bank.in"),
+        SenderVerificationResult::VerifiedTransactionCandidate("HSBC India".to_string())
+    );
+    // DKIM signed by a third-party mailer, not the bank.
+    assert!(matches!(
+        gate("mx.google.com; dkim=pass header.i=@sendgrid.net; spf=pass; dmarc=pass header.from=custcomm.hsbc.bank.in"),
+        SenderVerificationResult::SpoofReject(_)
+    ));
+    // No DMARC pass.
+    assert!(matches!(
+        gate("mx.google.com; dkim=pass header.i=@custcomm.hsbc.bank.in; spf=pass; dmarc=none header.from=custcomm.hsbc.bank.in"),
+        SenderVerificationResult::SpoofReject(_)
+    ));
+    // No Authentication-Results at all.
+    assert!(matches!(
+        MessageProcessor::evaluate_metadata_gate(
+            &create_metadata_message(vec![("From", "<alerts@custcomm.hsbc.bank.in>")]),
+            &[],
+            &[]
+        ),
+        SenderVerificationResult::SpoofReject(_)
+    ));
+}
+
+/// D2: such a subdomain is review-only until the user trusts it (by
+/// confirming its first transaction, or from Skipped emails); then it books.
+#[test]
+fn a_bank_subdomain_is_review_only_until_trusted() {
+    assert!(MessageProcessor::is_review_only_sender(
+        "custcomm.hsbc.bank.in",
+        &[]
+    ));
+    let approved = vec![crate::db::sender_reputation::PendingSenderRow {
+        id: "p".into(),
+        domain: "custcomm.hsbc.bank.in".into(),
+        bank_name: "custcomm.hsbc.bank.in".into(),
+        classification: "transaction_candidate".into(),
+        status: "approved".into(),
+        reject_count: 0,
+    }];
+    assert!(!MessageProcessor::is_review_only_sender(
+        "custcomm.hsbc.bank.in",
+        &approved
+    ));
+    // A listed domain is never review-only; an unrelated approved one still is.
+    assert!(!MessageProcessor::is_review_only_sender(
+        "hsbc.bank.in",
+        &[]
+    ));
+    let other = vec![crate::db::sender_reputation::PendingSenderRow {
+        domain: "dhan.co".into(),
+        ..approved[0].clone()
+    }];
+    assert!(MessageProcessor::is_review_only_sender("dhan.co", &other));
+}

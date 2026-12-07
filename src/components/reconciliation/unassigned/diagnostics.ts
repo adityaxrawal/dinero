@@ -19,6 +19,7 @@ const REASON_TITLE: Record<string, string> = {
   llm_value_not_in_email: 'AI Answer Not Found in Email',
   instrument_archived: 'Archived Payment Instrument',
   unverified_sender: 'Sender You Approved (Not Verified)',
+  new_bank_address: 'New Address for a Known Bank',
   gate3_failed: 'Mandatory Field Gate Failed',
 };
 
@@ -96,6 +97,11 @@ const REASON_GUIDANCE: Record<string, ReasonGuidance> = {
     description:
       'This came from a sender you approved, which is not in the verified bank registry, so it is never booked automatically.',
     tip: 'Check the details against the email below, then save it if it is genuine.',
+  },
+  new_bank_address: {
+    description:
+      'This came from an address of a bank Dinero knows that it has not seen before. Gmail confirmed the bank sent it, so it was read, but the first transaction from a new address is never booked automatically.',
+    tip: 'Check the details against the email below and save it. Saving it trusts this address, so its next alerts are booked automatically.',
   },
   instrument_archived: {
     description:
