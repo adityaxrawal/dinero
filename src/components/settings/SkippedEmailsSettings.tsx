@@ -67,6 +67,38 @@ export default function SkippedEmailsSettings() {
       .finally(() => setTrusting(null));
   };
 
+  const markMissed = (messageId: string) =>
+    API.skippedEmails
+      .markTransaction(messageId)
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: SKIPPED_KEY });
+        toast({
+          title: 'Marked as a transaction',
+          description:
+            'The next scan reads it again as a transaction. If it still cannot be read, it goes to the Review Inbox.',
+        });
+      })
+      .catch((err) => toast({ variant: 'destructive', ...getErrorToast(err) }));
+
+  // Redacted here, on this Mac; the user decides where to paste it.
+  const copyReport = () =>
+    API.skippedEmails
+      .missedReport()
+      .then((report) => {
+        if (!report) {
+          toast({ title: 'Nothing marked yet', description: 'Mark a skipped email first.' });
+          return;
+        }
+        return navigator.clipboard.writeText(report).then(() =>
+          toast({
+            title: 'Redacted report copied',
+            description:
+              'Amounts, dates, card and account numbers, UPI IDs and names are replaced. Check it before you share it.',
+          })
+        );
+      })
+      .catch((err) => toast({ variant: 'destructive', ...getErrorToast(err) }));
+
   const trustedOffered = new Set<string>();
 
   return (
@@ -103,6 +135,14 @@ export default function SkippedEmailsSettings() {
                     </p>
                   )}
                 </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="shrink-0 h-7 text-[11px]"
+                  onClick={() => markMissed(e.message_id)}
+                >
+                  This was a transaction
+                </Button>
                 {offerTrust && (
                   <Button
                     size="sm"
@@ -119,6 +159,9 @@ export default function SkippedEmailsSettings() {
           })}
         </ul>
       )}
+      <Button size="sm" variant="ghost" className="mt-2 h-7 text-[11px]" onClick={copyReport}>
+        Copy redacted report of emails you marked
+      </Button>
     </section>
   );
 }

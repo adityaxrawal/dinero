@@ -123,6 +123,73 @@ pub fn readmit_sender(conn: &Connection, sender_domain: &str) -> Result<usize> {
     )?)
 }
 
+/// "I missed this": the user says a skipped email was a transaction. Keeps it
+/// as a private fixture and re-admits that one email for the next scan, which
+/// then reads it as a transaction. Returns the skip it replaces, or None when
+/// the email is no longer listed.
+pub fn mark_missed(conn: &Connection, message_id: &str) -> Result<Option<IgnoredMessageRow>> {
+    let Some(row) = select_recent(conn, i64::MAX)?
+        .into_iter()
+        .find(|r| r.message_id == message_id)
+    else {
+        return Ok(None);
+    };
+    conn.execute(
+        "INSERT OR REPLACE INTO missed_transactions (message_id, sender_domain, gate, reason, subject, snippet)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![row.message_id, row.sender_domain, row.gate, row.reason, row.subject, row.snippet],
+    )?;
+    conn.execute(
+        "DELETE FROM processed_messages WHERE message_id = ?1 AND decision LIKE 'rejected:%'",
+        params![message_id],
+    )?;
+    conn.execute(
+        "DELETE FROM ignored_messages WHERE message_id = ?1",
+        params![message_id],
+    )?;
+    Ok(Some(row))
+}
+
+/// Whether the user marked this email as a transaction.
+pub fn is_marked_missed(conn: &Connection, message_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM missed_transactions WHERE message_id = ?1)",
+        params![message_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// The marked emails, redacted on this device for a bug report: amounts,
+/// dates, accounts, cards, VPAs, references and names become placeholders.
+pub fn missed_report(conn: &Connection) -> Result<String> {
+    let mut stmt = conn.prepare(
+        "SELECT sender_domain, gate, reason, subject, snippet FROM missed_transactions ORDER BY created_at",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, Option<String>>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, Option<String>>(4)?,
+        ))
+    })?;
+    let redact = crate::extraction::template_mining::redact;
+    let mut out = String::new();
+    for row in rows {
+        let (domain, gate, reason, subject, snippet) = row?;
+        out.push_str(&format!(
+            "- sender: {} | skipped at: {} ({})\n  subject: {}\n  text: {}\n",
+            domain.unwrap_or_default(),
+            gate.unwrap_or_default(),
+            reason,
+            redact(&subject.unwrap_or_default()),
+            redact(&snippet.unwrap_or_default()),
+        ));
+    }
+    Ok(out)
+}
+
 /// Drops expired ignore records.
 ///
 /// Expiry is deliberate: a message misclassified once is eventually reconsidered
@@ -199,5 +266,40 @@ mod tests {
         let remaining = select_recent(&conn, 10).unwrap();
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].message_id, "msg_new");
+    }
+
+    #[test]
+    fn marking_a_skipped_email_readmits_it_and_keeps_a_redacted_fixture() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let row = IgnoredMessageRow::new(
+            "m1",
+            Some("HDFC Bank"),
+            "gate2_reject_Unknown",
+            "Alert",
+            "Rs.589.00 debited from A/c XX1234 to RAMESH KUMAR on 03-12-26",
+        )
+        .with_source(Some("hdfcbank.net"), "content");
+        insert(&conn, &row).unwrap();
+        crate::db::processed_messages::record(&conn, "m1", "rejected:gate2_reject_Unknown")
+            .unwrap();
+
+        assert!(mark_missed(&conn, "m1").unwrap().is_some());
+        assert!(is_marked_missed(&conn, "m1").unwrap());
+        assert!(select_recent(&conn, 10).unwrap().is_empty());
+        let still_processed: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM processed_messages WHERE message_id = 'm1')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!still_processed, "the next scan reads it again");
+        assert!(mark_missed(&conn, "gone").unwrap().is_none());
+
+        let report = missed_report(&conn).unwrap();
+        assert!(report.contains("hdfcbank.net"));
+        for leaked in ["589", "1234", "RAMESH", "KUMAR", "03-12-26"] {
+            assert!(!report.contains(leaked), "{leaked} in {report}");
+        }
     }
 }

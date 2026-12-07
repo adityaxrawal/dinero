@@ -126,6 +126,8 @@
     "allow-settings-set-low-battery-poll-threshold-percent",
     "allow-settings-set-menu-bar-extra-enabled",
     "allow-skipped-emails-list",
+    "allow-skipped-emails-mark-transaction",
+    "allow-skipped-emails-missed-report",
     "allow-skipped-emails-trust-sender",
     "allow-statements-commit-draft",
     "allow-statements-confirm-instrument",

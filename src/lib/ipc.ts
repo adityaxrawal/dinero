@@ -1254,6 +1254,11 @@ export const API = {
     list: () => invokeCommand<SkippedEmail[]>('skipped_emails_list'),
     trustSender: (senderDomain: string) =>
       invokeCommand<number>('skipped_emails_trust_sender', { senderDomain }),
+    /** "I missed this": the next scan reads this email as a transaction (plan F2). */
+    markTransaction: (messageId: string) =>
+      invokeCommand<boolean>('skipped_emails_mark_transaction', { messageId }),
+    /** The marked emails, redacted on this device, for a bug report. */
+    missedReport: () => invokeCommand<string>('skipped_emails_missed_report'),
   },
   /** "Always use this card" rules for alerts with no card number (owner decision Q-6). */
   /** Bank email formats learned from the user's own mail (plan F5). */

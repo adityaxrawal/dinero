@@ -5,14 +5,14 @@
  */
 export const COUNTS = {
   /** Base tables after all migrations (excluding the FTS5 index and its shadow tables). */
-  tables: 49,
-  migrations: 86,
+  tables: 50,
+  migrations: 87,
   triggers: 17,
   /** Entries in capabilities/app-commands.json (generated from generate_handler!). */
-  commands: 157,
+  commands: 159,
   debugCommands: 9,
   /** Commands that call assert_write_allowed (every other one is on UNGATED with a reason). */
-  gatedCommands: 53,
+  gatedCommands: 54,
   dbSourceFiles: 66,
   appEvents: 27,
   /** TanStack query and mutation hook call sites in src/ (excluding tests). */

@@ -532,6 +532,18 @@ export const ENTITIES: EntityDef[] = [
     ],
   },
   {
+    id: 'missed_transactions',
+    name: 'missed_transactions',
+    group: 'ops',
+    description:
+      'Skipped emails the user marked "I missed this": a private fixture, and the next scan reads each one as a transaction.',
+    columns: [
+      { name: 'message_id', type: 'TEXT', key: 'PK' },
+      { name: 'gate', type: 'TEXT', note: 'sender | content' },
+      { name: 'reason', type: 'TEXT' },
+    ],
+  },
+  {
     id: 'rule_change_log',
     name: 'rule_change_log',
     group: 'reconciliation',

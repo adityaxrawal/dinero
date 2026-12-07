@@ -1944,6 +1944,53 @@ pub async fn skipped_emails_trust_sender(
     .map_err(|e| crate::error::AppError::Db(e.to_string()))
 }
 
+/// "I missed this": marks a skipped email as a transaction. The next scan
+/// reads it again as one (a sender-check skip also trusts its sender, review
+/// only). Returns whether the email was still listed.
+#[tauri::command]
+pub async fn skipped_emails_mark_transaction(
+    message_id: String,
+    pool: State<'_, deadpool_sqlite::Pool>,
+) -> Result<bool, crate::error::AppError> {
+    crate::ipc::validation::validate_non_empty("message_id", &message_id)?;
+    crate::licensing::gate::assert_write_allowed(pool.inner()).await?;
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    conn.interact(move |c| -> anyhow::Result<bool> {
+        let tx = c.unchecked_transaction()?;
+        let Some(row) = crate::db::ignored_messages::mark_missed(&tx, &message_id)? else {
+            return Ok(false);
+        };
+        if let (Some("sender"), Some(domain)) = (row.gate.as_deref(), row.sender_domain.as_deref())
+        {
+            crate::db::sender_reputation::approve_domain(&tx, domain)?;
+        }
+        tx.commit()?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| crate::error::AppError::Internal(e.to_string()))?
+    .map_err(|e| crate::error::AppError::Db(e.to_string()))
+}
+
+/// The emails marked "I missed this", redacted on this device, for the user
+/// to copy into a bug report. Nothing is sent anywhere.
+#[tauri::command]
+pub async fn skipped_emails_missed_report(
+    pool: State<'_, deadpool_sqlite::Pool>,
+) -> Result<String, crate::error::AppError> {
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    conn.interact(|c| crate::db::ignored_messages::missed_report(c))
+        .await
+        .map_err(|e| crate::error::AppError::Internal(e.to_string()))?
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))
+}
+
 /// Recent background-work outcomes (scan runs, statement imports), newest
 /// first; persists across restarts (audit F5-4).
 #[tauri::command]

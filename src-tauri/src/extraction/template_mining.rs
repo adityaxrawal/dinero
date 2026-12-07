@@ -251,6 +251,35 @@ where
 }
 
 /// Stored form of a skeleton.
+/// Text with every variable value replaced by its slot marker, plus names the
+/// skeleton keeps (ALL-CAPS words that are not bank or rail terms) and any
+/// digit left over: for a bug report the user copies themselves (plan F2).
+pub fn redact(text: &str) -> String {
+    const KEEP: &[&str] = &[
+        "INR", "UPI", "NEFT", "IMPS", "RTGS", "ATM", "POS", "EMI", "OTP", "VPA", "IFSC", "NACH",
+        "IST", "HDFC", "ICICI", "SBI", "IDFC", "HSBC", "AXIS", "RBL", "YES", "CSB", "BANK",
+    ];
+    texts(&tokenize(text, &[]))
+        .into_iter()
+        .map(|t| {
+            let letters = t.trim_matches(|c: char| !c.is_alphanumeric());
+            if letters.len() >= 2
+                && letters.chars().all(|c| c.is_ascii_uppercase())
+                && !KEEP.contains(&letters)
+            {
+                Slot::Name.marker().to_string()
+            } else if t.starts_with('{') {
+                t
+            } else {
+                t.chars()
+                    .map(|c| if c.is_ascii_digit() { '#' } else { c })
+                    .collect()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 pub fn join(tokens: &[String]) -> String {
     tokens.join(" ")
 }

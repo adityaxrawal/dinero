@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import SkippedEmailsSettings from '@/components/settings/SkippedEmailsSettings';
 
 const trustSender = vi.fn();
+const markTransaction = vi.fn();
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/lib/ipc', () => ({
   API: {
@@ -43,6 +44,8 @@ vi.mock('@/lib/ipc', () => ({
           },
         ]),
       trustSender: (...a: unknown[]) => trustSender(...a),
+      markTransaction: (...a: unknown[]) => markTransaction(...a),
+      missedReport: () => Promise.resolve(''),
     },
   },
 }));
@@ -54,7 +57,10 @@ const renderIt = () =>
     </QueryClientProvider>
   );
 
-beforeEach(() => trustSender.mockResolvedValue(2));
+beforeEach(() => {
+  trustSender.mockResolvedValue(2);
+  markTransaction.mockResolvedValue(true);
+});
 
 describe('SkippedEmailsSettings', () => {
   it('explains each skip and offers trust once per rejected sender', async () => {
@@ -70,5 +76,14 @@ describe('SkippedEmailsSettings', () => {
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]);
     await waitFor(() => expect(trustSender).toHaveBeenCalledWith('mail.hsbc.bank.in'));
+  });
+
+  it('lets any skipped email be marked as a transaction (I missed this)', async () => {
+    renderIt();
+    await screen.findByText('OTP for Zomato');
+    const marks = screen.getAllByRole('button', { name: 'This was a transaction' });
+    expect(marks).toHaveLength(3);
+    fireEvent.click(marks[2]);
+    await waitFor(() => expect(markTransaction).toHaveBeenCalledWith('c'));
   });
 });

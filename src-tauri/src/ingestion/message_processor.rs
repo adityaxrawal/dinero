@@ -203,6 +203,20 @@ impl MessageProcessor {
             return Ok(None);
         }
 
+        // The user marked this email "I missed this" (plan F2 loop): the
+        // content gates read it as a transaction; the worst case is review.
+        let user_marked = match pool.get().await {
+            Ok(conn) => {
+                let id = message_id.to_string();
+                conn.interact(move |c| crate::db::ignored_messages::is_marked_missed(c, &id))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(false)
+            }
+            Err(_) => false,
+        };
+
         trace.info(format!(
             "  ↳ 📥 Fetching message (Gate 1 reads its headers) for Email ID: {}",
             message_id
@@ -362,7 +376,7 @@ impl MessageProcessor {
         let metadata_subject = Self::header_value(&metadata_msg, "subject");
         let metadata_snippet = metadata_msg.snippet.clone().unwrap_or_default();
         let fast_class = ContentClassifier::classify(&metadata_subject, &metadata_snippet);
-        if !Self::gate2a_needs_full_body(&fast_class) {
+        if !user_marked && !Self::gate2a_needs_full_body(&fast_class) {
             crate::ingestion::gmail_telemetry::gmail_telemetry().record_gate_rejection("gate2a");
             let reason = format!("gate2a_reject_{:?}", fast_class);
             if !matches!(fast_class, ContentClass::Noise) {
@@ -481,6 +495,12 @@ impl MessageProcessor {
                     if ContentClassifier::has_money_signal(&subject, body_text) =>
                 {
                     trace.info("  ↳ ℹ️ Gate 2: no known transaction wording, but an amount and an instrument are named. Extracting.");
+                    ContentClass::TransactionAlert
+                }
+                other if user_marked && !Self::content_class_may_be_transactional(&other) => {
+                    trace.info(
+                        "  ↳ ℹ️ Gate 2: the user marked this email as a transaction. Extracting.",
+                    );
                     ContentClass::TransactionAlert
                 }
                 other => other,
