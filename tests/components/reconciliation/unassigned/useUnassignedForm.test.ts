@@ -49,6 +49,15 @@ beforeEach(() => {
 });
 
 describe('useUnassignedForm', () => {
+  it('pre-selects the only matching card, and nothing without one (F9)', () => {
+    const { result } = renderHook(() =>
+      useUnassignedForm(record({ suggested_instrument_id: 'card-1' }), onClose)
+    );
+    expect(result.current.fields.instrumentId).toBe('card-1');
+    const { result: none } = renderHook(() => useUnassignedForm(record(), onClose));
+    expect(none.current.fields.instrumentId).toBe('');
+  });
+
   it('prefills from the record, converting minor units and trimming the date', () => {
     const { result } = renderHook(() => useUnassignedForm(record(), onClose));
     expect(result.current.fields).toMatchObject({

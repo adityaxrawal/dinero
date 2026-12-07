@@ -47,7 +47,9 @@ export function useUnassignedForm(
       record?.direction === 'credit' || record?.direction === 'debit' ? record.direction : '',
       record?.event_time ? record.event_time.slice(0, 10) : '',
       printed && printed !== '00:00' ? printed : '',
-      '',
+      // The only matching card is pre-selected; saving is still the user's
+      // confirmation (plan F9).
+      record?.suggested_instrument_id ?? '',
       '',
     ];
     setMerchant(values[0]);
@@ -55,7 +57,7 @@ export function useUnassignedForm(
     setDirection(values[2] as 'debit' | 'credit' | '');
     setDate(values[3]);
     setTime(values[4]);
-    setInstrumentId('');
+    setInstrumentId(values[5]);
     setReferenceId('');
     loaded.current = { id: record?.id, values };
     setUpdatedInBackground(false);
@@ -78,6 +80,7 @@ export function useUnassignedForm(
     record?.amount_minor,
     record?.direction,
     record?.event_time,
+    record?.suggested_instrument_id,
   ]);
 
   const canSubmit = Boolean(merchant.trim() && amount && date && instrumentId && direction);

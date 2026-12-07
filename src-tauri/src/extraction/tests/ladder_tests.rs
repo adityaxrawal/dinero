@@ -2806,3 +2806,18 @@ fn card_bill_payments_and_pot_moves_are_internal_transfers() {
         Some("bank_account")
     );
 }
+
+/// U-17 / F9: a Slice card repayment names no card number, but carries the
+/// issuer and card type review needs to pre-select the user's Slice card.
+#[test]
+fn a_slice_repayment_names_issuer_and_card_type() {
+    let mut obs = ExtractionResult::default();
+    apply_instrument_signals(
+        &mut obs,
+        "Slice",
+        "We've received your repayment of ₹1,098.25 for the slice credit card. Thank you!",
+    );
+    assert_eq!(obs.instrument_type.as_deref(), Some("credit_card"));
+    assert!(obs.issuer_name.is_some());
+    assert_eq!(obs.masked_identifier, None);
+}

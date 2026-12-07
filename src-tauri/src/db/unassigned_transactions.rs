@@ -212,6 +212,9 @@ pub struct UnassignedTransactionDetail {
     /// the UI can offer a user-confirmed rule (owner decision Q-6).
     pub rule_issuer: Option<String>,
     pub rule_instrument_type: Option<String>,
+    /// The user's only card or account of that issuer and type, pre-selected
+    /// for confirmation (plan F9). Never booked without the user's save.
+    pub suggested_instrument_id: Option<String>,
 }
 
 /// Unresolved entries together with their source evidence.
@@ -255,11 +258,17 @@ pub fn select_open_with_context(conn: &Connection) -> Result<Vec<UnassignedTrans
             waiting_for_ai: row.get(15)?,
             rule_issuer: row.get(16)?,
             rule_instrument_type: row.get(17)?,
+            suggested_instrument_id: None,
         })
     })?;
     let mut results = Vec::new();
     for row in rows {
-        results.push(row?);
+        let mut row = row?;
+        if let (Some(issuer), Some(kind)) = (&row.rule_issuer, &row.rule_instrument_type) {
+            row.suggested_instrument_id =
+                crate::db::instruments::single_candidate(conn, issuer, kind)?;
+        }
+        results.push(row);
     }
     Ok(results)
 }

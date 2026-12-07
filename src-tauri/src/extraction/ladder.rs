@@ -753,6 +753,17 @@ pub fn extract_instrument_signals(bank_name: &str, body: &str) -> InstrumentSign
         }
     }
 
+    // A card named without its number ("your repayment ... for the slice
+    // credit card"): the type is kept, so a rule the user confirmed can name
+    // the card, or review can pre-select their only one (plan F9, U-17).
+    if signals.instrument_type.is_none() {
+        if body_lower.contains("credit card") {
+            signals.instrument_type = Some("credit_card".to_string());
+        } else if body_lower.contains("debit card") {
+            signals.instrument_type = Some("debit_card".to_string());
+        }
+    }
+
     let network_re = INSTR_NETWORK_RE.get_or_init(|| {
         Regex::new(r"(?i)\b(visa|mastercard|master card|rupay|amex|american express|discover)\b")
             .unwrap()

@@ -411,6 +411,33 @@ pub fn resolve_instrument(
     }
 }
 
+/// The user's only active, unarchived instrument of this issuer and type, if
+/// exactly one exists (plan F9). Only ever a pre-selection in review: the user
+/// confirms it, and may then make it a rule.
+pub fn single_candidate(
+    conn: &Connection,
+    issuer_name: &str,
+    instrument_type: &str,
+) -> Result<Option<String>> {
+    let want = canonical_issuer(issuer_name).to_lowercase();
+    let mut stmt = conn.prepare(
+        "SELECT id, issuer_name FROM instruments
+         WHERE type = ?1 AND is_deleted = 0 AND status = 'active'",
+    )?;
+    let ids: Vec<String> = stmt
+        .query_map([instrument_type], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .filter_map(|r| r.ok())
+        .filter(|(_, issuer)| canonical_issuer(issuer).to_lowercase() == want)
+        .map(|(id, _)| id)
+        .collect();
+    Ok(match ids.as_slice() {
+        [only] => Some(only.clone()),
+        _ => None,
+    })
+}
+
 /// Tables whose `instrument_id` references `instruments.id`.
 const INSTRUMENT_REFERENCES: &[&str] = &[
     "transactions",
@@ -868,5 +895,27 @@ mod tests {
             )
             .unwrap();
         assert!(tx_inst.is_none());
+    }
+
+    #[test]
+    fn a_single_matching_card_is_the_candidate_two_are_not() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let slice = get_or_create_instrument(&conn, "credit_card", "Slice", "8677", None).unwrap();
+        get_or_create_instrument(&conn, "bank_account", "Slice", "1111", None).unwrap();
+        assert_eq!(
+            single_candidate(&conn, "slice", "credit_card").unwrap(),
+            Some(slice)
+        );
+        get_or_create_instrument(&conn, "credit_card", "HDFC", "1234", None).unwrap();
+        get_or_create_instrument(&conn, "credit_card", "HDFC", "5678", None).unwrap();
+        assert_eq!(
+            single_candidate(&conn, "HDFC Bank", "credit_card").unwrap(),
+            None,
+            "two cards: no guess"
+        );
+        assert_eq!(
+            single_candidate(&conn, "Jupiter", "debit_card").unwrap(),
+            None
+        );
     }
 }
