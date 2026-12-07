@@ -349,3 +349,58 @@ fn money_signal_needs_an_amount_and_an_instrument_marker() {
         assert!(!ContentClassifier::has_money_signal(s, b), "{b}");
     }
 }
+
+/// Plan F6.4: account-service mail is a positive class, so `Unknown` stays
+/// rare and meaningful; anything with a money signal is never one.
+#[test]
+fn account_service_mail_is_a_service_notice() {
+    for (subject, body) in [
+        (
+            "Your Credit Card has been dispatched",
+            "Your card will reach you in 3-5 working days.",
+        ),
+        (
+            "Card delivered",
+            "Your HDFC Bank Debit Card has been delivered.",
+        ),
+        (
+            "PIN set successfully",
+            "You have successfully set the PIN for your card.",
+        ),
+        (
+            "Service Request 12345 created",
+            "We have received your service request.",
+        ),
+        (
+            "Your mobile number has been updated",
+            "As requested, we have updated your mobile number.",
+        ),
+        (
+            "Season's Greetings from HSBC",
+            "Wishing you and your family a joyful Diwali.",
+        ),
+        (
+            "Password changed",
+            "Your NetBanking password was changed successfully.",
+        ),
+    ] {
+        assert_eq!(
+            ContentClassifier::classify(subject, body),
+            ContentClass::ServiceNotice,
+            "{subject}"
+        );
+    }
+    // A money signal keeps it out: a card fee quoting an amount on an account.
+    assert_ne!(
+        ContentClassifier::classify(
+            "Card dispatched",
+            "A fee of Rs 199 was levied on your card XX1234"
+        ),
+        ContentClass::ServiceNotice
+    );
+    // A real transaction is never a notice.
+    assert_eq!(
+        ContentClassifier::classify("Service request", "Rs 500 debited from a/c XX1234"),
+        ContentClass::TransactionAlert
+    );
+}

@@ -328,6 +328,8 @@ export interface SkippedEmail {
   /** 'sender' (Gate 1) or 'content' (Gate 2). */
   gate: string | null;
   skipped_at: string | null;
+  /** For a rejected sender: the amount and direction the email seems to record (F6.2). */
+  preview: { amount_minor: number; currency: string; direction: 'debit' | 'credit' } | null;
 }
 
 export interface InstrumentRule {
@@ -540,6 +542,8 @@ export interface UnassignedTransactionRecord {
   /** Issuer and card type the email named when it gave no card number (Q-6). */
   rule_issuer?: string | null;
   rule_instrument_type?: string | null;
+  /** The user's only card or account of that issuer and type, pre-selected for confirmation (F9). */
+  suggested_instrument_id?: string | null;
 }
 
 /** What a re-check did with one review entry. */

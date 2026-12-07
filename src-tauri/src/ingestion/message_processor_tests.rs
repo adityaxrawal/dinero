@@ -1383,3 +1383,16 @@ fn a_bank_subdomain_is_review_only_until_trusted() {
     }];
     assert!(MessageProcessor::is_review_only_sender("dhan.co", &other));
 }
+
+/// F6.4: a service notice read from the snippet alone still gets its full
+/// body read, since the money signal that rules it out may come later.
+#[test]
+fn a_snippet_service_notice_still_reads_the_full_body() {
+    use crate::ingestion::content_classifier::ContentClass;
+    assert!(MessageProcessor::gate2a_needs_full_body(
+        &ContentClass::ServiceNotice
+    ));
+    assert!(!MessageProcessor::gate2a_needs_full_body(
+        &ContentClass::Otp
+    ));
+}

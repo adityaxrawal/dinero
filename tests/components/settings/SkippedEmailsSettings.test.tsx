@@ -19,6 +19,7 @@ vi.mock('@/lib/ipc', () => ({
             reason: 'Unlisted subdomain of hsbc.bank.in',
             gate: 'sender',
             skipped_at: null,
+            preview: { amount_minor: 58900, currency: 'INR', direction: 'debit' },
           },
           {
             message_id: 'b',
@@ -28,6 +29,7 @@ vi.mock('@/lib/ipc', () => ({
             reason: 'Unlisted subdomain of hsbc.bank.in',
             gate: 'sender',
             skipped_at: null,
+            preview: null,
           },
           {
             message_id: 'c',
@@ -37,6 +39,7 @@ vi.mock('@/lib/ipc', () => ({
             reason: 'gate2a_reject_Otp',
             gate: 'content',
             skipped_at: null,
+            preview: null,
           },
         ]),
       trustSender: (...a: unknown[]) => trustSender(...a),
@@ -59,6 +62,10 @@ describe('SkippedEmailsSettings', () => {
     expect(await screen.findByText('Transaction Limits')).toBeInTheDocument();
     expect(screen.getAllByText(/Unlisted address for a known bank/)).toHaveLength(2);
     expect(screen.getByText(/One-time password/)).toBeInTheDocument();
+    // F6.2: what a rejected sender's email seems to record, once.
+    expect(screen.getAllByText(/Looks like a ₹589\.00 debit\. Is this your bank\?/)).toHaveLength(
+      1
+    );
     const buttons = screen.getAllByRole('button', { name: 'Trust this sender' });
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]);

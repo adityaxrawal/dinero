@@ -1827,6 +1827,48 @@ pub struct SkippedEmail {
     pub reason: String,
     pub gate: Option<String>,
     pub skipped_at: Option<String>,
+    /// For a rejected sender: what the email looks like it records (F6.2).
+    pub preview: Option<MoneyPreview>,
+}
+
+/// An amount and direction read from a skipped email's subject and snippet.
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+pub struct MoneyPreview {
+    pub amount_minor: i64,
+    pub currency: String,
+    pub direction: String,
+}
+
+/// A money signal: an amount and a transaction verb (plan F6.2). Without
+/// both there is no preview, so a newsletter quoting a price shows none.
+fn money_preview(text: &str) -> Option<MoneyPreview> {
+    static DEBIT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static CREDIT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let debit = DEBIT.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:debited|spent|paid|sent|withdrawn|deducted|transferred)\b")
+            .unwrap()
+    });
+    let credit = CREDIT.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:credited|received|deposited|refunded)\b").unwrap()
+    });
+    let amount = crate::extraction::money::primary_amount(text)?;
+    let direction = match (debit.find(text), credit.find(text)) {
+        (Some(d), Some(c)) => {
+            if d.start() < c.start() {
+                "debit"
+            } else {
+                "credit"
+            }
+        }
+        (Some(_), None) => "debit",
+        (None, Some(_)) => "credit",
+        (None, None) => return None,
+    };
+    Some(MoneyPreview {
+        amount_minor: amount.minor,
+        currency: amount.currency.to_string(),
+        direction: direction.to_string(),
+    })
 }
 
 /// Emails the pipeline skipped in the last 30 days (owner decision Q-8).
@@ -1846,6 +1888,15 @@ pub async fn skipped_emails_list(
     Ok(rows
         .into_iter()
         .map(|r| SkippedEmail {
+            preview: (r.gate.as_deref() == Some("sender"))
+                .then(|| {
+                    money_preview(&format!(
+                        "{} {}",
+                        r.subject.as_deref().unwrap_or_default(),
+                        r.snippet.as_deref().unwrap_or_default()
+                    ))
+                })
+                .flatten(),
             message_id: r.message_id,
             sender_domain: r.sender_domain,
             bank_name: r.bank_name,
@@ -5076,6 +5127,23 @@ mod source_email_tests {
 mod resolution_scoring_tests {
     /// M10 follow-up: resolving a review entry scores pending rules for the
     /// bank stored with it; an entry without a stored bank is skipped.
+    #[test]
+    fn a_skipped_senders_email_previews_its_amount_and_direction() {
+        let p =
+            super::money_preview("Alert: Rs.589.00 debited from A/c XX1234 on 03-12-26").unwrap();
+        assert_eq!((p.amount_minor, p.direction.as_str()), (58_900, "debit"));
+        let p = super::money_preview("INR 12,500 credited to your account").unwrap();
+        assert_eq!(
+            (p.amount_minor, p.currency.as_str(), p.direction.as_str()),
+            (1_250_000, "INR", "credit")
+        );
+        assert!(
+            super::money_preview("Flat 50% off, starting Rs 499!").is_none(),
+            "no verb, no preview"
+        );
+        assert!(super::money_preview("Your card has been delivered").is_none());
+    }
+
     #[test]
     fn confirming_a_bank_subdomains_first_entry_trusts_it() {
         let conn = crate::db::test_helpers::setup_test_db();

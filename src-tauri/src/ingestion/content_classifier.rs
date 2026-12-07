@@ -18,6 +18,9 @@ pub enum ContentClass {
     Kyc,
     Marketing,
     Reminder,
+    /// Account servicing with no money moved: card dispatched, PIN set,
+    /// details changed, greetings (plan F6.4).
+    ServiceNotice,
     Unknown,
 }
 
@@ -166,6 +169,30 @@ const TRANSACTION_VERBS: &[&str] = &[
 /// Checked only after the transaction verbs, because `BalanceUpdate` overwrites
 /// the amount with zero downstream -- a real debit that also quotes the closing
 /// balance must never land here.
+/// Account-service wording (plan F6.4). Matched only when no transaction verb
+/// and no money signal is present, so it can never hide a transaction.
+const SERVICE_NOTICE_TERMS: &[&str] = &[
+    "dispatched",
+    "delivered",
+    "pin set",
+    "set the pin",
+    "pin change",
+    "pin generat",
+    "service request",
+    "mobile number",
+    "email address has been",
+    "address has been updated",
+    "password",
+    "nominee",
+    "greetings",
+    "diwali",
+    "new year",
+    "welcome to",
+    "logged in",
+    "login",
+    "log on",
+];
+
 const BALANCE_TERMS: &[&str] = &[
     "available balance",
     "available bal",
@@ -418,6 +445,10 @@ impl ContentClassifier {
             || subject_lower.contains("important notice")
         {
             return ContentClass::Noise;
+        }
+
+        if contains_any(&content, SERVICE_NOTICE_TERMS) && !Self::has_money_signal(subject, body) {
+            return ContentClass::ServiceNotice;
         }
 
         ContentClass::Unknown

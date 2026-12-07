@@ -524,7 +524,7 @@ impl MessageProcessor {
                     trace.info(format!("       Rejected Snippet: {}", email_meta.snippet));
                     return Ok(None);
                 }
-                ContentClass::Noise | ContentClass::Unknown => {
+                ContentClass::Noise | ContentClass::ServiceNotice | ContentClass::Unknown => {
                     crate::ingestion::gmail_telemetry::gmail_telemetry()
                         .record_gate_rejection("gate2");
                     let reason = format!("gate2_reject_{:?}", content_class);
@@ -1357,9 +1357,12 @@ impl MessageProcessor {
     /// subject and Gmail snippet alone. The snippet is cut at ~200 characters,
     /// often before the verb ("Rs.91.54 has been" -- scan verification
     /// 2026-12-01), so Unknown means "cannot tell yet", never "not a
-    /// transaction". Only a positive non-transaction class is rejected here.
+    /// transaction". Only a positive non-transaction class is rejected here;
+    /// a service notice is judged on the full body too, where the money
+    /// signal that rules it out may sit past the snippet (plan F6.4).
     pub(crate) fn gate2a_needs_full_body(class: &ContentClass) -> bool {
-        Self::content_class_may_be_transactional(class) || matches!(class, ContentClass::Unknown)
+        Self::content_class_may_be_transactional(class)
+            || matches!(class, ContentClass::Unknown | ContentClass::ServiceNotice)
     }
 
     fn content_class_may_be_transactional(class: &ContentClass) -> bool {

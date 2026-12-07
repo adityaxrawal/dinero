@@ -10,6 +10,7 @@ import { MailX } from 'lucide-react';
 import SectionHeading from '@/components/settings/SectionHeading';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
+import { formatMoney } from '@/lib/formatMoney';
 import { API } from '@/lib/ipc';
 import { getErrorToast } from '@/lib/errorMapping';
 import LoadError from '@/components/common/LoadError';
@@ -33,6 +34,7 @@ function reasonLabel(reason: string): string {
     Noise: 'Not a transaction',
     Unknown: 'Not a transaction',
     BalanceUpdate: 'Balance update',
+    ServiceNotice: 'Account service notice',
   };
   return (kind && KINDS[kind]) || reason;
 }
@@ -94,6 +96,12 @@ export default function SkippedEmailsSettings() {
                   <p className="truncate text-emerald-ink/85">
                     {domain || e.bank_name || 'Unknown sender'} · {reasonLabel(e.reason)}
                   </p>
+                  {e.preview && (
+                    <p className="mt-0.5 font-medium">
+                      Looks like a {formatMoney(e.preview.amount_minor, e.preview.currency)}{' '}
+                      {e.preview.direction}. Is this your bank?
+                    </p>
+                  )}
                 </div>
                 {offerTrust && (
                   <Button
