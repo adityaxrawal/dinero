@@ -558,9 +558,7 @@ function DetailsPanel({
           instruments={form.instruments}
         />
 
-        {(tx.balance_after_transaction !== null || form.isForeignCurrency) && (
-          <TransactionAmountBalance tx={tx} isForeignCurrency={form.isForeignCurrency} />
-        )}
+        <TransactionAmountBalance tx={tx} isForeignCurrency={form.isForeignCurrency} />
       </SectionCard>
 
       <SectionCard

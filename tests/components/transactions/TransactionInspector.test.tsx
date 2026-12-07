@@ -349,6 +349,12 @@ describe('TransactionInspector details panel', () => {
       expect(screen.getByText('Balance After')).toBeInTheDocument();
     });
 
+    it('says a foreign-only charge waits for its INR amount (F8)', () => {
+      form = baseForm({ tx: tx({ currency: 'USD', amount_minor: 1408 }) });
+      renderInspector();
+      expect(screen.getByText('On statement · not in totals yet')).toBeInTheDocument();
+    });
+
     it('appears for a foreign-currency transaction even without a balance', () => {
       form = baseForm({ isForeignCurrency: true });
       renderInspector();

@@ -22,11 +22,15 @@ export function TransactionAmountBalance({
   tx: TransactionAmountBalanceFields;
   isForeignCurrency: boolean;
 }) {
-  if (tx.balance_after_transaction === null && !isForeignCurrency) return null;
+  // Charged in another currency with no INR amount printed (plan F8): it is
+  // left out of totals until the statement gives the INR amount.
+  const awaitingInr = (tx.currency ?? 'INR') !== 'INR' && !isForeignCurrency;
+  if (tx.balance_after_transaction === null && !isForeignCurrency && !awaitingInr) return null;
 
   return (
     <>
       <InfoRow label="Currency">{tx.currency ?? 'INR'}</InfoRow>
+      {awaitingInr && <InfoRow label="INR amount">On statement · not in totals yet</InfoRow>}
       {isForeignCurrency && (
         <>
           <InfoRow label="Original Amount">

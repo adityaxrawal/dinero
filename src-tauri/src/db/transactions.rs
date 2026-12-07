@@ -560,6 +560,11 @@ pub(crate) const EXCLUDE_OPEN_CLUSTER_MEMBERS: &str = "AND id NOT IN (
 pub(crate) const EXCLUDE_INTERNAL_TRANSFERS: &str =
     "AND COALESCE(counterparty_kind, '') != 'own_account' AND COALESCE(channel, '') != 'internal_transfer'";
 
+/// Totals are in INR. A foreign charge whose alert gave no INR amount is
+/// left out until its statement supplies one: a rate is never invented
+/// (plan F8).
+pub(crate) const ONLY_INR: &str = "AND COALESCE(currency, 'INR') = 'INR'";
+
 /// Total debits so far this calendar month, for budget utilisation.
 pub fn get_global_spend_current_month(
     conn: &Connection,
@@ -578,7 +583,8 @@ pub fn get_global_spend_current_month(
            AND best_event_time >= ?1
            AND best_event_time <= ?2
            {EXCLUDE_OPEN_CLUSTER_MEMBERS}
-           {EXCLUDE_INTERNAL_TRANSFERS}"
+           {EXCLUDE_INTERNAL_TRANSFERS}
+           {ONLY_INR}"
     ))?;
 
     let sum: rusqlite::Result<i64> =
@@ -608,7 +614,8 @@ pub fn get_global_income_current_month(
            AND best_event_time >= ?1
            AND best_event_time <= ?2
            {EXCLUDE_OPEN_CLUSTER_MEMBERS}
-           {EXCLUDE_INTERNAL_TRANSFERS}"
+           {EXCLUDE_INTERNAL_TRANSFERS}
+           {ONLY_INR}"
     ))?;
 
     let sum: rusqlite::Result<i64> =
@@ -665,7 +672,8 @@ pub fn get_category_spend_current_month(
            AND best_event_time >= ?2
            AND best_event_time <= ?3
            {EXCLUDE_OPEN_CLUSTER_MEMBERS}
-           {EXCLUDE_INTERNAL_TRANSFERS}"
+           {EXCLUDE_INTERNAL_TRANSFERS}
+           {ONLY_INR}"
     ))?;
 
     let sum: rusqlite::Result<i64> = stmt.query_row(
@@ -876,6 +884,26 @@ mod merchant_index_tests {
         assert!(
             !priors_plan.contains("SCAN transactions"),
             "prior-occurrence lookup must not full-scan; plan was: {priors_plan}"
+        );
+    }
+
+    /// Plan F8: a foreign charge with no INR amount stays out of INR totals.
+    #[test]
+    fn a_foreign_only_charge_is_left_out_of_inr_totals() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        conn.execute_batch(
+            "INSERT INTO transactions (id, direction, amount_minor, currency, best_event_time, is_deleted)
+             VALUES ('a', 'debit', 50000, 'INR', '2026-06-05 10:00:00', 0),
+                    ('b', 'debit', 1408, 'USD', '2026-06-06 10:00:00', 0),
+                    ('c', 'debit', 120150, 'INR', '2026-06-07 10:00:00', 0);",
+        )
+        .unwrap();
+        let now = chrono::NaiveDateTime::parse_from_str("2026-06-10 12:00:00", "%Y-%m-%d %H:%M:%S")
+            .unwrap();
+        assert_eq!(
+            super::get_global_spend_current_month(&conn, &now).unwrap(),
+            1_701.5,
+            "rupees; the USD 14.08 is not added"
         );
     }
 }

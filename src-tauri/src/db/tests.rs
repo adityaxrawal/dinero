@@ -1880,14 +1880,14 @@ mod tests {
         // A normal, unambiguous transaction always counts.
         conn.execute(
             "INSERT INTO transactions (id, instrument_id, amount_minor, currency, direction, best_event_time, is_deleted)
-             VALUES ('tx_normal_5', 'inst_test_5', 1000, 'USD', 'debit', '2026-06-10 12:00:00', 0)",
+             VALUES ('tx_normal_5', 'inst_test_5', 1000, 'INR', 'debit', '2026-06-10 12:00:00', 0)",
             [],
         ).unwrap();
 
         // A candidate transaction that's a member of a still-open ambiguity cluster.
         conn.execute(
             "INSERT INTO transactions (id, instrument_id, amount_minor, currency, direction, best_event_time, is_deleted)
-             VALUES ('tx_ambiguous_5', 'inst_test_5', 2000, 'USD', 'debit', '2026-06-10 13:00:00', 0)",
+             VALUES ('tx_ambiguous_5', 'inst_test_5', 2000, 'INR', 'debit', '2026-06-10 13:00:00', 0)",
             [],
         ).unwrap();
 

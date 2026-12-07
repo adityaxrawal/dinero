@@ -43,8 +43,20 @@ fn display_name(conn: &Connection, obs: &IncomingObservation) -> Option<String> 
     label.or_else(|| obs.merchant_raw.clone())
 }
 
+/// The foreign amount a charge was made in, when it was booked in its billed
+/// INR amount (plan F8). Read from the stored observation like the label.
+fn original_amount(conn: &Connection, obs: &IncomingObservation) -> (Option<i64>, Option<String>) {
+    conn.query_row(
+        "SELECT original_amount_minor, original_currency FROM transaction_observations WHERE id = ?1",
+        [&obs.id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .unwrap_or((None, None))
+}
+
 pub fn create_canonical_transaction(conn: &Connection, obs: &IncomingObservation) -> Result<()> {
     let tx_id = Uuid::new_v4().to_string();
+    let (original_amount_minor, original_currency) = original_amount(conn, obs);
 
     let fmt = "%Y-%m-%d %H:%M:%S";
     let event_time_dt = NaiveDateTime::parse_from_str(&obs.event_time, fmt)
@@ -89,8 +101,8 @@ pub fn create_canonical_transaction(conn: &Connection, obs: &IncomingObservation
         merchant_entity_id,
         reference_id: obs.reference_id.clone(),
         location: None,
-        original_amount_minor: None,
-        original_currency: None,
+        original_amount_minor,
+        original_currency,
         exchange_rate: None,
         balance_after_transaction: None,
         status: Some("posted".to_string()),

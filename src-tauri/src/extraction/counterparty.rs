@@ -25,6 +25,7 @@ fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
 /// Fills `counterparty_vpa`, `counterparty_account`, `counterparty_kind` and,
 /// when still empty, `channel` from the reference shape.
 pub fn annotate(obs: &mut ExtractionResult, body: &str) {
+    billed_in_inr(obs, body);
     if obs.counterparty_vpa.is_none() {
         obs.counterparty_vpa = counterparty_vpa(body);
     }
@@ -75,6 +76,25 @@ pub fn fallback_label(
             }
         })
     })
+}
+
+/// A foreign charge the alert also prints in INR is booked in INR, with the
+/// foreign amount kept as the original (plan F8). With no INR amount printed
+/// it stays in its own currency: totals leave it out until the statement.
+fn billed_in_inr(obs: &mut ExtractionResult, body: &str) {
+    if obs.currency.as_deref().is_none_or(|c| c == "INR") || obs.original_amount_minor.is_some() {
+        return;
+    }
+    if let Some((foreign, inr)) = crate::extraction::money::billed_pair(body) {
+        if obs.amount_minor == Some(foreign.minor)
+            && obs.currency.as_deref() == Some(foreign.currency)
+        {
+            obs.original_amount_minor = Some(foreign.minor);
+            obs.original_currency = Some(foreign.currency.to_string());
+            obs.amount_minor = Some(inr.minor);
+            obs.currency = Some("INR".to_string());
+        }
+    }
 }
 
 /// The payee's / payer's VPA: "to VPA x@y", "from VPA x@y", "VPA: x@y".
@@ -582,6 +602,39 @@ mod tests {
             rail_from_reference("633463791997"),
             None,
             "12-digit RRN is UPI or IMPS"
+        );
+    }
+
+    /// Plan F8: the billed INR amount is booked, the foreign one kept.
+    #[test]
+    fn a_foreign_charge_with_its_inr_amount_books_in_inr() {
+        let mut o = obs("OPENAI", "debit", None, None);
+        o.amount_minor = Some(1408);
+        o.currency = Some("USD".into());
+        annotate(
+            &mut o,
+            "USD 14.08 (INR 1,201.50) spent on your card XX1122 at OPENAI",
+        );
+        assert_eq!(
+            (o.amount_minor, o.currency.as_deref()),
+            (Some(120_150), Some("INR"))
+        );
+        assert_eq!(
+            (o.original_amount_minor, o.original_currency.as_deref()),
+            (Some(1408), Some("USD"))
+        );
+
+        let mut o = obs("OPENAI", "debit", None, None);
+        o.amount_minor = Some(1408);
+        o.currency = Some("USD".into());
+        annotate(&mut o, "USD 14.08 spent on your card XX1122 at OPENAI");
+        assert_eq!(
+            (
+                o.amount_minor,
+                o.currency.as_deref(),
+                o.original_amount_minor
+            ),
+            (Some(1408), Some("USD"), None)
         );
     }
 }

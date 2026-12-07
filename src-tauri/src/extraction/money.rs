@@ -164,6 +164,31 @@ pub fn find_amounts(text: &str) -> Vec<AmountSpan> {
     spans
 }
 
+/// A foreign-currency charge and the INR amount billed for it, when the alert
+/// prints the two side by side ("USD 14.08 (INR 1,201.50)", "Rs 1,201.50 for
+/// USD 14.08"). Only an adjacent INR figure counts: one further away is a
+/// balance or a limit, and a rate is never invented (plan F8).
+pub fn billed_pair(text: &str) -> Option<(AmountSpan, AmountSpan)> {
+    let spans = find_amounts(text);
+    let foreign = spans.iter().find(|s| s.currency != "INR")?;
+    let inr = spans.iter().filter(|s| s.currency == "INR").find(|inr| {
+        let (a, b) = if inr.start < foreign.start {
+            (inr.end, foreign.start)
+        } else {
+            (foreign.end, inr.start)
+        };
+        let gap = text[a..b].to_lowercase();
+        gap.len() <= 30
+            && !gap.contains(". ")
+            && !gap.contains(';')
+            && !gap.contains('\n')
+            && !["bal", "limit", "avl", "available"]
+                .iter()
+                .any(|w| gap.contains(w))
+    })?;
+    Some((foreign.clone(), inr.clone()))
+}
+
 /// The amount a single-amount reader should take: the first prefix-form
 /// amount, else the first suffix-form one.
 pub fn primary_amount(text: &str) -> Option<AmountSpan> {
@@ -323,5 +348,16 @@ mod tests {
         assert_eq!(currency_code("₹"), Some("INR"));
         assert_eq!(currency_code("usd"), Some("USD"));
         assert_eq!(currency_code("xyz"), None);
+    }
+
+    #[test]
+    fn a_foreign_charge_pairs_only_with_an_adjacent_inr_amount() {
+        let (f, i) = billed_pair("USD 14.08 (INR 1,201.50) spent on your card XX1122").unwrap();
+        assert_eq!((f.minor, f.currency, i.minor), (1408, "USD", 120_150));
+        let (f, i) = billed_pair("Rs.1,201.50 spent for USD 14.08 at OPENAI").unwrap();
+        assert_eq!((f.minor, i.minor), (1408, 120_150));
+        assert!(billed_pair("USD 14.08 spent at OPENAI. Avl limit: INR 1,50,000").is_none());
+        assert!(billed_pair("USD 14.08 spent on your card ending 1122 at OPENAI").is_none());
+        assert!(billed_pair("Rs 500 debited from a/c 1234").is_none());
     }
 }

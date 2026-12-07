@@ -1284,6 +1284,7 @@ pub fn do_fetch_category_spend(
                  )
                  AND COALESCE(t.counterparty_kind, '') != 'own_account'
                  AND COALESCE(t.channel, '') != 'internal_transfer'
+                 AND COALESCE(t.currency, 'INR') = 'INR'
              WHERE c.is_deleted = 0
              GROUP BY c.id
              ORDER BY c.name ASC",
@@ -1357,7 +1358,11 @@ pub fn do_fetch_spend_trend(
     };
     let since_str = since.format("%Y-%m-%d %H:%M:%S").to_string();
     let exclude_clusters = crate::db::transactions::EXCLUDE_OPEN_CLUSTER_MEMBERS;
-    let exclude_transfers = crate::db::transactions::EXCLUDE_INTERNAL_TRANSFERS;
+    let exclude_transfers = format!(
+        "{} {}",
+        crate::db::transactions::EXCLUDE_INTERNAL_TRANSFERS,
+        crate::db::transactions::ONLY_INR
+    );
 
     let mut stmt = conn
         .prepare(&format!(
@@ -1421,7 +1426,11 @@ pub fn do_fetch_top_merchants(
         now.date().month()
     );
     let exclude_clusters = crate::db::transactions::EXCLUDE_OPEN_CLUSTER_MEMBERS;
-    let exclude_transfers = crate::db::transactions::EXCLUDE_INTERNAL_TRANSFERS;
+    let exclude_transfers = format!(
+        "{} {}",
+        crate::db::transactions::EXCLUDE_INTERNAL_TRANSFERS,
+        crate::db::transactions::ONLY_INR
+    );
     let mut stmt = conn
         .prepare(&format!(
             "SELECT merchant_display_name, SUM(amount_minor), COUNT(*)

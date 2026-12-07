@@ -23,9 +23,7 @@ export default function InstrumentCard({ form, tx }: { form: Form; tx: NonNullab
           onInstrumentChange={form.setInstrumentId}
           instruments={form.instruments}
         />
-        {(tx.balance_after_transaction !== null || form.isForeignCurrency) && (
-          <TransactionAmountBalance tx={tx} isForeignCurrency={form.isForeignCurrency} />
-        )}
+        <TransactionAmountBalance tx={tx} isForeignCurrency={form.isForeignCurrency} />
       </CardContent>
     </Card>
   );

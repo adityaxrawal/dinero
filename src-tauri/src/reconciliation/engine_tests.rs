@@ -1084,14 +1084,14 @@ fn test_ambiguous_cluster_excluded_from_dashboard_totals() {
     // Insert a normal transaction
     conn.execute(
         "INSERT INTO transactions (id, instrument_id, amount_minor, currency, direction, best_event_time, is_deleted)
-         VALUES ('tx_normal', 'inst_1', 1000, 'USD', 'debit', '2026-06-10 12:00:00', 0)",
+         VALUES ('tx_normal', 'inst_1', 1000, 'INR', 'debit', '2026-06-10 12:00:00', 0)",
         [],
     ).unwrap();
 
     // Insert an ambiguous transaction
     conn.execute(
         "INSERT INTO transactions (id, instrument_id, amount_minor, currency, direction, best_event_time, is_deleted)
-         VALUES ('tx_ambiguous', 'inst_1', 2000, 'USD', 'debit', '2026-06-10 13:00:00', 0)",
+         VALUES ('tx_ambiguous', 'inst_1', 2000, 'INR', 'debit', '2026-06-10 13:00:00', 0)",
         [],
     ).unwrap();
 
@@ -2071,7 +2071,7 @@ fn test_global_spend_limit_alert() {
         id: "obs_global_alert".to_string(),
         instrument_id: "inst_1".to_string(),
         amount_minor: 500002, // > 5000 * 100
-        currency: "USD".to_string(),
+        currency: "INR".to_string(),
         direction: "debit".to_string(),
         event_time: "2026-06-10 12:00:00".to_string(),
         reference_id: None,
@@ -2137,7 +2137,7 @@ fn test_category_spend_limit_alert() {
         id: "obs_cat_alert".to_string(),
         instrument_id: "inst_1".to_string(),
         amount_minor: 50001,
-        currency: "USD".to_string(),
+        currency: "INR".to_string(),
         direction: "debit".to_string(),
         event_time: "2026-06-10 12:00:00".to_string(),
         reference_id: None,
