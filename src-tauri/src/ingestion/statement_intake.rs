@@ -65,6 +65,14 @@ async fn intake_attachment<R: Runtime>(
 
     let stmt_id = uuid::Uuid::new_v4().to_string();
     let issuer_hint = email_meta.as_ref().and_then(|m| m.bank_name.clone());
+    let source_meta = email_meta.as_ref().map(|m| {
+        serde_json::json!({
+            "sender": m.sender,
+            "subject": m.subject,
+            "date": m.date,
+            "bank_name": m.bank_name,
+        })
+    });
     let password = match crate::statements::password::resolve_statement_password(
         &stmt_id, &pdf_bytes, filename, msg_id, pool, app, email_meta,
     )
@@ -87,6 +95,9 @@ async fn intake_attachment<R: Runtime>(
             .map_err(|e| anyhow::anyhow!("pool error: {e}"))?
             .interact(move |c| {
                 crate::db::statements::insert_queued(c, &id, "gmail_email", Some(&msg), None)?;
+                if let Some(meta) = &source_meta {
+                    crate::db::statements::set_source_meta(c, &id, meta)?;
+                }
                 crate::db::statements::set_source_filename(c, &id, &name)
             })
             .await

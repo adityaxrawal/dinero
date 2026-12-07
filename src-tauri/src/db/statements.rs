@@ -66,6 +66,29 @@ pub fn set_source_filename(conn: &Connection, id: &str, filename: &str) -> Resul
     Ok(())
 }
 
+/// Records the email a queued statement came from (U-22).
+pub fn set_source_meta(conn: &Connection, id: &str, meta: &serde_json::Value) -> Result<()> {
+    conn.execute(
+        "UPDATE statements SET source_meta_json = ?2 WHERE id = ?1",
+        params![id, meta.to_string()],
+    )?;
+    Ok(())
+}
+
+/// The email a statement came from, if recorded.
+pub fn source_meta(conn: &Connection, id: &str) -> Result<Option<serde_json::Value>> {
+    use rusqlite::OptionalExtension;
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT source_meta_json FROM statements WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(raw.and_then(|r| serde_json::from_str(&r).ok()))
+}
+
 /// Insert a fully populated statement row.
 ///
 /// Used where the statement's metadata is already known, as opposed to
@@ -197,5 +220,15 @@ mod source_filename_tests {
             )
             .unwrap();
         assert_eq!(name.as_deref(), Some("HDFC_Nov.pdf"));
+    }
+
+    #[test]
+    fn a_queued_statement_keeps_its_source_email() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        super::insert_queued(&conn, "s1", "gmail_email", Some("m1"), None).unwrap();
+        assert_eq!(super::source_meta(&conn, "s1").unwrap(), None);
+        let meta = serde_json::json!({"sender": "x@sliceit.com", "bank_name": "Slice"});
+        super::set_source_meta(&conn, "s1", &meta).unwrap();
+        assert_eq!(super::source_meta(&conn, "s1").unwrap(), Some(meta));
     }
 }

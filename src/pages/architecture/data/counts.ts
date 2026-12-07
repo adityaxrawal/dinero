@@ -6,7 +6,7 @@
 export const COUNTS = {
   /** Base tables after all migrations (excluding the FTS5 index and its shadow tables). */
   tables: 49,
-  migrations: 85,
+  migrations: 86,
   triggers: 17,
   /** Entries in capabilities/app-commands.json (generated from generate_handler!). */
   commands: 156,

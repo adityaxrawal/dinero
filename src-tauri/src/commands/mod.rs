@@ -533,6 +533,16 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
         row_extractor::extract_rows,
     };
 
+    // Read before the queued row can be deleted below (U-22).
+    let email_source = match (stmt_id.clone(), pool.get().await) {
+        (Some(id), Ok(conn)) => conn
+            .interact(move |c| crate::db::statements::source_meta(c, &id))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten(),
+        _ => None,
+    };
     let draft_id = stmt_id
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -583,10 +593,13 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
                 // hint; the card number still comes from the PDF or the user.
                 create_awaiting_instrument_row(
                     &unprocessed_id,
-                    file_hash,
-                    _filename,
+                    awaiting_instrument_source(
+                        file_hash,
+                        _filename,
+                        issuer_hint,
+                        email_source.as_ref(),
+                    ),
                     password,
-                    issuer_hint,
                     reason,
                     pool,
                 )
@@ -625,10 +638,13 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
                 let reason = "The card or account number could not be read from this statement.";
                 create_awaiting_instrument_row(
                     &unprocessed_id,
-                    file_hash,
-                    _filename,
+                    awaiting_instrument_source(
+                        file_hash,
+                        _filename,
+                        Some(&issuer),
+                        email_source.as_ref(),
+                    ),
                     password,
-                    Some(&issuer),
                     reason,
                     pool,
                 )
@@ -688,10 +704,13 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
             let reason = "This statement belongs to an archived card or account. Unarchive it, or confirm a different instrument.";
             create_awaiting_instrument_row(
                 &unprocessed_id,
-                file_hash,
-                _filename,
+                awaiting_instrument_source(
+                    file_hash,
+                    _filename,
+                    Some(&issuer),
+                    email_source.as_ref(),
+                ),
                 password,
-                Some(&issuer),
                 reason,
                 pool,
             )
@@ -1203,26 +1222,39 @@ async fn delete_orphaned_queued_row(stmt_id: Option<&str>, pool: &deadpool_sqlit
     }
 }
 
+/// The source of a statement parked for card confirmation: the file, plus the
+/// email it came from (sender, subject, date) when known, whose verified bank
+/// is the issuer hint if the caller has none (U-22, P3-K).
+fn awaiting_instrument_source(
+    file_hash: &str,
+    filename: &str,
+    issuer_hint: Option<&str>,
+    email_source: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    let from_email = |k: &str| email_source.and_then(|v| v[k].as_str());
+    serde_json::json!({
+        "file_hash": file_hash,
+        "filename": filename,
+        "issuer_hint": issuer_hint.or(from_email("bank_name")),
+        "sender": from_email("sender"),
+        "subject": from_email("subject"),
+        "date": from_email("date"),
+    })
+}
+
 /// Parks a statement for the user to confirm its instrument. The issuer hint
 /// and the reason are stored on the row so the Statements queue can show and
 /// act on it after a restart (audit F8-1: it used to live only in a one-off
 /// event and an in-memory dialog).
 async fn create_awaiting_instrument_row(
     statement_id: &str,
-    file_hash: &str,
-    filename: &str,
+    mut json_obj: serde_json::Value,
     password: Option<&str>,
-    issuer_hint: Option<&str>,
     reason: &str,
     pool: &deadpool_sqlite::Pool,
 ) -> anyhow::Result<()> {
     let stmt_id = statement_id.to_string();
     let reason = reason.to_string();
-    let mut json_obj = serde_json::json!({
-        "file_hash": file_hash,
-        "filename": filename,
-        "issuer_hint": issuer_hint,
-    });
 
     if let Some(pwd) = password {
         let blob = crate::statements::password::encrypt_password(pwd)?;
@@ -4672,6 +4704,26 @@ mod tests {
             entries[0]["failure_reason"],
             "The card or account number could not be read from this statement."
         );
+    }
+
+    /// U-22: the parked statement keeps the email it came from, and that
+    /// email's bank is the hint when the parser gave none.
+    #[test]
+    fn a_parked_statement_keeps_its_source_email() {
+        let email = serde_json::json!({
+            "sender": "slice <statements@sliceit.com>",
+            "subject": "Your November statement",
+            "date": "Tue, 2 Dec 2026 09:00:00 +0530",
+            "bank_name": "Slice (North East Small Finance Bank)",
+        });
+        let v = super::awaiting_instrument_source("h", "s.pdf", None, Some(&email));
+        assert_eq!(v["sender"], "slice <statements@sliceit.com>");
+        assert_eq!(v["subject"], "Your November statement");
+        assert_eq!(v["issuer_hint"], "Slice (North East Small Finance Bank)");
+        let v = super::awaiting_instrument_source("h", "s.pdf", Some("Slice"), Some(&email));
+        assert_eq!(v["issuer_hint"], "Slice");
+        let v = super::awaiting_instrument_source("h", "s.pdf", None, None);
+        assert!(v["sender"].is_null());
     }
 
     #[tokio::test]
