@@ -746,6 +746,7 @@ async fn test_llm_skipped_when_ineligible() {
 
     let pool = dummy_pool();
     let mut layer6_timed_out = false;
+    let mut trace = crate::logging::EmailTrace::new("test");
     let res = run_extraction_ladder(
         &pool,
         "Chase",
@@ -754,20 +755,23 @@ async fn test_llm_skipped_when_ineligible() {
         false,
         None,
         &mut layer6_timed_out,
-        &mut crate::logging::EmailTrace::new("test"),
+        &mut trace,
     )
     .await
     .unwrap();
     assert!(res.is_none());
 
-    let captured = logs.lock().unwrap();
+    // Asserted on the email's own trace: the global tracing subscriber is
+    // shared with every test running in parallel, and dropped this line.
     assert!(
-        captured
+        trace
+            .lines
             .iter()
             .any(|l| l.contains("Layer 6 (LLM) not run inline")),
-        "expected the Layer 6 not-run-inline log line, got: {:?}",
-        *captured
+        "expected the Layer 6 not-run-inline trace line, got: {:?}",
+        trace.lines
     );
+    let captured = logs.lock().unwrap();
     assert!(
         !captured.iter().any(|l| l.contains("No app_dir provided")),
         "Layer6LlmLayer::extract must never be reached when llm_eligible is false, got: {:?}",
