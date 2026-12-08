@@ -454,6 +454,34 @@ pub fn find_candidates_within_window(
     Ok(transactions)
 }
 
+/// Charges on an instrument in a window that were printed only in a foreign
+/// currency (no INR amount yet), for a statement's INR line to bill (U-08).
+pub fn find_foreign_only_within_window(
+    conn: &Connection,
+    instrument_id: &str,
+    direction: &str,
+    event_time_utc: &NaiveDateTime,
+    days_window: i64,
+) -> Result<Vec<TransactionsRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT * FROM transactions
+         WHERE instrument_id = ?1 AND direction = ?2 AND is_deleted = 0
+           AND COALESCE(currency, 'INR') != 'INR' AND original_currency IS NULL
+           AND best_event_time >= datetime(?3, '-' || ?4 || ' seconds')
+           AND best_event_time <= datetime(?3, '+' || ?4 || ' seconds')",
+    )?;
+    let rows = stmt.query_map(
+        params![
+            instrument_id,
+            direction,
+            event_time_utc.format("%Y-%m-%d %H:%M:%S").to_string(),
+            days_window * 24 * 60 * 60
+        ],
+        row_to_transaction,
+    )?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Finds the original charge a refund most likely reverses.
 ///
 /// Constrained deliberately: same instrument, a debit, at least as large as the

@@ -93,6 +93,30 @@ pub fn fetch_candidates(
         3,
     )?;
 
+    // F8 leftover (U-08): a statement bills a foreign-only alert in INR. With
+    // no INR charge of that amount, exactly one foreign-only charge on the
+    // card in the window is the candidate, compared as the billed amount;
+    // merging converts it (canonical::bill_foreign_in).
+    let rows = if rows.is_empty() && obs.source_pipeline == "statement_pdf" && obs.currency == "INR"
+    {
+        let mut foreign = crate::db::transactions::find_foreign_only_within_window(
+            conn,
+            &obs.instrument_id,
+            &obs.direction,
+            &event_time_dt,
+            3,
+        )?;
+        if foreign.len() == 1 {
+            foreign[0].amount_minor = Some(obs.amount_minor);
+            foreign[0].currency = Some(obs.currency.clone());
+            foreign
+        } else {
+            Vec::new()
+        }
+    } else {
+        rows
+    };
+
     // Hard constraint ahead of scoring (review P1): a canonical that already
     // holds an observation from this pipeline is a separate payment unless the
     // reference ids agree, however close the score would be.

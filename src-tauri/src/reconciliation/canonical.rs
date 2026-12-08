@@ -355,6 +355,19 @@ fn maybe_overwrite_from_higher_confidence_email(
 }
 
 /// Applies match precedence and links the observation to its canonical.
+/// A foreign-only charge matched by a statement line billed in `currency`:
+/// its foreign amount becomes the original, and the line's amount (set next
+/// by update_canonical_with_statement) the booked one (U-08).
+fn bill_foreign_in(conn: &Connection, canonical_id: &str, currency: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE transactions SET original_amount_minor = amount_minor,
+                original_currency = currency, currency = ?2
+         WHERE id = ?1 AND COALESCE(currency, 'INR') != ?2 AND original_currency IS NULL",
+        params![canonical_id, currency],
+    )?;
+    Ok(())
+}
+
 pub fn apply_match_precedence_and_link(
     conn: &Connection,
     obs: &IncomingObservation,
@@ -362,6 +375,7 @@ pub fn apply_match_precedence_and_link(
     matched_source_mix: Option<&str>,
 ) -> Result<()> {
     if obs.source_pipeline == "statement_pdf" {
+        bill_foreign_in(conn, matched_id, &obs.currency)?;
         update_canonical_with_statement(
             conn,
             matched_id,

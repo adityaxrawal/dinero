@@ -3688,3 +3688,57 @@ fn a_new_canonical_transaction_keeps_the_counterparty() {
     assert_eq!(kind.as_deref(), Some("person"));
     assert_eq!(vpa.as_deref(), Some("chaiwala@okaxis"));
 }
+
+/// F8 leftover (U-08): a card alert printed only "USD 14.08"; the statement
+/// later bills it as INR 1,201.50. The statement line joins the alert's
+/// transaction, which takes the INR amount and keeps the USD as original.
+#[test]
+fn a_statement_inr_line_joins_the_foreign_only_alert() {
+    let conn = setup_test_db();
+    let alert = IncomingObservation {
+        amount_minor: 1408,
+        currency: "USD".into(),
+        merchant_raw: Some("GOOGLE YOUTUBE".into()),
+        ..p1_obs("fx_alert", "gmail_transaction", "2026-11-10 09:00:00", None)
+    };
+    assert_eq!(p1_ingest(&conn, &alert), DecisionType::NewCanonical);
+    let line = IncomingObservation {
+        amount_minor: 120_150,
+        merchant_raw: Some("GOOGLE YOUTUBE".into()),
+        ..p1_obs("fx_line", "statement_pdf", "2026-11-11 00:00:00", None)
+    };
+    assert_ne!(p1_ingest(&conn, &line), DecisionType::NewCanonical);
+    assert_eq!(txn_count(&conn), 1);
+    let row: (i64, String, Option<i64>, Option<String>) = conn
+        .query_row(
+            "SELECT amount_minor, currency, original_amount_minor, original_currency FROM transactions",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(row, (120_150, "INR".into(), Some(1408), Some("USD".into())));
+}
+
+/// With two foreign-only charges on the card in the window, which one the
+/// line bills is unknown: no guess.
+#[test]
+fn a_statement_inr_line_does_not_guess_between_two_foreign_charges() {
+    let conn = setup_test_db();
+    for (id, t) in [
+        ("fx_a", "2026-11-10 09:00:00"),
+        ("fx_b", "2026-11-11 09:00:00"),
+    ] {
+        let alert = IncomingObservation {
+            amount_minor: 1408,
+            currency: "USD".into(),
+            ..p1_obs(id, "gmail_transaction", t, None)
+        };
+        p1_ingest(&conn, &alert);
+    }
+    let line = IncomingObservation {
+        amount_minor: 120_150,
+        ..p1_obs("fx_line", "statement_pdf", "2026-11-11 00:00:00", None)
+    };
+    assert_eq!(p1_ingest(&conn, &line), DecisionType::NewCanonical);
+    assert_eq!(txn_count(&conn), 3);
+}
