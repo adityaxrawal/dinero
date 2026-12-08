@@ -24,10 +24,10 @@ function makeEntry(overrides: Partial<Record<string, unknown>> = {}) {
   };
 }
 
-test.describe('Debug > Network Activity', () => {
+test.describe('Settings > Advanced > Network Activity', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/#/debug');
-    await page.getByRole('button', { name: 'Network Activity' }).click();
+    // U-26: Network Activity now lives in Settings > Advanced.
+    await page.goto('/#/settings?section=advanced');
   });
 
   test('should display outbound channel disclosure', async ({ page }) => {

@@ -277,7 +277,7 @@ const tauriMockInitScript = `
       return 'Deleted';
     }
     if (cmd === 'get_debug_metrics') {
-      return { total_transactions: 350, total_statements: 12, unresolved_clusters: 2, db_size_bytes: 4096000, app_version: '0.1.0' };
+      return { total_transactions: 350, total_statements: 12, unresolved_clusters: 2, db_size_bytes: 4096000, app_version: '0.1.0', llm_fallback_rate: 0.05, queue_depth: 3, extraction_layer_distribution: {}, reconciliation_decision_distribution: {} };
     }
     if (cmd === 'check_system_ram') return 16.0;
     if (cmd === 'llm_get_available_models') {
@@ -572,6 +572,17 @@ const tauriMockInitScript = `
     
     // Commands added after this mock was written (U-26): their real shapes.
     if (cmd === 'get_active_system_warnings' || cmd === 'get_active_background_tasks' || cmd === 'activity_list') {
+      return [];
+    }
+    if (cmd === 'debug_scan_health') {
+      return { since: null, last_scan: null, skipped: [], review_reasons: [], duplicate_references: 0, unpaired_transfers: 0, new_instruments: [], flagged_templates: [] };
+    }
+    if (cmd === 'merchant_cleanup_preview') {
+      return { candidate_count: 0, no_evidence_count: 0, by_bank: [], samples: [], llm_eligible: false, total_ram_gb: 16, running: false };
+    }
+    if (cmd === 'merchant_cleanup_runs' || cmd.endsWith('_list')) {
+      // Every list command answers an array; {} crashed whole pages (U-26).
+      console.warn('Unhandled mock command:', cmd);
       return [];
     }
     if (cmd === 'pipeline_status') {

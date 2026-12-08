@@ -8,16 +8,15 @@ test.describe('Debug Dashboard', () => {
   test('renders global metrics on System Health tab', async ({ page }) => {
     await page.getByRole('button', { name: 'System Health' }).click();
 
-    // Narrow to main content area to avoid sidebar link
-    const main = page.locator('.min-h-\\[400px\\]');
-    await expect(main.getByText('Transactions')).toBeVisible();
-    await expect(main.getByText('350')).toBeVisible();
-
-    await expect(main.getByText('Statements')).toBeVisible();
-    await expect(main.getByText('12')).toBeVisible();
-
-    await expect(main.getByText('Unresolved Clusters')).toBeVisible();
-    await expect(main.getByText('2', { exact: true })).toBeVisible();
+    // U-26: metric tiles: a label paragraph and a level-3 heading figure.
+    const main = page.getByRole('main');
+    await expect(main.getByText('Transactions', { exact: true })).toBeVisible();
+    await expect(main.getByRole('heading', { name: '350' })).toBeVisible();
+    await expect(main.getByText('Statements', { exact: true })).toBeVisible();
+    await expect(main.getByRole('heading', { name: '12' })).toBeVisible();
+    await expect(main.getByText('Unresolved', { exact: true })).toBeVisible();
+    await expect(main.getByRole('heading', { name: '2', exact: true })).toBeVisible();
+    await expect(main.getByRole('heading', { name: '5.0%' })).toBeVisible();
   });
 
   test('renders pipeline controls on Pipeline State tab', async ({ page }) => {

@@ -10,66 +10,50 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
     await expect(sidebar).toBeVisible();
     await expect(page.locator('text=Dinero').first()).toBeVisible();
 
+    // U-26: the sidebar was regrouped (Workspace / Ledger) and renamed.
     const navItems = [
-      // G16 fix: Spending Limits moved out of the top-level nav into a
-      // Settings subsection — it's no longer a sidebar item.
-      'Dashboard',
-      'Transactions',
-      'Instruments',
+      'Command Center',
+      'Review Inbox',
       'Statements',
-      'Reconciliation',
+      'All Transactions',
+      'Accounts',
+      'Spending limits',
       'Settings',
     ];
     for (const item of navItems) {
-      const navLink = page.locator(`nav >> text="${item}"`);
+      const navLink = page.locator('aside').getByRole('link', { name: new RegExp(`^${item}`) });
       await expect(navLink).toBeVisible();
-      // Verify href attribute is present
-      const href = await navLink.getAttribute('href');
-      expect(href).not.toBeNull();
+      expect(await navLink.getAttribute('href')).not.toBeNull();
     }
   });
 
   test('should highlight the active navigation item and navigate correctly', async ({ page }) => {
-    const transactionsLink = page.locator('nav >> text="Transactions"');
+    // U-26: the active item is marked with aria-current="page".
+    const transactionsLink = page.locator('aside').getByRole('link', { name: 'All Transactions' });
     await transactionsLink.click();
     await expect(page).toHaveURL(/.*\/transactions/);
-    // Strict Tailwind class check for active state — matches only the
-    // non-hover active-state background, not the inactive item's
-    // `hover:bg-accent` (a plain `bg-accent` substring check would false-match that).
-    const activeStateClass =
-      /(?<!hover:)bg-secondary\b|(?<!hover:)bg-gray-200\b|(?<!hover:)bg-accent\b|bg-\[#2563eb\]/;
-    await expect(transactionsLink).toHaveClass(activeStateClass);
+    await expect(transactionsLink.locator('[aria-current="page"]')).toHaveCount(1);
 
-    // G16 fix: Spending Limits is now reached via Settings, not a direct nav link.
-    const settingsLink = page.locator('nav >> text="Settings"');
+    const settingsLink = page.locator('aside').getByRole('link', { name: 'Settings' });
     await settingsLink.click();
     await expect(page).toHaveURL(/.*\/settings/);
-    await expect(settingsLink).toHaveClass(activeStateClass);
-    // Transactions link should lose active state
-    await expect(transactionsLink).not.toHaveClass(activeStateClass);
+    await expect(settingsLink.locator('[aria-current="page"]')).toHaveCount(1);
+    await expect(transactionsLink.locator('[aria-current="page"]')).toHaveCount(0);
   });
 
   // G16 fix: a fresh page load (rather than chaining off the Transactions
   // navigation above) — Settings makes several concurrent data fetches on
   // mount, and this keeps the assertion isolated from unrelated flakiness
   // elsewhere in the app shell.
-  test('Settings has a Spending Limits subsection that navigates to /spending-limits', async ({
-    page,
-  }) => {
-    await page.goto('/#/settings');
-    await page.locator('button:has-text("Manage Spending Limits")').click();
-    await expect(page).toHaveURL(/.*\/spending-limits/);
+  // U-26: Spending limits is a sidebar item; it opens Settings > Budgets.
+  test('the Spending limits nav item opens the Budgets settings', async ({ page }) => {
+    await page.locator('aside').getByRole('link', { name: 'Spending limits' }).click();
+    await expect(page).toHaveURL(/.*\/settings\?section=budgets/);
   });
 
   test('should display healthy core engine status', async ({ page }) => {
-    await expect(page.locator('text=Core Engine')).toBeVisible();
-    // TASK-FE-017 fix: an unscoped `text=Connected` substring-matches the
-    // new StatementOnlyModeBanner's "Gmail sync isn't connected" copy too
-    // (shown by default since the fixture's gmail_connected starts false)
-    // — scope to the core-engine-status indicator specifically.
-    await expect(page.getByTestId('core-engine-status').getByText('Connected')).toBeVisible();
-    // Validate visual indicator (e.g., green dot)
-    await expect(page.locator('.bg-green-500').first()).toBeVisible();
+    // U-26: the status line reads "Engine Online" in the sidebar footer.
+    await expect(page.getByText('Engine Online')).toBeVisible();
   });
 
   // TASK-FE-018 fix (found while adjacent, same bug class already fixed
@@ -100,7 +84,7 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
     });
 
     await expect(page.locator('text="Database Corrupted"')).toBeVisible();
-    await expect(page.locator('text="The SQLite integrity check failed."')).toBeVisible();
+    await expect(page.getByText(/The SQLite integrity check failed\./)).toBeVisible();
 
     // Recovery button should be present
     const recoveryBtn = page.locator('button:has-text("Restore from Backup")').first();
@@ -158,7 +142,7 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
       );
     });
 
-    await expect(page.locator('text="License Locked"')).toBeVisible();
+    await expect(page.getByText('License Locked.')).toBeVisible();
 
     // Should NOT have a close/dismiss button of any kind.
     await expect(page.locator('button:has-text("Close")')).toHaveCount(0);
@@ -170,8 +154,8 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
     await expect(page.locator('aside')).toBeInViewport();
     await page.locator('a[href="#/transactions"]').click();
     await expect(page).toHaveURL(/.*\/transactions/);
-    await expect(page.locator('h1:has-text("Transactions")')).toBeVisible();
-    await expect(page.locator('text="License Locked"')).toBeVisible();
+    await expect(page.locator('h1:has-text("All Transactions")')).toBeVisible();
+    await expect(page.getByText('License Locked.')).toBeVisible();
 
     await page.locator('button:has-text("Reactivate")').click();
     await expect(page).toHaveURL(/.*\/settings/);
@@ -198,7 +182,7 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
         })
       );
     });
-    await expect(page.locator('text="License Locked"')).toBeVisible();
+    await expect(page.getByText('License Locked.')).toBeVisible();
 
     await page.evaluate(() => {
       window.dispatchEvent(
@@ -218,7 +202,7 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
         })
       );
     });
-    await expect(page.locator('text="License Locked"')).not.toBeVisible();
+    await expect(page.getByText('License Locked.')).not.toBeVisible();
   });
 
   test('Grace Period banner shows days remaining and a working Retry validation action', async ({
@@ -244,7 +228,7 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
     });
 
     await expect(page.getByText(/grace period/i)).toBeVisible();
-    await expect(page.getByText(/4 days remaining/i)).toBeVisible();
+    await expect(page.getByText(/4 days left/i)).toBeVisible();
 
     await page.locator('button:has-text("Retry validation now")').click();
     // A successful refresh resolves ACTIVE via the mock; the banner should
@@ -278,7 +262,7 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
             event: 'background_task_progress',
             payload: {
               task_id: 'task_1',
-              task_type: 'historical_scan',
+              task_type: 'statement_parse',
               label: 'Syncing with remote vault...',
               current: 10,
               total: 100,
@@ -292,13 +276,14 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
       );
     });
 
-    // Indicator should appear
-    const indicator = page.getByTestId('bg-task-indicator');
+    // U-26: tasks show in the sidebar notification centre (the single owner
+    // of background-task status); historical scans have their own stream.
+    const indicator = page.getByTestId('sidebar-notification-center');
     await expect(indicator).toBeVisible();
     await expect(indicator).toContainText('Syncing with remote vault...');
 
     // UI should STILL be interactive (not blocked)
-    await page.locator('nav a:has-text("Settings")').click();
+    await page.locator('aside').getByRole('link', { name: 'Settings' }).click();
     await expect(page).toHaveURL(/.*\/settings/);
 
     // Trigger completion
@@ -309,7 +294,7 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
             event: 'background_task_progress',
             payload: {
               task_id: 'task_1',
-              task_type: 'historical_scan',
+              task_type: 'statement_parse',
               label: 'Syncing with remote vault...',
               current: 100,
               total: 100,
@@ -323,8 +308,8 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
       );
     });
 
-    // Indicator should disappear
-    await expect(indicator).not.toBeVisible();
+    // No task is running any more.
+    await expect(indicator).not.toContainText('1 Active Process');
   });
 
   test('should aggregate multiple concurrent background tasks with expandable detail', async ({
@@ -349,7 +334,7 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
                 event: 'background_task_progress',
                 payload: {
                   task_id: id,
-                  task_type: 'historical_scan',
+                  task_type: 'statement_parse',
                   label: lbl,
                   current: 1,
                   total: 10,
@@ -368,11 +353,11 @@ test.describe('AppShell & Navigation - Rigorous Verification', () => {
     await dispatchProgress('task_a', 'Scanning account A');
     await dispatchProgress('task_b', 'Scanning account B');
 
-    const indicator = page.getByTestId('bg-task-indicator');
+    const indicator = page.getByTestId('sidebar-notification-center');
     await expect(indicator).toBeVisible();
-    await expect(indicator).toContainText('2 background tasks running');
+    await expect(indicator).toContainText('2 Active Processes');
 
-    await indicator.locator('button').click();
+    await indicator.getByRole('button', { name: 'Expand notifications' }).click();
     await expect(indicator).toContainText('Scanning account A');
     await expect(indicator).toContainText('Scanning account B');
   });
