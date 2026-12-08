@@ -229,7 +229,7 @@ impl LlmEngine {
              6. Resolve conflicting evidence by preferring structured tables and explicit transaction labels over generic prose or footer totals.\n\
              7. Do NOT wrap the output in markdown code fences. Return raw, valid JSON only.\n\n\
              Fields to extract:\n\
-             - is_transaction: boolean (true or false). Set to false if this is a marketing, promotional, or informational message containing no actual financial transaction. Otherwise true.\n\
+             - is_transaction: boolean (true or false). Set to false if this is a marketing, promotional, or informational message containing no actual financial transaction, including a fee, charge or limit the email only describes as applicable or as something that will be levied. Otherwise true.\n\
              - amount: number (e.g., 1500.50). MUST NOT include commas or currency symbols. Must be the specific transaction amount, NOT an account balance, credit limit, minimum due, or statement total.\n\
              - currency: string (e.g., \"INR\", \"USD\"). Use null if ambiguous. Do not assume INR unless indicated.\n\
              - direction: string (\"credit\" or \"debit\"). Purchases, withdrawals, EMIs are debit; refunds, deposits, reversals are credit. Use null if unknown.\n\
@@ -950,6 +950,15 @@ mod tests {
             prompt.contains("Example 1"),
             "prompt must include worked examples"
         );
+    }
+
+    /// 2026-12-08 scan: the model booked YES Bank's over-limit offer ("an
+    /// overlimit charge of INR 550 will be levied") as a ₹550 debit.
+    #[test]
+    fn the_prompt_says_a_described_fee_is_not_a_transaction() {
+        let prompt =
+            LlmEngine::generate_prompt("Yes Bank", "Over-Limit Fee: INR 550 will be levied.");
+        assert!(prompt.contains("will be levied"), "{prompt}");
     }
 
     #[test]

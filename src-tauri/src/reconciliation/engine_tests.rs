@@ -3742,3 +3742,169 @@ fn a_statement_inr_line_does_not_guess_between_two_foreign_charges() {
     assert_eq!(p1_ingest(&conn, &line), DecisionType::NewCanonical);
     assert_eq!(txn_count(&conn), 3);
 }
+
+/// 2026-12-08 scan: a ₹12,528 credit from the user's Jupiter account landed
+/// on HDFC the same day HDFC paid ₹12,528 to Slice. Equal amounts alone made
+/// the credit a "refund" and the Slice payment "refunded". A refund comes
+/// back from the party that was paid.
+#[test]
+fn an_equal_credit_from_a_different_party_is_not_a_refund() {
+    let conn = setup_test_db();
+    let book = |id: &str, direction: &str, time: &str, merchant: &str| {
+        conn.execute(
+            "INSERT INTO transaction_observations (id, source_pipeline, source_record_id, fingerprint) VALUES (?1, 'manual', ?1, ?1)",
+            [id],
+        )
+        .unwrap();
+        let obs = crate::reconciliation::engine::IncomingObservation {
+            id: id.to_string(),
+            instrument_id: "hdfc_4691".to_string(),
+            amount_minor: 1_252_800,
+            currency: "INR".to_string(),
+            direction: direction.to_string(),
+            event_time: time.to_string(),
+            reference_id: None,
+            merchant_raw: Some(merchant.to_string()),
+            source_pipeline: "manual".to_string(),
+            source_record_id: id.to_string(),
+            emi_total_installments: None,
+            emi_original_amount_minor: None,
+            fingerprint: None,
+            confidence_score: None,
+            event_time_confidence: None,
+            channel: Some("upi".to_string()),
+            counterparty_kind: None,
+            counterparty_vpa: None,
+            counterparty_account: None,
+        };
+        let candidates = crate::reconciliation::engine::fetch_candidates(&conn, &obs).unwrap();
+        crate::reconciliation::engine::reconcile(&conn, &obs, candidates).unwrap();
+    };
+    book(
+        "to_slice",
+        "debit",
+        "2026-11-21 10:00:00",
+        "Internal Transfer (A/c 6969)",
+    );
+    book(
+        "from_jupiter",
+        "credit",
+        "2026-11-21 11:00:00",
+        "ADITYA RAWAL",
+    );
+
+    let (status, subtype): (String, Option<String>) = conn
+        .query_row(
+            "SELECT d.status, c.transaction_subtype FROM transactions d, transactions c \
+             WHERE d.direction = 'debit' AND c.direction = 'credit'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_ne!(status, "refunded");
+    assert_eq!(subtype, None);
+}
+
+/// 2026-12-08 scan follow-up: banks mail "RTGS initiated" and then
+/// "completed" for one debit. HDFC prints the reference only on the second;
+/// slice prints none. Each pair is one debit. Two UPI alerts of one amount,
+/// or two transfers whose references differ, stay two (review P1).
+#[test]
+fn a_transfer_initiated_and_completed_pair_books_once() {
+    let conn = setup_test_db();
+    let observe = |id: &str,
+                   instrument: &str,
+                   amount: i64,
+                   time: &str,
+                   channel: &str,
+                   reference: Option<&str>| {
+        let row = crate::db::transaction_observations::TransactionObservationsRow {
+            id: id.to_string(),
+            source_pipeline: Some("gmail_transaction".to_string()),
+            source_record_id: Some(format!("msg_{id}")),
+            source_message_id: Some(format!("msg_{id}")),
+            instrument_id: Some(instrument.to_string()),
+            direction: Some("debit".to_string()),
+            amount_minor: Some(amount),
+            currency: Some("INR".to_string()),
+            event_time: Some(
+                chrono::NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S").unwrap(),
+            ),
+            reference_id: reference.map(str::to_string),
+            channel: Some(channel.to_string()),
+            fingerprint: Some(format!("fp_{id}")),
+            ..Default::default()
+        };
+        crate::reconciliation::engine::ingest_observation(&conn, &row, "test").unwrap();
+    };
+    let live = |instrument: &str| -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM transactions WHERE is_deleted = 0 AND instrument_id = ?1",
+            [instrument],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+
+    // HDFC: reference on the completion only.
+    observe(
+        "h1",
+        "hdfc_4691",
+        110_000_000,
+        "2026-10-27 10:21:05",
+        "rtgs",
+        None,
+    );
+    observe(
+        "h2",
+        "hdfc_4691",
+        110_000_000,
+        "2026-10-27 10:23:02",
+        "rtgs",
+        Some("HDFCR52026102777158293"),
+    );
+    assert_eq!(live("hdfc_4691"), 1, "HDFC RTGS books once");
+
+    // slice: no reference on either.
+    observe(
+        "s1",
+        "slice_6969",
+        105_000_000,
+        "2026-10-23 10:09:08",
+        "rtgs",
+        None,
+    );
+    observe(
+        "s2",
+        "slice_6969",
+        105_000_000,
+        "2026-10-23 10:10:03",
+        "rtgs",
+        None,
+    );
+    assert_eq!(live("slice_6969"), 1, "slice RTGS books once");
+
+    // Two different transfers (references differ) stay two.
+    observe(
+        "d1",
+        "axis_1111",
+        30_000_000,
+        "2026-10-23 10:00:00",
+        "neft",
+        Some("N1"),
+    );
+    observe(
+        "d2",
+        "axis_1111",
+        30_000_000,
+        "2026-10-23 12:00:00",
+        "neft",
+        Some("N2"),
+    );
+    assert_eq!(live("axis_1111"), 2);
+
+    // Two UPI payments of one amount stay two.
+    observe("u1", "upi_1", 14_000, "2026-10-23 10:00:00", "upi", None);
+    observe("u2", "upi_1", 14_000, "2026-10-23 10:05:00", "upi", None);
+    assert_eq!(live("upi_1"), 2);
+}

@@ -404,3 +404,131 @@ fn account_service_mail_is_a_service_notice() {
         ContentClass::TransactionAlert
     );
 }
+
+// 2026-12-08 scan audit: footer boilerplate is not a transaction verb.
+// HSBC's legal footer ("if you have received this message in error",
+// "unsolicited offers of money received") made 18 login/security notices
+// TransactionAlerts, and each became an empty review entry.
+#[test]
+fn a_verb_only_in_a_footer_far_from_any_amount_is_not_a_transaction() {
+    let footer = " Yours sincerely, HSBC India. Issued by The Hongkong and Shanghai Banking \
+        Corporation Limited, India. Never respond to unsolicited offers of money received \
+        through emails/phone/other medium. This e-mail is confidential. If you are not the \
+        addressee you may not copy it. If you have received this message in error, please \
+        delete it.";
+    for (subject, body) in [
+        (
+            "Successful log on to 'HSBC India' Mobile Banking",
+            "Dear Customer, You have successfully logged on 'HSBC India' Mobile Banking using \
+             iPhone 15 Pro. If you suspect any unusual account activity, please contact us.",
+        ),
+        (
+            "Face ID enabled for 'HSBC India' Mobile Banking",
+            "Dear Customer, Face ID has been enabled for 'HSBC India' Mobile Banking on your \
+             iPhone 15 Pro. If you want to report this as fraud, please call 18002663456.",
+        ),
+    ] {
+        let class = ContentClassifier::classify(subject, &format!("{body}{footer}"));
+        assert_eq!(class, ContentClass::ServiceNotice, "{subject}");
+    }
+    assert_ne!(
+        ContentClassifier::classify(
+            "Secure Your Device. Safeguard Your Money.",
+            "Keep your device safe. Have you received a phishing email from someone \
+             impersonating IDFC FIRST Bank? Report it at cybercrime.gov.in or call 1930."
+        ),
+        ContentClass::TransactionAlert
+    );
+}
+
+#[test]
+fn a_verb_next_to_an_amount_or_in_the_subject_still_makes_a_transaction() {
+    // Jupiter Pots print the figure without a currency marker.
+    assert_eq!(
+        ContentClassifier::classify(
+            "Money withdrawn from Pots.",
+            "Hey Aditya You've taken money out of your Pot. Pot Name Donation \
+             Amount withdrawn 1403.0 Amount withdrawn on Sat, Nov 21, 2026"
+        ),
+        ContentClass::TransactionAlert
+    );
+    assert_eq!(
+        ContentClassifier::classify(
+            "Update",
+            "Dear Customer, Rs.148.98 is debited from your account ending 4691 towards VPA \
+             amazonpaybalanceload@apl. If you have received this message in error, call us."
+        ),
+        ContentClass::TransactionAlert
+    );
+}
+
+// The YES Bank over-limit ad quotes its fee and a card number, so it read as
+// a money signal and the local AI booked a ₹550 "transaction" (7 entries).
+#[test]
+fn an_over_limit_facility_ad_is_marketing() {
+    assert_eq!(
+        ContentClassifier::classify(
+            "Over Limit Facility allows you to spend over & above your credit limit. Know More.",
+            "Dear Cardholder, you can avail up to 10% Over-Limit on your Credit Card ending \
+             2982. Over-Limit Fee: A standard overlimit charge of INR 550 (plus applicable GST) \
+             will be levied."
+        ),
+        ContentClass::Marketing
+    );
+}
+
+// SBI's "your Recurring E-mandate registered at merchant site has been
+// successfully processed" is the ₹149 charge itself, not a registration.
+#[test]
+fn a_processed_mandate_charge_is_a_transaction_not_a_registration() {
+    assert_eq!(
+        ContentClassifier::classify(
+            "Recurring E-mandate processed successfully on your SBI Credit Card",
+            "Dear Cardholder, We're happy to inform you that your Recurring E-mandate \
+             registered at merchant site has been successfully processed on your SBI Credit \
+             Card XX ending with 7603. Please find below details of the transaction: Amount: \
+             Rs.149.00 Merchant: YOUTUBE Date: 10-Oct-2026"
+        ),
+        ContentClass::TransactionAlert
+    );
+    // A pre-debit notice and a fresh registration stay what they are.
+    assert_eq!(
+        ContentClassifier::classify(
+            "Transaction approval required: e-Mandate set at merchant platform",
+            "Thank you for registering for a recurring E-mandate. Your Youtube e-Mandate \
+             payment for INR. 149.00 set at Youtube is due on 10/10/2026 and will be processed \
+             after your approval. mandate registered"
+        ),
+        ContentClass::MandateRegistration
+    );
+}
+
+// 2026-12-08 scan: bank promotions that quote an amount and "Credit Card"
+// reached the local AI (which rejected each). Their subjects say what they are.
+#[test]
+fn promotional_subjects_are_marketing_unless_money_moved() {
+    for subject in [
+        "Legendary Food And Grocery Deals For You",
+        "Flat Rs. 100 off on Zepto using your IndusInd Bank Credit Card",
+        "Up to Rs. 7500 Instant Discount at Vijay Sales & Croma",
+        "Save up to Rs. 5,500 on Flipkart's Black Friday Sale",
+        "Get Up to Rs.12,000 Savings on Your Pre-Festive Shopping",
+    ] {
+        assert_eq!(
+            ContentClassifier::classify(
+                subject,
+                "Use your IndusInd Bank Credit Card. Min. transaction value Rs 15000."
+            ),
+            ContentClass::Marketing,
+            "{subject}"
+        );
+    }
+    // A real charge keeps its class whatever the subject says.
+    assert_eq!(
+        ContentClassifier::classify(
+            "Flipkart Sale",
+            "Rs 499 spent on your credit card XX1234 at Flipkart"
+        ),
+        ContentClass::TransactionAlert
+    );
+}

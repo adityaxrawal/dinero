@@ -2825,3 +2825,19 @@ fn a_slice_repayment_names_issuer_and_card_type() {
     assert!(obs.issuer_name.is_some());
     assert_eq!(obs.masked_identifier, None);
 }
+
+/// 2026-12-08 scan: a Jupiter UPI to the user's own name printed the payer's
+/// VPA as the payee's too ("Paid to ADITYA RAWAL 8127696200@jupiteraxis ...
+/// From Aditya 8127696200@jupiteraxis"). The "From" VPA is still the user's
+/// instrument; dropping it sent the payment to review as missing instrument.
+#[test]
+fn a_payment_to_ones_own_vpa_keeps_the_payers_vpa_as_the_instrument() {
+    let body = "Hey, Aditya Your UPI payment was successful You paid ₹12528 Paid to \
+        ADITYA RAWAL 8127696200@jupiteraxis Date Nov 21, 2026 From Aditya \
+        8127696200@jupiteraxis Transaction ID 1341795273472652658";
+    let signals = extract_instrument_signals("Jupiter", body);
+    assert_eq!(
+        signals.masked_identifier.as_deref(),
+        Some("8127696200@jupiteraxis")
+    );
+}

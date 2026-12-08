@@ -19,6 +19,7 @@ pub struct MandateExtraction {
 use crate::extraction::normalization::clean_masked_identifier;
 
 static MERCHANT_RE: OnceLock<Regex> = OnceLock::new();
+static DUE_AT_RE: OnceLock<Regex> = OnceLock::new();
 static CADENCE_RE: OnceLock<Regex> = OnceLock::new();
 static AMOUNT_RE: OnceLock<Regex> = OnceLock::new();
 static MANDATE_ID_RE: OnceLock<Regex> = OnceLock::new();
@@ -32,8 +33,15 @@ pub fn extract_mandate_fields(bank_name: &str, body: &str) -> Option<MandateExtr
     let merchant_re = MERCHANT_RE.get_or_init(|| {
         Regex::new(r"(?i)\b(?:merchant name|merchant):\s+([A-Za-z0-9\s*]{2,40}?)(?:\s+description\b|\s+on\b|[,.\n\-]|$)").unwrap()
     });
+    // A pre-debit notice names the merchant only in its sentence: "payment
+    // of Rs 149 at Youtube is due", "payment for INR. 149.00 set at Youtube
+    // is due" (2026-12-08 scan, SBI Card).
+    let due_at_re = DUE_AT_RE.get_or_init(|| {
+        Regex::new(r"(?i)\bpayment\s+(?:of|for)\s+(?:rs\.?|inr\.?|₹)\s*[\d,]+(?:\.\d{1,2})?\s+(?:set\s+)?at\s+([A-Za-z0-9][A-Za-z0-9 .&*'-]{0,39}?)\s+(?:is|was|will\s+be)\s+due\b").unwrap()
+    });
     let merchant = merchant_re
         .captures(body)
+        .or_else(|| due_at_re.captures(body))
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().trim().to_string())
         .filter(|m| !m.is_empty())?;
@@ -159,6 +167,21 @@ mod tests {
         assert_eq!(result.merchant, Some("ScribdInc".to_string()));
         assert_eq!(result.external_mandate_id, Some("YPCojLhIn2".to_string()));
         assert_eq!(result.masked_identifier, Some("7603".to_string()));
+    }
+
+    /// 2026-12-08 scan: SBI Card pre-debit notices name the merchant only
+    /// in the sentence, so they were dropped as "missing merchant".
+    #[test]
+    fn a_pre_debit_notice_names_its_merchant() {
+        for body in [
+            "Your Youtube e-Mandate payment for INR. 149.00 set at Youtube is due on \
+             10/10/2026 and will be processed after your approval.",
+            "Dear Cardholder, the e-mandate payment of Rs 149.00 at Youtube is due on \
+             10-Nov-2026 on your SBI Credit Card ending 7603.",
+        ] {
+            let m = extract_mandate_fields("SBI Card", body).expect(body);
+            assert_eq!(m.merchant.as_deref(), Some("Youtube"), "{body}");
+        }
     }
 
     #[test]

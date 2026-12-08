@@ -401,12 +401,28 @@ pub fn resolve_instrument(
     network: Option<&str>,
 ) -> Result<Option<String>> {
     match (instrument_type, issuer_name, masked_identifier) {
+        (Some("upi_vpa"), Some(iname), Some(vpa)) => match account_for_vpa(conn, iname, vpa)? {
+            Some(id) => Ok(Some(id)),
+            None => get_or_create_instrument(conn, "upi_vpa", iname, vpa, network).map(Some),
+        },
         (Some(itype), Some(iname), Some(masked)) => {
-            get_or_create_instrument(conn, itype, iname, masked, network).map(Some)
+            let id = get_or_create_instrument(conn, itype, iname, masked, network)?;
+            // A bank account seen after its UPI ID was booked on its own:
+            // the UPI ID's history moves onto the account.
+            if itype == "bank_account" {
+                fold_vpa_instruments(conn)?;
+            }
+            Ok(Some(id))
         }
-        // No card number: only a rule the user confirmed may name the card
-        // (owner decision Q-6). Never a guess.
-        (Some(itype), Some(iname), None) => crate::db::instrument_rules::lookup(conn, iname, itype),
+        // No card number: a rule the user confirmed names the card; else the
+        // user's only instrument of this bank and kind (owner decision
+        // 2026-12-08, replacing Q-6). Two or more is never guessed between.
+        (Some(itype), Some(iname), None) => {
+            match crate::db::instrument_rules::lookup(conn, iname, itype)? {
+                Some(id) => Ok(Some(id)),
+                None => single_candidate(conn, iname, itype),
+            }
+        }
         _ => Ok(None),
     }
 }
@@ -436,6 +452,119 @@ pub fn single_candidate(
         [only] => Some(only.clone()),
         _ => None,
     })
+}
+
+/// The bank account a UPI ID belongs to: the account the UPI ID is recorded
+/// on, else the issuer's only bank account, which then records it. Two or
+/// more accounts, or an only account known by another UPI ID, is never a
+/// guess (2026-12-08 scan: Jupiter's savings account appeared both as
+/// `8127696200@jupiteraxis` and as account 1527).
+fn account_for_vpa(conn: &Connection, issuer_name: &str, vpa: &str) -> Result<Option<String>> {
+    let vpa = vpa.trim().to_lowercase();
+    let recorded: Option<String> = conn
+        .query_row(
+            "SELECT id FROM instruments
+             WHERE is_deleted = 0 AND type != 'upi_vpa' AND LOWER(TRIM(upi_vpa)) = ?1
+             LIMIT 1",
+            [&vpa],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if recorded.is_some() {
+        return Ok(recorded);
+    }
+    let Some(account) = single_candidate(conn, issuer_name, "bank_account")? else {
+        return Ok(None);
+    };
+    let claimed = conn.execute(
+        "UPDATE instruments SET upi_vpa = ?2, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?1 AND (upi_vpa IS NULL OR TRIM(upi_vpa) = '')",
+        params![account, vpa],
+    )?;
+    Ok((claimed == 1).then_some(account))
+}
+
+/// (UPI-ID instrument, the bank account it belongs to) pairs still apart.
+fn vpa_instruments_to_fold(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, issuer_name, masked_identifier FROM instruments
+         WHERE type = 'upi_vpa' AND is_deleted = 0",
+    )?;
+    let vpas = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut pairs = Vec::new();
+    for (id, issuer, vpa) in vpas {
+        if let Some(account) = account_for_vpa(conn, &issuer, &vpa)? {
+            pairs.push((id, account));
+        }
+    }
+    Ok(pairs)
+}
+
+/// Whether a UPI-ID instrument is waiting to be folded into its bank account.
+pub fn needs_vpa_fold(conn: &Connection) -> Result<bool> {
+    // Rolled back: the probe must not claim a UPI ID for an account.
+    let tx = conn.unchecked_transaction()?;
+    let found = !vpa_instruments_to_fold(&tx)?.is_empty();
+    tx.rollback()?;
+    Ok(found)
+}
+
+/// Moves each UPI-ID instrument's history onto the bank account it belongs to
+/// (see `account_for_vpa`) and removes it. Returns how many were folded.
+pub fn fold_vpa_instruments(conn: &Connection) -> Result<usize> {
+    let run = |conn: &Connection| -> Result<usize> {
+        let pairs = vpa_instruments_to_fold(conn)?;
+        for (vpa_instrument, account) in &pairs {
+            merge_instrument_into(conn, account, vpa_instrument)?;
+        }
+        Ok(pairs.len())
+    };
+    if conn.is_autocommit() {
+        let tx = conn.unchecked_transaction()?;
+        let folded = run(&tx)?;
+        tx.commit()?;
+        Ok(folded)
+    } else {
+        run(conn)
+    }
+}
+
+/// Moves every reference from `dup` to `keeper`, copies the fields the keeper
+/// lacks, and deletes `dup`.
+fn merge_instrument_into(conn: &Connection, keeper: &str, dup: &str) -> Result<()> {
+    for table in INSTRUMENT_REFERENCES {
+        conn.execute(
+            &format!("UPDATE {table} SET instrument_id = ?1 WHERE instrument_id = ?2"),
+            params![keeper, dup],
+        )?;
+    }
+    conn.execute(
+        "UPDATE instruments SET
+             network = COALESCE(network, (SELECT network FROM instruments WHERE id = ?2)),
+             credit_limit = COALESCE(credit_limit, (SELECT credit_limit FROM instruments WHERE id = ?2)),
+             current_balance = COALESCE(current_balance, (SELECT current_balance FROM instruments WHERE id = ?2)),
+             statement_due_date = COALESCE(statement_due_date, (SELECT statement_due_date FROM instruments WHERE id = ?2)),
+             minimum_due = COALESCE(minimum_due, (SELECT minimum_due FROM instruments WHERE id = ?2)),
+             bank_ifsc = COALESCE(bank_ifsc, (SELECT bank_ifsc FROM instruments WHERE id = ?2)),
+             account_type = COALESCE(account_type, (SELECT account_type FROM instruments WHERE id = ?2)),
+             upi_vpa = COALESCE(upi_vpa, (SELECT upi_vpa FROM instruments WHERE id = ?2)),
+             nickname = COALESCE(nickname, (SELECT nickname FROM instruments WHERE id = ?2)),
+             rewards_summary = COALESCE(rewards_summary, (SELECT rewards_summary FROM instruments WHERE id = ?2)),
+             full_identifier = COALESCE(full_identifier, (SELECT full_identifier FROM instruments WHERE id = ?2)),
+             billing_cycle_day = COALESCE(billing_cycle_day, (SELECT billing_cycle_day FROM instruments WHERE id = ?2))
+         WHERE id = ?1",
+        params![keeper, dup],
+    )?;
+    conn.execute("DELETE FROM instruments WHERE id = ?1", params![dup])?;
+    Ok(())
 }
 
 /// Tables whose `instrument_id` references `instruments.id`.
@@ -517,30 +646,7 @@ pub fn canonicalize_instrument_keys(conn: &Connection) -> Result<usize> {
         members.sort_by(|a, b| a.1.cmp(&b.1).then(a.2.cmp(&b.2)).then(a.0.cmp(&b.0)));
         let keeper = members[0].0.clone();
         for (dup, _, _, _) in &members[1..] {
-            for table in INSTRUMENT_REFERENCES {
-                tx.execute(
-                    &format!("UPDATE {table} SET instrument_id = ?1 WHERE instrument_id = ?2"),
-                    params![keeper, dup],
-                )?;
-            }
-            tx.execute(
-                "UPDATE instruments SET
-                     network = COALESCE(network, (SELECT network FROM instruments WHERE id = ?2)),
-                     credit_limit = COALESCE(credit_limit, (SELECT credit_limit FROM instruments WHERE id = ?2)),
-                     current_balance = COALESCE(current_balance, (SELECT current_balance FROM instruments WHERE id = ?2)),
-                     statement_due_date = COALESCE(statement_due_date, (SELECT statement_due_date FROM instruments WHERE id = ?2)),
-                     minimum_due = COALESCE(minimum_due, (SELECT minimum_due FROM instruments WHERE id = ?2)),
-                     bank_ifsc = COALESCE(bank_ifsc, (SELECT bank_ifsc FROM instruments WHERE id = ?2)),
-                     account_type = COALESCE(account_type, (SELECT account_type FROM instruments WHERE id = ?2)),
-                     upi_vpa = COALESCE(upi_vpa, (SELECT upi_vpa FROM instruments WHERE id = ?2)),
-                     nickname = COALESCE(nickname, (SELECT nickname FROM instruments WHERE id = ?2)),
-                     rewards_summary = COALESCE(rewards_summary, (SELECT rewards_summary FROM instruments WHERE id = ?2)),
-                     full_identifier = COALESCE(full_identifier, (SELECT full_identifier FROM instruments WHERE id = ?2)),
-                     billing_cycle_day = COALESCE(billing_cycle_day, (SELECT billing_cycle_day FROM instruments WHERE id = ?2))
-                 WHERE id = ?1",
-                params![keeper, dup],
-            )?;
-            tx.execute("DELETE FROM instruments WHERE id = ?1", params![dup])?;
+            merge_instrument_into(&tx, &keeper, dup)?;
             merged += 1;
         }
         tx.execute(
@@ -717,6 +823,121 @@ mod tests {
             resolve_instrument(&conn, None, Some("HDFC Bank"), None, None).unwrap(),
             None
         );
+    }
+
+    /// Owner decision 2026-12-08 (replaces Q-6): an alert that names the
+    /// bank and the kind of instrument but no digits books onto the user's
+    /// only active instrument of that kind; with two or more it stays in
+    /// review. A confirmed rule still wins.
+    #[test]
+    fn no_digits_resolve_to_the_only_instrument_of_that_bank_and_kind() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let card = get_or_create_instrument(
+            &conn,
+            "credit_card",
+            "Slice (North East Small Finance Bank)",
+            "8677",
+            None,
+        )
+        .unwrap();
+        get_or_create_instrument(
+            &conn,
+            "bank_account",
+            "Slice (North East Small Finance Bank)",
+            "6969",
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_instrument(
+                &conn,
+                Some("credit_card"),
+                Some("Slice (North East Small Finance Bank)"),
+                None,
+                None
+            )
+            .unwrap(),
+            Some(card)
+        );
+        get_or_create_instrument(&conn, "credit_card", "HDFC", "0364", None).unwrap();
+        get_or_create_instrument(&conn, "credit_card", "HDFC", "8256", None).unwrap();
+        assert_eq!(
+            resolve_instrument(&conn, Some("credit_card"), Some("HDFC Bank"), None, None).unwrap(),
+            None,
+            "two HDFC cards: never a guess"
+        );
+        assert_eq!(
+            resolve_instrument(&conn, Some("debit_card"), Some("Jupiter"), None, None).unwrap(),
+            None,
+            "no candidate at all"
+        );
+    }
+
+    /// 2026-12-08 scan: Jupiter's savings account was two instruments, its
+    /// UPI ID (debits) and account 1527 (credits). A UPI ID belongs to the
+    /// issuer's only bank account, in either order of arrival; with two
+    /// accounts it stays apart.
+    #[test]
+    fn a_upi_id_books_onto_the_issuers_only_bank_account() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let vpa = "8127696200@jupiteraxis";
+        // UPI ID first: its own instrument, with a debit on it.
+        let first = resolve_instrument(&conn, Some("upi_vpa"), Some("Jupiter"), Some(vpa), None)
+            .unwrap()
+            .unwrap();
+        conn.execute(
+            "INSERT INTO transactions (id, amount_minor, direction, instrument_id, best_event_time)
+             VALUES ('t1', 1400000, 'debit', ?1, '2026-11-03 10:00:00')",
+            [&first],
+        )
+        .unwrap();
+        // The account arrives: the UPI ID and its debit fold into it.
+        let account = resolve_instrument(
+            &conn,
+            Some("bank_account"),
+            Some("Jupiter"),
+            Some("1527"),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        let moved: String = conn
+            .query_row(
+                "SELECT instrument_id FROM transactions WHERE id = 't1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(moved, account);
+        let recorded: Option<String> = conn
+            .query_row(
+                "SELECT upi_vpa FROM instruments WHERE id = ?1",
+                [&account],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(recorded.as_deref(), Some(vpa));
+        // Later UPI debits book on the account straight away.
+        assert_eq!(
+            resolve_instrument(&conn, Some("upi_vpa"), Some("Jupiter"), Some(vpa), None).unwrap(),
+            Some(account.clone())
+        );
+        assert!(!needs_vpa_fold(&conn).unwrap());
+
+        // Two HDFC accounts: a UPI ID is not guessed onto either.
+        get_or_create_instrument(&conn, "bank_account", "HDFC", "4691", None).unwrap();
+        get_or_create_instrument(&conn, "bank_account", "HDFC", "1111", None).unwrap();
+        let own = resolve_instrument(
+            &conn,
+            Some("upi_vpa"),
+            Some("HDFC"),
+            Some("a@okhdfcbank"),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert_ne!(own, account);
+        assert!(!needs_vpa_fold(&conn).unwrap());
     }
 
     /// Audit A-3: the one-time repair merges split instruments and moves

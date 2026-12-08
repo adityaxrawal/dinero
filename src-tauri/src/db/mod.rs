@@ -395,6 +395,18 @@ pub async fn init_db(db_path: PathBuf) -> Result<Pool, DbInitError> {
                     backup.display()
                 );
             }
+            // A bank account's UPI ID booked as an instrument of its own
+            // (2026-12-08 scan: Jupiter) is folded into the account.
+            if instruments::needs_vpa_fold(c)? {
+                let backup = migrations::create_pre_migration_backup(c, &db_path_for_merge)
+                    .context("backup before the UPI ID fold failed, fold skipped")?;
+                let folded = instruments::fold_vpa_instruments(c)?;
+                tracing::info!(
+                    "{} UPI ID instrument(s) folded into their bank account (backup {})",
+                    folded,
+                    backup.display()
+                );
+            }
             Ok(())
         };
         if let Err(e) = merge() {

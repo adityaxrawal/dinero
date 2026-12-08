@@ -18,6 +18,7 @@ const FUZZY_MATCH_THRESHOLD: f64 = 0.92;
 
 static TRAILING_DIGITS_RE: OnceLock<Regex> = OnceLock::new();
 static WHITESPACE_RE: OnceLock<Regex> = OnceLock::new();
+static COUNTRY_SUFFIX_RE: OnceLock<Regex> = OnceLock::new();
 
 /// Removes acquirer codes, terminal ids and padding from a raw descriptor.
 ///
@@ -32,6 +33,10 @@ pub fn strip_noise_tokens(merchant_raw: &str) -> String {
     let trailing_digits_re =
         TRAILING_DIGITS_RE.get_or_init(|| Regex::new(r"\s*\d{4,}\s*$").unwrap());
     let no_trailing_digits = trailing_digits_re.replace(before_star, "");
+    // A card descriptor's trailing country code ("FLIPKART IN") is routing
+    // detail, not part of the name.
+    let country_re = COUNTRY_SUFFIX_RE.get_or_init(|| Regex::new(r"\s+(?:IN|IND)$").unwrap());
+    let no_trailing_digits = country_re.replace(&no_trailing_digits, "");
 
     let whitespace_re = WHITESPACE_RE.get_or_init(|| Regex::new(r"\s+").unwrap());
     let collapsed = whitespace_re
@@ -112,10 +117,17 @@ pub fn is_plausible_merchant_name(cleaned: &str) -> bool {
 
     let stopword_count = tokens
         .iter()
-        .filter(|t| {
-            let cleaned_tok = t.trim_matches(|c: char| !c.is_alphanumeric());
-            crate::extraction::lexicon::MERCHANT_STOPWORDS
-                .contains(&cleaned_tok.to_lowercase().as_str())
+        .enumerate()
+        .filter(|(i, t)| {
+            let cleaned_tok = t
+                .trim_matches(|c: char| !c.is_alphanumeric())
+                .to_lowercase();
+            // "Pay" after a name is a wallet brand ("Amazon Pay", "Google
+            // Pay"), not filler.
+            if cleaned_tok == "pay" && *i > 0 {
+                return false;
+            }
+            crate::extraction::lexicon::MERCHANT_STOPWORDS.contains(&cleaned_tok.as_str())
         })
         .count();
     stopword_count * 2 < tokens.len()
@@ -280,6 +292,30 @@ mod tests {
         assert!(!is_plausible_merchant_name("Payment"));
         assert!(is_plausible_merchant_name("Real Mart"));
         assert!(is_plausible_merchant_name("Swiggy"));
+    }
+
+    /// 2026-12-08 scan: real merchants the filter erased, sending the alert
+    /// to review as "missing counterparty" (Axis "Merchant Name: Flipkart In",
+    /// HDFC "towards VPA ... (Amazon Pay Balance)").
+    #[test]
+    fn a_country_suffix_or_a_wallet_brand_does_not_make_a_merchant_implausible() {
+        for real in [
+            "Flipkart In",
+            "Amazon Pay Balance",
+            "Google Pay",
+            "SWIGGY BANGALORE IN",
+        ] {
+            assert!(
+                is_plausible_merchant_name(&strip_noise_tokens(real)),
+                "{real}"
+            );
+        }
+        for junk in ["Pay your bill now", "in"] {
+            assert!(
+                !is_plausible_merchant_name(&strip_noise_tokens(junk)),
+                "{junk}"
+            );
+        }
     }
 
     /// U-13: words the 2026-12-01 scan booked as a merchant on their own.

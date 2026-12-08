@@ -191,6 +191,11 @@ const SERVICE_NOTICE_TERMS: &[&str] = &[
     "logged in",
     "login",
     "log on",
+    "face id",
+    "touch id",
+    "secure key",
+    "mobile banking",
+    "your device",
 ];
 
 const BALANCE_TERMS: &[&str] = &[
@@ -319,6 +324,65 @@ fn is_mandate_registration(content: &str) -> bool {
     )
 }
 
+/// A mandate debit that has been carried out, as opposed to set up or
+/// announced. Needs an amount, so a registration that only says its first
+/// charge "will be processed" never matches (that is stripped as unsettled).
+fn is_mandate_execution(content: &str) -> bool {
+    content.contains("mandate")
+        && contains_any(
+            &settled_text(content),
+            &[
+                "has been successfully processed",
+                "has been processed successfully",
+                "processed successfully on your",
+                "mandate debit success",
+            ],
+        )
+        && has_amount_pattern(content)
+}
+
+/// How near an amount must be for a body verb to count, in characters.
+const VERB_AMOUNT_WINDOW: usize = 200;
+
+/// A settled-transaction verb that is about money: one in the subject, or one
+/// in the body with an amount close by. Bank footers carry these words too
+/// ("if you have received this message in error", "offers of money
+/// received"), and a footer verb far from any figure is not a transaction
+/// (2026-12-08 scan: 18 HSBC log-on notices).
+fn has_settled_verb(subject: &str, content: &str) -> bool {
+    if contains_any(subject, TRANSACTION_VERBS) {
+        return true;
+    }
+    TRANSACTION_VERBS.iter().any(|verb| {
+        content.match_indices(verb).any(|(at, _)| {
+            let start = char_floor(content, at.saturating_sub(VERB_AMOUNT_WINDOW));
+            let end = char_floor(
+                content,
+                (at + verb.len() + VERB_AMOUNT_WINDOW).min(content.len()),
+            );
+            has_figure(&content[start..end])
+        })
+    })
+}
+
+/// A currency amount, or a bare decimal figure ("Amount withdrawn 1403.0":
+/// Jupiter Pots print no currency marker).
+fn has_figure(text: &str) -> bool {
+    static BARE: OnceLock<Regex> = OnceLock::new();
+    has_amount_pattern(text)
+        || !crate::extraction::money::find_amounts(text).is_empty()
+        || BARE
+            .get_or_init(|| Regex::new(r"\b\d[\d,]*\.\d{1,2}\b").unwrap())
+            .is_match(text)
+}
+
+fn char_floor(s: &str, mut i: usize) -> usize {
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
 fn contains_any(haystack: &str, needles: &[&str]) -> bool {
     needles.iter().any(|n| haystack.contains(n))
 }
@@ -368,6 +432,12 @@ impl ContentClassifier {
         if is_mandate_cancellation(&content) {
             return ContentClass::MandateCancellation;
         }
+        // A mandate charge that went through names the mandate's registration
+        // too ("e-mandate registered at merchant site has been successfully
+        // processed"): it is the debit itself, never a registration.
+        if is_mandate_execution(&content) {
+            return ContentClass::TransactionAlert;
+        }
         if is_mandate_registration(&content) {
             return ContentClass::MandateRegistration;
         }
@@ -404,7 +474,7 @@ impl ContentClassifier {
             return ContentClass::Noise;
         }
 
-        let has_verb = contains_any(&settled, TRANSACTION_VERBS);
+        let has_verb = has_settled_verb(&settled_text(&subject_lower), &settled);
         let settled_transaction = has_amount_pattern(&content) && has_verb;
 
         if !settled_transaction
@@ -415,6 +485,14 @@ impl ContentClassifier {
                 || subject_lower.contains("cashback")
                 || subject_lower.contains("upgrade")
                 || subject_lower.contains("benefits")
+                || subject_lower.contains("know more")
+                || subject_lower.contains("facility")
+                || subject_lower.contains("deals")
+                || subject_lower.contains(" off on ")
+                || subject_lower.contains("discount")
+                || subject_lower.contains("save up to")
+                || subject_lower.contains("savings on")
+                || subject_lower.contains(" sale")
                 || subject_lower.contains("biometric authentication"))
         {
             return ContentClass::Marketing;

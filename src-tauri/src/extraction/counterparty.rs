@@ -39,8 +39,19 @@ pub fn annotate(obs: &mut ExtractionResult, body: &str) {
             .and_then(rail_from_reference)
             .map(str::to_string);
     }
+    if obs.merchant_raw.is_none() {
+        obs.merchant_raw = named_payee(body);
+    }
     if obs.counterparty_kind.is_none() {
         obs.counterparty_kind = Some(kind(obs, body).to_string());
+    }
+    // Jupiter's Edge CSB RuPay credit card prints no card number: the
+    // product is the card's identity (owner, 2026-12-08), kept apart from
+    // the Jupiter savings account and its Pots.
+    if obs.masked_identifier.is_none() && edge_csb_card(body) {
+        obs.instrument_type = Some("credit_card".to_string());
+        obs.issuer_name = Some("Jupiter".to_string());
+        obs.masked_identifier = Some("Edge CSB".to_string());
     }
     // Owner decision D9 (U-16): a Jupiter Pot move names no card or account;
     // it is booked on a "Jupiter Pots" sub-account, from the pot's side.
@@ -52,6 +63,27 @@ pub fn annotate(obs: &mut ExtractionResult, body: &str) {
             obs.direction = Some(if added { "credit" } else { "debit" }.to_string());
         }
     }
+}
+
+/// The payee a transfer names ("for a transfer to payee Aditya Rawal Slice
+/// using ..."), exactly as printed.
+fn named_payee(body: &str) -> Option<String> {
+    static PAYEE: OnceLock<Regex> = OnceLock::new();
+    re(
+        &PAYEE,
+        r"(?i)\bto\s+payee\s+([A-Za-z][A-Za-z .&'-]{1,60}?)\s+(?:using|via|through|from|on|with)\b",
+    )
+    .captures(body)
+    .map(|c| c[1].trim().to_string())
+    .filter(|p| p.chars().filter(|c| c.is_alphabetic()).count() >= 3)
+}
+
+/// A Jupiter Edge (or Edge+) CSB Bank credit-card alert.
+fn edge_csb_card(body: &str) -> bool {
+    static EDGE: OnceLock<Regex> = OnceLock::new();
+    static PAYMENT: OnceLock<Regex> = OnceLock::new();
+    re(&EDGE, r"(?i)\bedge\+?\s*csb\s+bank\s+credit\s+card\b").is_match(body)
+        && re(&PAYMENT, r"(?i)\bcredit\s+card\s+payment\b").is_match(body)
 }
 
 /// What to show for a counterparty the email names only by account or VPA:
@@ -211,6 +243,7 @@ const BUSINESS_MARKERS: &[&str] = &[
     "capital",
     "subscr",
     "subscription",
+    "club",
 ];
 
 /// Payment-aggregator merchant names ("PYU*SWIGGY", "RAZ*ZOMATO").
@@ -263,13 +296,34 @@ fn looks_like_personal_name(name: &str) -> bool {
         && !w.iter().any(|x| BUSINESS_MARKERS.contains(&x.as_str()))
 }
 
+/// The sentences that carry the transaction's amount (any amount when it is
+/// not known yet). With none, the opening of the message, where alerts state
+/// the transaction.
+fn transaction_sentences(body: &str, amount_minor: Option<i64>) -> String {
+    static SPLIT: OnceLock<Regex> = OnceLock::new();
+    let sentences: Vec<&str> = re(&SPLIT, r"[.!?](?:\s+|$)|\n").split(body).collect();
+    let holds = |s: &str| match amount_minor {
+        Some(minor) => crate::extraction::money::contains_amount(s, minor),
+        None => !crate::extraction::money::find_amounts(s).is_empty(),
+    };
+    let picked: Vec<&str> = sentences.into_iter().filter(|s| holds(s)).collect();
+    if picked.is_empty() {
+        body.chars().take(300).collect()
+    } else {
+        picked.join(". ")
+    }
+}
+
 /// First matching rule wins; each rule has a test below.
 fn kind(obs: &ExtractionResult, body: &str) -> &'static str {
     static BANK: OnceLock<Regex> = OnceLock::new();
     static GOVT: OnceLock<Regex> = OnceLock::new();
     static SALARY: OnceLock<Regex> = OnceLock::new();
     let name = obs.merchant_raw.as_deref().unwrap_or("");
-    let lower_body = body.to_lowercase();
+    // Rules 2 and 3 read only the transaction's own sentences: a footer's
+    // "Service charges and Fees" or a promo's "Processing Fee waiver" says
+    // nothing about who was paid (2026-12-08 scan).
+    let lower_body = transaction_sentences(body, obs.amount_minor).to_lowercase();
 
     // 1. Own funds: a transfer between the user's accounts, a Pot move, a
     //    card-bill payment, or a payment to the payer's own VPA.
@@ -419,6 +473,95 @@ mod tests {
         assert_eq!(
             kind_of(obs("", "debit", None, Some("imps")), body),
             "own_account"
+        );
+    }
+
+    /// 2026-12-08 scan: HDFC's "initiated a RTGS transaction ... for a
+    /// transfer to payee Aditya Rawal Slice" names the payee only that way;
+    /// the ₹11,00,000 debit went to review as missing counterparty.
+    #[test]
+    fn a_named_payee_is_the_counterparty() {
+        let mut o = obs("", "debit", Some("bank_account"), Some("rtgs"));
+        o.amount_minor = Some(110_000_000);
+        annotate(
+            &mut o,
+            "You have successfully initiated a RTGS transaction of Rs. 11,00,000.00 from your \
+             HDFC Bank A/c XX4691 for a transfer to payee Aditya Rawal Slice using HDFC Bank \
+             Online Banking.",
+        );
+        assert_eq!(o.merchant_raw.as_deref(), Some("Aditya Rawal Slice"));
+        assert!(o.has_counterparty());
+    }
+
+    /// 2026-12-08 scan (owner): Jupiter's Edge CSB RuPay credit card alerts
+    /// never print a card number. The card is its own credit-card instrument,
+    /// apart from the Jupiter (Federal Bank) savings account and its Pots.
+    #[test]
+    fn a_jupiter_edge_csb_card_alert_names_its_own_card() {
+        let mut o = obs(
+            "SwiggyLtd Bangalore kaIN",
+            "debit",
+            Some("credit_card"),
+            Some("upi_credit_card"),
+        );
+        o.issuer_name = Some("Jupiter".into());
+        o.amount_minor = Some(69900);
+        annotate(
+            &mut o,
+            "Hey, Aditya Your RuPay Credit Card\n          payment was successful You paid ₹699.00 Paid to \
+             SwiggyLtd Bangalore kaIN Disclaimer: The Edge CSB Bank credit card is issued by \
+             CSB Bank- a scheduled commercial bank",
+        );
+        assert_eq!(o.instrument_type.as_deref(), Some("credit_card"));
+        assert_eq!(o.issuer_name.as_deref(), Some("Jupiter"));
+        assert_eq!(o.masked_identifier.as_deref(), Some("Edge CSB"));
+
+        // A Jupiter savings-account payment is untouched.
+        let mut upi = obs("T  Jyoshna", "debit", Some("bank_account"), Some("upi"));
+        upi.issuer_name = Some("Jupiter".into());
+        upi.masked_identifier = Some("8127696200@jupiteraxis".into());
+        annotate(&mut upi, "Your UPI payment was successful. You paid ₹14000. The savings account is issued by Federal Bank");
+        assert_eq!(
+            upi.masked_identifier.as_deref(),
+            Some("8127696200@jupiteraxis")
+        );
+    }
+
+    /// 2026-12-08 scan: 128 purchases and UPI payments were kind "bank"
+    /// because the footer or a promo mentioned "Service charges" or a
+    /// "Processing Fee" waiver, which also kept every HDFC leg out of
+    /// self-transfer pairing. Only the transaction's own sentence counts.
+    #[test]
+    fn a_fee_mentioned_in_a_footer_or_promo_does_not_make_the_payee_a_bank() {
+        let mut hdfc = obs("RAVIKIRAN  K", "debit", Some("bank_account"), Some("upi"));
+        hdfc.amount_minor = Some(8000);
+        let body = "Dear Customer, Rs.80.00 has been debited from your account ending 4691 \
+            to VPA q123@ybl RAVIKIRAN  K on 19-11-26. Your UPI transaction reference number \
+            is 532312345678. Warm Regards, HDFC Bank (This is a system-generated email.Please \
+            do not reply) For more details on Service charges and Fees, click here.";
+        assert_eq!(kind_of(hdfc, body), "person");
+
+        let mut sbi = obs("ZOMATO", "debit", Some("credit_card"), None);
+        sbi.amount_minor = Some(17483);
+        let body = "Dear Cardholder, Rs.174.83 spent on your SBI Credit Card ending 7603 at \
+            ZOMATO on 10/09/26. Convert your purchases of Rs.200 and above into Flexipay EMIs. \
+            Minimum Booking Amount: Rs.2,500. To know more about your exclusive offer on \
+            'Interest rate and Processing Fee waiver', click here.";
+        assert_eq!(kind_of(sbi, body), "merchant");
+
+        // A fee that is the transaction is still the bank's.
+        let mut fee = obs("", "debit", Some("credit_card"), None);
+        fee.amount_minor = Some(59000);
+        let body = "Rs.590.00 has been debited towards Annual Card Fee on your card XX7603. \
+            For more details on Service charges, click here.";
+        assert_eq!(kind_of(fee, body), "bank");
+
+        // "CRED Club" is a business, not two personal-name words.
+        let mut cred = obs("CRED Club", "debit", Some("bank_account"), Some("upi"));
+        cred.amount_minor = Some(26200);
+        assert_eq!(
+            kind_of(cred, "Rs.262 debited from your slice account to CRED Club"),
+            "merchant"
         );
     }
 

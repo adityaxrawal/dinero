@@ -24,23 +24,39 @@ pub fn run_post_processing(
     emi_original_amount_minor: Option<i64>,
 ) -> Result<()> {
     if direction == "credit" {
-        let matching_debit: rusqlite::Result<String> = conn.query_row(
-            "SELECT id FROM transactions 
-                 WHERE direction = 'debit' 
+        // Same amount back on the same instrument is a refund only when it
+        // comes from the party that was paid: an unrelated credit of equal
+        // size (money from the user's other account, say) is not (2026-12-08
+        // scan).
+        let mut stmt = conn.prepare(
+            "SELECT id, COALESCE(merchant_display_name, '') FROM transactions
+                 WHERE direction = 'debit'
                  AND instrument_id = ?3
-                 AND amount_minor = ?1 
-                 AND is_deleted = 0 
-                 AND best_event_time <= ?2 
-                 AND best_event_time >= datetime(?2, '-30 days') 
-                 AND parent_transaction_id IS NULL 
-                 ORDER BY best_event_time DESC LIMIT 1",
-            rusqlite::params![
-                amount_minor,
-                event_time_utc.format("%Y-%m-%d %H:%M:%S").to_string(),
-                instrument_id
-            ],
-            |row| row.get(0),
-        );
+                 AND amount_minor = ?1
+                 AND is_deleted = 0
+                 AND best_event_time <= ?2
+                 AND best_event_time >= datetime(?2, '-30 days')
+                 AND parent_transaction_id IS NULL
+                 ORDER BY best_event_time DESC",
+        )?;
+        let debits: Vec<(String, String)> = stmt
+            .query_map(
+                rusqlite::params![
+                    amount_minor,
+                    event_time_utc.format("%Y-%m-%d %H:%M:%S").to_string(),
+                    instrument_id
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
+            .collect::<rusqlite::Result<_>>()?;
+        let matching_debit = merchant_raw
+            .and_then(|credit| {
+                debits
+                    .into_iter()
+                    .find(|(_, debit)| same_party(debit, credit))
+            })
+            .map(|(id, _)| id)
+            .ok_or(rusqlite::Error::QueryReturnedNoRows);
 
         if let Ok(original_tx_id) = matching_debit {
             conn.execute(
@@ -142,4 +158,24 @@ pub fn run_post_processing(
     );
 
     Ok(())
+}
+
+/// Whether two counterparty names share a distinctive word ("Amazon" and
+/// "Amazon Refund", "APPLE MEDIA SERVICES" twice).
+fn same_party(a: &str, b: &str) -> bool {
+    const GENERIC: &[&str] = &[
+        "internal", "transfer", "refund", "reversal", "pvt", "ltd", "private", "limited", "india",
+        "the",
+    ];
+    let words = |s: &str| -> Vec<String> {
+        s.split(|c: char| !c.is_alphanumeric())
+            .map(str::to_lowercase)
+            .filter(|w| {
+                w.chars().filter(|c| c.is_alphabetic()).count() >= 3
+                    && !GENERIC.contains(&w.as_str())
+            })
+            .collect()
+    };
+    let b = words(b);
+    words(a).iter().any(|w| b.contains(w))
 }

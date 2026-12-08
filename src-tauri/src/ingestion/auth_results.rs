@@ -130,11 +130,39 @@ pub fn apply_auth_results_check(
 ///
 /// Such mail is still read, but what it yields goes to review rather than the
 /// ledger (owner decision, audit N-E1): an unverifiable sender is not trusted.
+///
+/// With no DMARC clause, a passing DKIM signature by the From domain itself
+/// (or its organisational parent: DMARC's relaxed alignment) still ties the
+/// mail to the sender; a third-party mailer's signature does not (2026-12-08
+/// scan: Jupiter mail without a DMARC clause).
 pub fn sender_unverifiable(headers: &[MessagePartHeader], from_domain: &str) -> bool {
     match parse_authentication_results(headers).and_then(|a| a.dmarc_from_domain) {
         Some(dmarc_from) => normalize(&dmarc_from) != normalize(from_domain),
-        None => true,
+        None => !aligned_dkim_pass(headers, from_domain),
     }
+}
+
+/// Whether a `dkim=pass` clause in Gmail's own header was signed by
+/// `from_domain` or a domain it is a subdomain of.
+fn aligned_dkim_pass(headers: &[MessagePartHeader], from_domain: &str) -> bool {
+    let Some(trusted) = headers.iter().find(|h| {
+        h.name.eq_ignore_ascii_case("authentication-results")
+            && h.value
+                .split(';')
+                .next()
+                .is_some_and(|authserv| authserv.to_lowercase().contains("google.com"))
+    }) else {
+        return false;
+    };
+    let from = normalize(from_domain);
+    trusted.value.split(';').skip(1).any(|clause| {
+        let clause = clause.trim().to_lowercase();
+        clause.starts_with("dkim=pass")
+            && dkim_domain_re().captures(&clause).is_some_and(|c| {
+                let d = normalize(&c[1]);
+                !d.is_empty() && (d == from || from.ends_with(&format!(".{d}")))
+            })
+    })
 }
 
 /// Whether Gmail authenticated `from_domain` as mail of the bank at `parent`:

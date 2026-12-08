@@ -168,3 +168,37 @@ fn test_sender_unverifiable_cases() {
     )];
     assert!(sender_unverifiable(&other_domain, "hdfcbank.net"));
 }
+
+/// 2026-12-08 scan: Jupiter mail before late November carried no DMARC
+/// clause, only a passing DKIM signature by jupiter.money itself (plus the
+/// mailer's own). That signature is aligned with the From domain, so the
+/// sender is verified; 13 Jupiter alerts had gone to review as unverified.
+#[test]
+fn an_aligned_dkim_pass_verifies_a_sender_without_a_dmarc_clause() {
+    let jupiter = vec![header(
+        "Authentication-Results",
+        "mx.google.com;       dkim=pass header.i=@jupiter.money header.s=nc2048 header.b=ov3QmtcY;       dkim=pass header.i=@env.etransmail.com header.s=fnc header.b=t62hfE9Y;       spf=pass (google.com: domain of 1-gmail.com@mail.jupiter.money designates 175.158.66.155 as permitted sender) smtp.mailfrom=1-gmail.com@mail.jupiter.money",
+    )];
+    assert!(!sender_unverifiable(&jupiter, "jupiter.money"));
+    // A subdomain sender signed by its organisation's domain is aligned too.
+    assert!(!sender_unverifiable(&jupiter, "alerts.jupiter.money"));
+
+    // Only a third-party mailer's signature passed: not the sender's.
+    let mailer_only = vec![header(
+        "Authentication-Results",
+        "mx.google.com; dkim=pass header.i=@env.etransmail.com; spf=pass smtp.mailfrom=x@mail.jupiter.money",
+    )];
+    assert!(sender_unverifiable(&mailer_only, "jupiter.money"));
+
+    // The sender's signature failed; a lookalike domain is not aligned.
+    let failed = vec![header(
+        "Authentication-Results",
+        "mx.google.com; dkim=fail header.i=@jupiter.money; dkim=pass header.i=@env.etransmail.com",
+    )];
+    assert!(sender_unverifiable(&failed, "jupiter.money"));
+    let lookalike = vec![header(
+        "Authentication-Results",
+        "mx.google.com; dkim=pass header.i=@evil-jupiter.money",
+    )];
+    assert!(sender_unverifiable(&lookalike, "jupiter.money"));
+}

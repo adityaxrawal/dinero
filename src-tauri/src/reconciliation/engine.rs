@@ -122,11 +122,67 @@ pub fn fetch_candidates(
     // reference ids agree, however close the score would be.
     let mut candidates = Vec::with_capacity(rows.len());
     for row in rows {
-        if !conflicts_with_same_source(conn, &row.id, obs)? {
+        if !conflicts_with_same_source(conn, &row.id, obs)?
+            || is_next_transfer_stage(conn, &row.id, row.best_event_time, obs)?
+        {
             candidates.push(to_canonical_candidate(row));
         }
     }
     Ok(candidates)
+}
+
+/// Whether `obs` is the other stage of the one bank transfer `canonical_id`
+/// already holds: banks mail "RTGS initiated" and then "completed" for one
+/// debit, often with the reference on one of them only, or on neither
+/// (2026-12-08 scan: HDFC ₹11,00,000, slice ₹10,50,000). An RTGS or NEFT
+/// alert of the same amount on the same account within a day, whose
+/// references do not disagree, joins a canonical holding exactly one alert of
+/// that rail. Everything else keeps review P1.
+fn is_next_transfer_stage(
+    conn: &Connection,
+    canonical_id: &str,
+    canonical_time: Option<chrono::NaiveDateTime>,
+    obs: &IncomingObservation,
+) -> Result<bool> {
+    let rail = match obs.channel.as_deref() {
+        Some(c @ ("rtgs" | "neft")) => c,
+        _ => return Ok(false),
+    };
+    let obs_time = chrono::NaiveDateTime::parse_from_str(&obs.event_time, "%Y-%m-%d %H:%M:%S").ok();
+    let within_a_day = match (canonical_time, obs_time) {
+        (Some(a), Some(b)) => (a - b).num_hours().abs() <= 24,
+        _ => false,
+    };
+    if obs.source_pipeline != "gmail_transaction" || !within_a_day {
+        return Ok(false);
+    }
+    let held: Vec<(Option<String>, Option<String>)> = {
+        let mut stmt = conn.prepare(
+            "SELECT channel, NULLIF(TRIM(reference_id), '') FROM transaction_observations
+             WHERE canonical_transaction_id = ?1 AND source_pipeline = ?2
+               AND id != ?3 AND is_deleted = 0",
+        )?;
+        let rows = stmt
+            .query_map(
+                rusqlite::params![canonical_id, obs.source_pipeline, obs.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    let [(channel, reference)] = held.as_slice() else {
+        return Ok(false);
+    };
+    let ours = obs
+        .reference_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    Ok(channel.as_deref() == Some(rail)
+        && match (reference.as_deref(), ours) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        })
 }
 
 fn conflicts_with_same_source(
@@ -494,6 +550,40 @@ pub fn reconcile(
             "Reconciliation decision completed"
         );
         return Ok(DecisionType::NewCanonical);
+    }
+
+    // The other stage of a bank transfer this canonical already holds: the
+    // rule is the evidence; the scorer has no merchant or reference to weigh.
+    let mut stages = Vec::new();
+    for c in &candidates {
+        let time = chrono::NaiveDateTime::parse_from_str(&c.event_time, "%Y-%m-%d %H:%M:%S").ok();
+        if is_next_transfer_stage(conn, &c.id, time, obs)? {
+            stages.push(c);
+        }
+    }
+    if let [stage] = stages.as_slice() {
+        crate::reconciliation::canonical::apply_match_precedence_and_link(
+            conn,
+            obs,
+            &stage.id,
+            stage.source_mix.as_deref(),
+        )?;
+        append_match_decision(
+            conn,
+            &obs.id,
+            Some(&stage.id),
+            1.0,
+            DecisionType::AutoMatchedScored,
+            None,
+        )?;
+        tracing::debug!(
+            observation_id = obs.id,
+            canonical_id = stage.id,
+            decision = "AutoMatchedScored",
+            reason = "transfer_stage",
+            "Reconciliation decision completed"
+        );
+        return Ok(DecisionType::AutoMatchedScored);
     }
 
     let scored = score_candidates(obs, &candidates);

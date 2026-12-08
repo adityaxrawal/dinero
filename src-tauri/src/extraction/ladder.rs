@@ -739,12 +739,18 @@ pub fn extract_instrument_signals(bank_name: &str, body: &str) -> InstrumentSign
         }
     }
 
-    let mut detected_user_vpa: Option<String> = None;
-    for cand in user_vpa_candidates {
-        if is_upi_vpa(&cand) && !cp_vpas.contains(&cand) {
-            detected_user_vpa = Some(cand);
-            break;
-        }
+    let mut detected_user_vpa: Option<String> = user_vpa_candidates
+        .iter()
+        .find(|cand| is_upi_vpa(cand) && !cp_vpas.contains(cand))
+        .cloned();
+    // Every payer VPA was also printed as the payee's: a payment to the
+    // user's own VPA (Jupiter prints it on both sides). The payer's VPA is
+    // still the instrument the money left.
+    if detected_user_vpa.is_none() && !is_credit {
+        let lower = body.to_lowercase();
+        detected_user_vpa = user_vpa_candidates
+            .into_iter()
+            .find(|cand| is_upi_vpa(cand) && lower.matches(cand.as_str()).count() >= 2);
     }
 
     if let Some(vpa_str) = detected_user_vpa {
