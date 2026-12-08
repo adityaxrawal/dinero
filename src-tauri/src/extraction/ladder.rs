@@ -146,7 +146,9 @@ impl ExtractionResult {
         let has_tx_fields = self.amount_minor.is_some()
             && self.currency.is_some()
             && self.direction.is_some()
-            && self.merchant_raw.is_some();
+            // A transfer names the other party's account or UPI ID, not a
+            // merchant; Gate 3 already accepts either.
+            && self.has_counterparty();
 
         let has_balance_update = self.balance_after.is_some();
 

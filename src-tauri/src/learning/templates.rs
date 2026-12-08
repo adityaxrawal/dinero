@@ -310,6 +310,11 @@ pub fn extract(conn: &Connection, bank: &str, body: &str) -> Result<Option<Extra
         r.extraction_method = "learned_template".to_string();
         r.parser_version = Some(t.id.clone());
         r.confidence_score = Some(wilson_lower(t.agreements, t.disagreements));
+        if r.merchant_raw.is_none() {
+            // Learned from emails with no merchant: the other party is read
+            // deterministically, as finalising the result would.
+            crate::extraction::counterparty::annotate(&mut r, body);
+        }
         if r.is_valid() {
             return Ok(Some(r));
         }
@@ -464,6 +469,52 @@ mod tests {
         assert!(crate::extraction::ladder::meets_confidence_floor(
             r.confidence_score
         ));
+    }
+
+    /// Phase 4 leftover: transfers to another account name no merchant; a
+    /// template learned from them books with the other party's account.
+    #[test]
+    fn a_template_learned_from_merchant_less_emails_books() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let mail = |amt: &str, acct: &str, day: u32| {
+            format!("Dear Customer, Rs.{amt} has been debited from your HDFC Bank account ending in 4691 to A/c XX{acct} on {day:02}-11-26. Ref 6301122334{day:02}.")
+        };
+        let answer = |amount: i64, acct: &str| ExtractionResult {
+            merchant_raw: None,
+            counterparty_account: Some(acct.into()),
+            ..result(amount, "unused")
+        };
+        let teach = [
+            ("450.00", 45_000, "5544"),
+            ("1,299.00", 129_900, "7711"),
+            ("80.00", 8_000, "2290"),
+        ];
+        for round in 0..2 {
+            for (i, (s, a, acct)) in teach.iter().enumerate() {
+                let day = (round * 10 + i + 1) as u32;
+                learn(
+                    &conn,
+                    "HDFC",
+                    &mail(s, acct, day),
+                    &answer(*a, acct),
+                    Some(&format!("o{round}{i}")),
+                    Source::Llm,
+                    None,
+                )
+                .unwrap();
+            }
+        }
+        let t = &store::live_templates(&conn, "HDFC").unwrap()[0];
+        assert_eq!(t.status, "active");
+        let r = extract(&conn, "HDFC", &mail("25,000.00", "8080", 21))
+            .unwrap()
+            .expect("active template reads it");
+        assert_eq!(r.amount_minor, Some(2_500_000));
+        assert!(r.is_valid(), "{r:?}");
+        assert!(r
+            .counterparty_account
+            .as_deref()
+            .is_some_and(|a| a.ends_with("8080")));
     }
 
     #[test]
