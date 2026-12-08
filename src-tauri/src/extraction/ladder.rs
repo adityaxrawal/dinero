@@ -1241,157 +1241,175 @@ impl ExtractionLayer for GenericRegexLayer {
     /// Recovers amount and date reliably; merchant far less so.
     fn extract<'a>(
         &'a self,
-        _pool: &'a Pool,
+        pool: &'a Pool,
         bank_name: &'a str,
         body: &'a str,
     ) -> BoxFuture<'a, Option<ExtractionResult>> {
         Box::pin(async move {
-            let mut result = ExtractionResult {
-                extraction_method: "generic_regex".to_string(),
-                ..Default::default()
+            let mut result = generic_extract(bank_name, body)?;
+            // U-12: a pattern with a proven record for this bank books.
+            let bank = bank_name.to_string();
+            let proven = match pool.get().await {
+                Ok(conn) => conn
+                    .interact(move |c| crate::learning::templates::generic_confidence(c, &bank))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(0.0),
+                Err(_) => 0.0,
             };
-
-            if let Some(span) = crate::extraction::money::primary_amount(body) {
-                result.amount_minor = Some(span.minor);
-                result.currency = Some(span.currency.to_string());
+            if proven > result.confidence_score.unwrap_or(0.0) {
+                result.confidence_score = Some(proven);
             }
-
-            let credit_re = GENERIC_CREDIT_DIRECTION_RE.get_or_init(|| {
-                let alternation = crate::extraction::lexicon::CREDIT_VERBS
-                    .iter()
-                    .chain(crate::extraction::lexicon::CREDIT_PHRASES)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("|");
-                Regex::new(&format!(r"(?i)\b(?:{alternation})\b")).unwrap()
-            });
-            let debit_re = GENERIC_DEBIT_DIRECTION_RE.get_or_init(|| {
-                let alternation = crate::extraction::lexicon::DEBIT_VERBS
-                    .iter()
-                    .chain(crate::extraction::lexicon::DEBIT_PHRASES)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("|");
-                Regex::new(&format!(r"(?i)\b(?:{alternation})\b")).unwrap()
-            });
-            let direction_from_explicit_verb;
-            let credit_match = credit_re.find(body);
-            let debit_match = debit_re.find(body);
-
-            match (credit_match, debit_match) {
-                (Some(c), Some(d)) => {
-                    if c.start() < d.start() {
-                        result.direction = Some("credit".to_string());
-                        direction_from_explicit_verb = true;
-                    } else {
-                        result.direction = Some("debit".to_string());
-                        direction_from_explicit_verb = true;
-                    }
-                }
-                (Some(_), None) => {
-                    result.direction = Some("credit".to_string());
-                    direction_from_explicit_verb = true;
-                }
-                (None, Some(_)) => {
-                    result.direction = Some("debit".to_string());
-                    direction_from_explicit_verb = true;
-                }
-                (None, None) => {
-                    direction_from_explicit_verb = false;
-                    if result.amount_minor.is_some() {
-                        result.direction = Some("debit".to_string());
-                    }
-                }
-            }
-
-            const MERCHANT_TERMINATOR: &str = r":?\s+([A-Za-z0-9\s*_&'./@-]{2,40}?)(?:\s+on\b|\s+via\b|\s+using\b|\s+with\b|\s+ref\b|\s+card\b|\s+date\b|\s+a/c\b|\s+branch\b|\s+upi\b|\s+is\b|\s+was\b|[,.\n\-]|$)";
-            let merchant_re_strict = GENERIC_MERCHANT_RE_STRICT.get_or_init(|| {
-                let alternation = crate::extraction::lexicon::MERCHANT_LABEL_STRICT.join("|");
-                Regex::new(&format!(r"(?i)\b(?:{alternation}){MERCHANT_TERMINATOR}")).unwrap()
-            });
-            let merchant_re = GENERIC_MERCHANT_RE.get_or_init(|| {
-                let alternation = crate::extraction::lexicon::MERCHANT_LABEL_AMBIGUOUS.join("|");
-                Regex::new(&format!(r"(?i)\b(?:{alternation}){MERCHANT_TERMINATOR}")).unwrap()
-            });
-            let mut merchant_matched_strict = false;
-            let mut merchant_value: Option<String> = None;
-            for caps in merchant_re_strict.captures_iter(body) {
-                if let Some(m) = caps.get(1) {
-                    let val = strip_account_lead(m.as_str().trim());
-                    if !val.is_empty() && !is_invalid_merchant(val, bank_name) {
-                        merchant_value = Some(val.to_string());
-                        merchant_matched_strict = true;
-                        break;
-                    }
-                }
-            }
-            if merchant_value.is_none() {
-                for caps in merchant_re.captures_iter(body) {
-                    if let Some(m) = caps.get(1) {
-                        let val = strip_account_lead(m.as_str().trim());
-                        if !val.is_empty() && !is_invalid_merchant(val, bank_name) {
-                            merchant_value = Some(val.to_string());
-                            break;
-                        }
-                    }
-                }
-            }
-            if merchant_value.is_none() {
-                merchant_value = vpa_merchant_fallback(body);
-            }
-            result.merchant_raw = merchant_value;
-
-            let date_re = GENERIC_DATE_RE.get_or_init(|| {
-                Regex::new(r"(?i)(\d{2}[-/]\d{2}[-/]\d{2,4}|\d{2}-[a-zA-Z]{3}-\d{2,4}|\d{2}\s+[a-zA-Z]{3},?\s+\d{2,4}|[a-zA-Z]{3}\s+\d{2},\s*\d{4})").unwrap()
-            });
-            // The first date-shaped span is not necessarily a parseable date
-            // ("99/99/9999"); keep looking rather than giving up on the message.
-            if let Some(parsed) = date_re
-                .captures_iter(body)
-                .filter_map(|c| c.get(1))
-                .find_map(|m| parse_date_generic(m.as_str()))
-            {
-                result.event_time = Some(parsed.timestamp);
-                result.event_time_ambiguous = parsed.ambiguous;
-                result.event_time_date_only = parsed.date_only;
-            }
-
-            let ref_re = GENERIC_REF_RE.get_or_init(|| Regex::new(r"\b(\d{12})\b").unwrap());
-            result.reference_id = ref_re
-                .captures(body)
-                .and_then(|c| c.get(1))
-                .map(|m| m.as_str().to_string());
-
-            let mut confidence = LAYER3_BASE_CONFIDENCE;
-            if result.amount_minor.is_some() && result.currency.is_some() {
-                confidence += LAYER3_AMOUNT_CURRENCY_BONUS;
-            }
-            if direction_from_explicit_verb {
-                confidence += LAYER3_EXPLICIT_DIRECTION_BONUS;
-            }
-            if result.merchant_raw.is_some() {
-                confidence += if merchant_matched_strict {
-                    LAYER3_STRICT_MERCHANT_BONUS
-                } else {
-                    LAYER3_AMBIGUOUS_MERCHANT_BONUS
-                };
-            }
-            if result.reference_id.is_some() {
-                confidence += LAYER3_REFERENCE_ID_BONUS;
-            }
-            result.confidence_score = Some(confidence.min(LAYER3_MAX_CONFIDENCE));
-
-            if result.is_valid() {
-                Some(result)
-            } else {
-                None
-            }
+            Some(result)
         })
     }
     /// Identifies results produced by the generic-regex layer.
     fn layer_name(&self) -> &'static str {
         "generic_regex"
     }
+}
+
+/// Layer 3's reading of an email, scored by its wording alone (at most 0.70,
+/// so it never books unproven). Also replayed against trusted results to
+/// build the per-bank record (U-12).
+pub(crate) fn generic_extract(bank_name: &str, body: &str) -> Option<ExtractionResult> {
+    let mut result = ExtractionResult {
+        extraction_method: "generic_regex".to_string(),
+        ..Default::default()
+    };
+
+    if let Some(span) = crate::extraction::money::primary_amount(body) {
+        result.amount_minor = Some(span.minor);
+        result.currency = Some(span.currency.to_string());
+    }
+
+    let credit_re = GENERIC_CREDIT_DIRECTION_RE.get_or_init(|| {
+        let alternation = crate::extraction::lexicon::CREDIT_VERBS
+            .iter()
+            .chain(crate::extraction::lexicon::CREDIT_PHRASES)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("|");
+        Regex::new(&format!(r"(?i)\b(?:{alternation})\b")).unwrap()
+    });
+    let debit_re = GENERIC_DEBIT_DIRECTION_RE.get_or_init(|| {
+        let alternation = crate::extraction::lexicon::DEBIT_VERBS
+            .iter()
+            .chain(crate::extraction::lexicon::DEBIT_PHRASES)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("|");
+        Regex::new(&format!(r"(?i)\b(?:{alternation})\b")).unwrap()
+    });
+    let direction_from_explicit_verb;
+    let credit_match = credit_re.find(body);
+    let debit_match = debit_re.find(body);
+
+    match (credit_match, debit_match) {
+        (Some(c), Some(d)) => {
+            if c.start() < d.start() {
+                result.direction = Some("credit".to_string());
+                direction_from_explicit_verb = true;
+            } else {
+                result.direction = Some("debit".to_string());
+                direction_from_explicit_verb = true;
+            }
+        }
+        (Some(_), None) => {
+            result.direction = Some("credit".to_string());
+            direction_from_explicit_verb = true;
+        }
+        (None, Some(_)) => {
+            result.direction = Some("debit".to_string());
+            direction_from_explicit_verb = true;
+        }
+        (None, None) => {
+            direction_from_explicit_verb = false;
+            if result.amount_minor.is_some() {
+                result.direction = Some("debit".to_string());
+            }
+        }
+    }
+
+    const MERCHANT_TERMINATOR: &str = r":?\s+([A-Za-z0-9\s*_&'./@-]{2,40}?)(?:\s+on\b|\s+via\b|\s+using\b|\s+with\b|\s+ref\b|\s+card\b|\s+date\b|\s+a/c\b|\s+branch\b|\s+upi\b|\s+is\b|\s+was\b|[,.\n\-]|$)";
+    let merchant_re_strict = GENERIC_MERCHANT_RE_STRICT.get_or_init(|| {
+        let alternation = crate::extraction::lexicon::MERCHANT_LABEL_STRICT.join("|");
+        Regex::new(&format!(r"(?i)\b(?:{alternation}){MERCHANT_TERMINATOR}")).unwrap()
+    });
+    let merchant_re = GENERIC_MERCHANT_RE.get_or_init(|| {
+        let alternation = crate::extraction::lexicon::MERCHANT_LABEL_AMBIGUOUS.join("|");
+        Regex::new(&format!(r"(?i)\b(?:{alternation}){MERCHANT_TERMINATOR}")).unwrap()
+    });
+    let mut merchant_matched_strict = false;
+    let mut merchant_value: Option<String> = None;
+    for caps in merchant_re_strict.captures_iter(body) {
+        if let Some(m) = caps.get(1) {
+            let val = strip_account_lead(m.as_str().trim());
+            if !val.is_empty() && !is_invalid_merchant(val, bank_name) {
+                merchant_value = Some(val.to_string());
+                merchant_matched_strict = true;
+                break;
+            }
+        }
+    }
+    if merchant_value.is_none() {
+        for caps in merchant_re.captures_iter(body) {
+            if let Some(m) = caps.get(1) {
+                let val = strip_account_lead(m.as_str().trim());
+                if !val.is_empty() && !is_invalid_merchant(val, bank_name) {
+                    merchant_value = Some(val.to_string());
+                    break;
+                }
+            }
+        }
+    }
+    if merchant_value.is_none() {
+        merchant_value = vpa_merchant_fallback(body);
+    }
+    result.merchant_raw = merchant_value;
+
+    let date_re = GENERIC_DATE_RE.get_or_init(|| {
+                Regex::new(r"(?i)(\d{2}[-/]\d{2}[-/]\d{2,4}|\d{2}-[a-zA-Z]{3}-\d{2,4}|\d{2}\s+[a-zA-Z]{3},?\s+\d{2,4}|[a-zA-Z]{3}\s+\d{2},\s*\d{4})").unwrap()
+            });
+    // The first date-shaped span is not necessarily a parseable date
+    // ("99/99/9999"); keep looking rather than giving up on the message.
+    if let Some(parsed) = date_re
+        .captures_iter(body)
+        .filter_map(|c| c.get(1))
+        .find_map(|m| parse_date_generic(m.as_str()))
+    {
+        result.event_time = Some(parsed.timestamp);
+        result.event_time_ambiguous = parsed.ambiguous;
+        result.event_time_date_only = parsed.date_only;
+    }
+
+    let ref_re = GENERIC_REF_RE.get_or_init(|| Regex::new(r"\b(\d{12})\b").unwrap());
+    result.reference_id = ref_re
+        .captures(body)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string());
+
+    let mut confidence = LAYER3_BASE_CONFIDENCE;
+    if result.amount_minor.is_some() && result.currency.is_some() {
+        confidence += LAYER3_AMOUNT_CURRENCY_BONUS;
+    }
+    if direction_from_explicit_verb {
+        confidence += LAYER3_EXPLICIT_DIRECTION_BONUS;
+    }
+    if result.merchant_raw.is_some() {
+        confidence += if merchant_matched_strict {
+            LAYER3_STRICT_MERCHANT_BONUS
+        } else {
+            LAYER3_AMBIGUOUS_MERCHANT_BONUS
+        };
+    }
+    if result.reference_id.is_some() {
+        confidence += LAYER3_REFERENCE_ID_BONUS;
+    }
+    result.confidence_score = Some(confidence.min(LAYER3_MAX_CONFIDENCE));
+
+    result.is_valid().then_some(result)
 }
 
 /// Canonicalises a currency token to an ISO code.

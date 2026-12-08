@@ -532,6 +532,18 @@ export const ENTITIES: EntityDef[] = [
     ],
   },
   {
+    id: 'generic_pattern_record',
+    name: 'generic_pattern_record',
+    group: 'ops',
+    description:
+      "The generic pattern's agreement record per bank (U-12); its confidence there is the Wilson lower bound.",
+    columns: [
+      { name: 'bank_name', type: 'TEXT', key: 'PK' },
+      { name: 'agreements', type: 'INTEGER' },
+      { name: 'disagreements', type: 'INTEGER' },
+    ],
+  },
+  {
     id: 'missed_transactions',
     name: 'missed_transactions',
     group: 'ops',

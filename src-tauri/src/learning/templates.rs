@@ -95,6 +95,9 @@ pub fn learn(
     // An independent result (the AI, the user) is evidence for the bundled
     // templates too: one that disagrees stops booking.
     record_seed_evidence(conn, bank, body, &labels)?;
+    if let Some(r) = crate::extraction::ladder::generic_extract(bank, body) {
+        record_generic(conn, bank, agrees(&r, &labels))?;
+    }
     let count = store::add_example(
         conn,
         &cluster,
@@ -141,6 +144,30 @@ fn record_seed_evidence(
         }
     }
     Ok(())
+}
+
+fn record_generic(conn: &Connection, bank: &str, agree: bool) -> Result<()> {
+    conn.execute(
+        "INSERT INTO generic_pattern_record (bank_name, agreements, disagreements)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(bank_name) DO UPDATE SET agreements = agreements + ?2,
+             disagreements = disagreements + ?3, updated_at = CURRENT_TIMESTAMP",
+        params![bank, agree as i64, (!agree) as i64],
+    )?;
+    Ok(())
+}
+
+/// The generic pattern's confidence for a bank: the Wilson lower bound of its
+/// record (U-12). No record, no confidence.
+pub fn generic_confidence(conn: &Connection, bank: &str) -> Result<f64> {
+    let record: Option<(i64, i64)> = conn
+        .query_row(
+            "SELECT agreements, disagreements FROM generic_pattern_record WHERE bank_name = ?1",
+            params![bank],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    Ok(record.map_or(0.0, |(a, d)| wilson_lower(a, d)))
 }
 
 /// Learns from a user's correction of a booked email transaction (F5.2c):
@@ -309,6 +336,60 @@ mod tests {
 
     fn email(amount: &str, merchant: &str, day: u32) -> String {
         format!("Dear Customer, Rs.{amount} has been debited from your HDFC Bank account ending in 4691 to {merchant} on {day:02}-11-26. UPI Ref 6301122334{day:02}. Not you? Call 18002586161.")
+    }
+
+    /// U-12: the generic pattern earns a per-bank record from trusted
+    /// results; three clean agreements reach the ledger floor.
+    #[test]
+    fn the_generic_pattern_books_for_a_bank_once_it_has_a_record() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let body = email("450.00", "RAMESH KUMAR", 1);
+        let generic = crate::extraction::ladder::generic_extract("Jupiter", &body).unwrap();
+        assert!(
+            generic.confidence_score.unwrap() < crate::extraction::ladder::MIN_LEDGER_CONFIDENCE
+        );
+        assert_eq!(generic_confidence(&conn, "Jupiter").unwrap(), 0.0);
+        let trusted = ExtractionResult {
+            masked_identifier: None,
+            instrument_type: None,
+            ..generic.clone()
+        };
+        for i in 0..3 {
+            learn(
+                &conn,
+                "Jupiter",
+                &body,
+                &trusted,
+                Some(&format!("o{i}")),
+                Source::Llm,
+                None,
+            )
+            .unwrap();
+        }
+        assert!(
+            generic_confidence(&conn, "Jupiter").unwrap()
+                >= crate::extraction::ladder::MIN_LEDGER_CONFIDENCE
+        );
+        assert_eq!(generic_confidence(&conn, "HDFC").unwrap(), 0.0, "per bank");
+        // One AI answer that disagrees pulls it back below the floor.
+        let other = ExtractionResult {
+            amount_minor: Some(1),
+            ..trusted
+        };
+        learn(
+            &conn,
+            "Jupiter",
+            &body,
+            &other,
+            Some("o9"),
+            Source::Llm,
+            None,
+        )
+        .unwrap();
+        assert!(
+            generic_confidence(&conn, "Jupiter").unwrap()
+                < crate::extraction::ladder::MIN_LEDGER_CONFIDENCE
+        );
     }
 
     #[test]
