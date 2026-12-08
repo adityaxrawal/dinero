@@ -22,6 +22,15 @@ const tauriMockInitScript = `
     return identifier;
   };
   
+  // @tauri-apps/api/event's unlisten() calls this; without it every unlisten
+  // threw and pages that re-subscribe never settled (U-26).
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+    unregisterListener: function(event, id) {
+      const list = window.__TAURI_LISTENERS__?.[event];
+      if (list) window.__TAURI_LISTENERS__[event] = list.filter((h) => h !== id);
+    },
+  };
+
   // State for mocks
   window.__MOCK_STATE__ = {
     tx_update_failure: false,
@@ -31,7 +40,7 @@ const tauriMockInitScript = `
     instrument_conflict: false,
     instrument_delete_tied: false,
     file_access_denied: false,
-    unprocessed_statements: { awaiting_password: [], pending_retry: [], failed: [] },
+    unprocessed_statements: { awaiting_password: [], awaiting_instrument: [], awaiting_review: [], pending_retry: [], failed: [] },
   };
 
   window.__TAURI_INTERNALS__.invoke = async function (cmd, args) {
@@ -384,7 +393,7 @@ const tauriMockInitScript = `
       // TASK-FE-012 fix: no mock existed -- the real TASK-STMT-010 3-bucket
       // backend had zero frontend call sites (and therefore no mock) until
       // this task built UnprocessedItemsQueue against it.
-      return window.__MOCK_STATE__.unprocessed_statements || { awaiting_password: [], pending_retry: [], failed: [] };
+      return { awaiting_password: [], awaiting_instrument: [], awaiting_review: [], pending_retry: [], failed: [], ...window.__MOCK_STATE__.unprocessed_statements };
     }
     if (cmd === 'statements_retry_unprocessed') {
       return { status: 'retry_queued', statement_id: args?.statementId };
@@ -561,6 +570,23 @@ const tauriMockInitScript = `
       return Math.floor(Math.random() * 1000000);
     }
     
+    // Commands added after this mock was written (U-26): their real shapes.
+    if (cmd === 'get_active_system_warnings' || cmd === 'get_active_background_tasks' || cmd === 'activity_list') {
+      return [];
+    }
+    if (cmd === 'pipeline_status') {
+      return { llm_pending_jobs: 0, llm_state: 'no_model' };
+    }
+    if (cmd === 'llm_get_hardware_info') {
+      return { ram_gb: 16, cpu_cores: 8, recommended_slots: 1, recommended_model_id: null, ram_override: false };
+    }
+    if (cmd === 'llm_set_parallel_slots' || cmd === 'plugin:event|unlisten') {
+      return null;
+    }
+    if (cmd === 'log_frontend_event' || cmd === 'log_renderer_error' || cmd.startsWith('plugin:notification|')) {
+      return null;
+    }
+
     // Default fallback
     console.warn('Unhandled mock command:', cmd);
     return {};

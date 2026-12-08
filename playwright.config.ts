@@ -41,6 +41,9 @@ export default defineConfig({
     // Locally, attach to a server the developer already has running instead of
     // starting a competing one; CI always gets a clean instance.
     reuseExistingServer: !process.env.CI,
+    // `npm run dev` rebuilds pdf_sidecar first, which takes over the default
+    // 60 s after a crate-wide change (U-26).
+    timeout: 180_000,
   },
   // Single browser target: the Tauri webview is Chromium-based, so testing
   // other engines would exercise behaviour the shipped app never encounters.
