@@ -41,7 +41,7 @@ const CLUSTER_TONES = {
     row: ROW_IDLE,
     badge: 'bg-amber-100 text-amber-800 border border-amber-200',
     meta: 'text-slate-600',
-    age: 'text-red-500 font-semibold',
+    age: 'text-red-700 font-semibold', // red-500 on champagne is 3.5:1; AA needs 4.5:1
     merchant: 'text-emerald-ink',
   },
 };

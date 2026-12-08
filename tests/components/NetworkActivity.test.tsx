@@ -8,15 +8,14 @@ vi.mock('@/lib/ipc', () => ({ API: { network: { getActivityList: vi.fn() } } }))
 const asMock = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 const getActivityList = () => asMock(API.network.getActivityList);
 
+// The backend's NetworkActivityEntry (commands/network.rs): occurred_at is a
+// naive UTC timestamp.
 const entry = (over = {}) => ({
   id: 'log1',
-  timestamp: '2026-01-15T10:00:00Z',
-  method: 'POST',
-  domain: 'gmail.googleapis.com',
-  url_redacted: 'https://gmail.googleapis.com/…/messages',
-  bytes_sent: 512,
-  bytes_received: 4096,
-  status_code: 200,
+  channel: 'gmail_api',
+  destination: 'gmail.googleapis.com',
+  bytes_transferred: 4608,
+  occurred_at: '2026-01-15T10:00:00',
   ...over,
 });
 
@@ -47,31 +46,28 @@ describe('NetworkActivity', () => {
     expect(await screen.findByText(/No outbound requests recorded yet/)).toBeTruthy();
   });
 
-  it('renders one row per recorded request', async () => {
-    getActivityList().mockResolvedValue([entry(), entry({ id: 'log2', method: 'GET' })]);
+  it('renders one row per recorded request, with the disclosed channel name', async () => {
+    getActivityList().mockResolvedValue([
+      entry(),
+      entry({ id: 'log2', channel: 'google_oauth', destination: 'oauth2.googleapis.com' }),
+    ]);
     render(<NetworkActivity />);
-    expect(await screen.findByText('POST')).toBeTruthy();
-    expect(screen.getByText('GET')).toBeTruthy();
-    expect(screen.getAllByText('gmail.googleapis.com')).toHaveLength(2);
+    expect(await screen.findByText('Gmail API')).toBeTruthy();
+    expect(screen.getByText('Google OAuth')).toBeTruthy();
+    expect(screen.getByText('oauth2.googleapis.com')).toBeTruthy();
+    expect(screen.getAllByText('4608')).toHaveLength(2);
   });
 
-  it('shows only the redacted URL', async () => {
-    getActivityList().mockResolvedValue([entry()]);
+  it('shows a readable time, never "Invalid Date"', async () => {
+    getActivityList().mockResolvedValue([entry(), entry({ id: 'log2', occurred_at: null })]);
     render(<NetworkActivity />);
-    expect(await screen.findByText('https://gmail.googleapis.com/…/messages')).toBeTruthy();
+    await screen.findAllByText('Gmail API');
+    expect(screen.queryByText('Invalid Date')).toBeNull();
+    expect(screen.getByText('-')).toBeTruthy();
   });
-
-  it.each(['bytes_sent', 'bytes_received', 'status_code'])(
-    'renders a dash for a missing %s',
-    async (field) => {
-      getActivityList().mockResolvedValue([entry({ [field]: null })]);
-      render(<NetworkActivity />);
-      expect(await screen.findByText('-')).toBeTruthy();
-    }
-  );
 
   it('renders a zero byte count rather than a dash', async () => {
-    getActivityList().mockResolvedValue([entry({ bytes_sent: 0 })]);
+    getActivityList().mockResolvedValue([entry({ bytes_transferred: 0 })]);
     render(<NetworkActivity />);
     expect(await screen.findByText('0')).toBeTruthy();
   });

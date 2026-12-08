@@ -390,7 +390,7 @@ const tauriMockInitScript = `
       // for a specific upload attempt (Doc 30's soft-fail, dismissable-toast
       // case), distinct from any other per-file failure.
       if (window.__MOCK_STATE__.file_access_denied) {
-        const results = files.map((f) => ({ status: 'error: File access denied', statement_id: null, filename: f.filename }));
+        const results = files.map((f) => ({ status: 'error: File access denied', error_code: 'access_denied', statement_id: null, filename: f.filename }));
         return { results };
       }
       const results = files.map((f) => ({ status: 'ok', statement_id: 'stmt_new_' + Math.random().toString(36).slice(2), filename: f.filename }));
@@ -576,7 +576,8 @@ const tauriMockInitScript = `
         window.__TAURI_LISTENERS__[event] = [];
       }
       window.__TAURI_LISTENERS__[event].push(handler);
-      return Math.floor(Math.random() * 1000000);
+      // The event id is the handler id, so unregisterListener removes it.
+      return handler;
     }
     
     // Commands added after this mock was written (U-26): their real shapes.

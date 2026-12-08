@@ -9,15 +9,30 @@ import { Activity, RefreshCcw } from 'lucide-react';
 import { API } from '../lib/ipc';
 import { OUTBOUND_CHANNEL_DISCLOSURE } from '../constants/privacy';
 
+/** The backend's NetworkActivityEntry (commands/network.rs). */
 interface NetworkLogEntry {
   id: string;
-  timestamp: string;
-  method: string;
-  domain: string;
-  url_redacted: string;
-  bytes_sent: number | null;
-  bytes_received: number | null;
-  status_code: number | null;
+  channel: string;
+  destination: string;
+  bytes_transferred: number;
+  /** Naive UTC timestamp. */
+  occurred_at: string | null;
+}
+
+/** Channel ids named as the privacy disclosure names them. */
+const CHANNEL_LABELS: Record<string, string> = {
+  gmail_api: 'Gmail API',
+  google_oauth: 'Google OAuth',
+  licensing_backend: 'Licensing Backend',
+  github_releases: 'GitHub Releases',
+  huggingface: 'Hugging Face',
+};
+
+function formatTime(occurredAt: string | null): string {
+  if (!occurredAt) return '-';
+  const utc = /[zZ]|[+-]\d\d:?\d\d$/.test(occurredAt) ? occurredAt : `${occurredAt}Z`;
+  const date = new Date(utc);
+  return Number.isNaN(date.getTime()) ? occurredAt : date.toLocaleString();
 }
 
 /** Displays the outbound network activity log. */
@@ -86,13 +101,10 @@ export default function NetworkActivity() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-emerald-ink/10 text-[11px] font-bold uppercase tracking-wider text-emerald-ink/85">
-                <th className="p-3">Timestamp</th>
-                <th className="p-3">Method</th>
-                <th className="p-3">Domain</th>
-                <th className="p-3">URL (Redacted)</th>
-                <th className="p-3">Sent (B)</th>
-                <th className="p-3">Recv (B)</th>
-                <th className="p-3">Status</th>
+                <th className="p-3">Time</th>
+                <th className="p-3">Channel</th>
+                <th className="p-3">Destination</th>
+                <th className="p-3">Bytes</th>
               </tr>
             </thead>
             <tbody>
@@ -102,24 +114,16 @@ export default function NetworkActivity() {
                   className="border-b border-emerald-ink/10 last:border-0 hover:bg-emerald-ink/5"
                 >
                   <td className="p-3 text-[12px] font-medium text-emerald-ink/80">
-                    {new Date(log.timestamp).toLocaleString()}
-                  </td>
-                  <td className="p-3 text-[12px] font-bold text-emerald-ink">{log.method}</td>
-                  <td className="p-3 text-[12px] font-medium text-emerald-ink/80">{log.domain}</td>
-                  <td
-                    className="p-3 text-[12px] font-mono text-emerald-ink/85 truncate max-w-[200px]"
-                    title={log.url_redacted}
-                  >
-                    {log.url_redacted}
-                  </td>
-                  <td className="p-3 text-[12px] font-mono text-emerald-ink/80">
-                    {log.bytes_sent ?? '-'}
-                  </td>
-                  <td className="p-3 text-[12px] font-mono text-emerald-ink/80">
-                    {log.bytes_received ?? '-'}
+                    {formatTime(log.occurred_at)}
                   </td>
                   <td className="p-3 text-[12px] font-bold text-emerald-ink">
-                    {log.status_code ?? '-'}
+                    {CHANNEL_LABELS[log.channel] ?? log.channel}
+                  </td>
+                  <td className="p-3 text-[12px] font-medium text-emerald-ink/80">
+                    {log.destination}
+                  </td>
+                  <td className="p-3 text-[12px] font-mono text-emerald-ink/80">
+                    {log.bytes_transferred}
                   </td>
                 </tr>
               ))}
