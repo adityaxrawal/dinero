@@ -121,7 +121,7 @@ export type ArchNodeData = Record<string, unknown> & {
 
 export type ArchFlowNode = Node<ArchNodeData, 'arch'>;
 
-export const ArchNode = memo(function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
+const ArchNode = memo(function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
   const component = data.component;
   const layer = LAYER_DISPLAY_BY_ID[component.layer];
   const code = nodeCode(component.id);
@@ -203,7 +203,7 @@ export type BandNodeData = Record<string, unknown> & {
 
 export type BandFlowNode = Node<BandNodeData, 'band'>;
 
-export const BandNode = memo(function BandNode({ data }: NodeProps<BandFlowNode>) {
+const BandNode = memo(function BandNode({ data }: NodeProps<BandFlowNode>) {
   return (
     <div
       className={cn('archx-band', data.trust === 'external' && 'untrusted')}
@@ -217,7 +217,7 @@ export const BandNode = memo(function BandNode({ data }: NodeProps<BandFlowNode>
 });
 
 /** Band title plate — rendered as a separate node above the edges. */
-export const BandLabelNode = memo(function BandLabelNode({ data }: NodeProps<BandFlowNode>) {
+const BandLabelNode = memo(function BandLabelNode({ data }: NodeProps<BandFlowNode>) {
   return (
     <div className="archx-band-label" style={{ ['--bc' as string]: data.color }} aria-hidden>
       <div className="archx-band-title">
@@ -243,7 +243,7 @@ export type EntityNodeData = Record<string, unknown> & {
 
 export type EntityFlowNode = Node<EntityNodeData, 'entity'>;
 
-export const EntityNode = memo(function EntityNode({ data, selected }: NodeProps<EntityFlowNode>) {
+const EntityNode = memo(function EntityNode({ data, selected }: NodeProps<EntityFlowNode>) {
   const isSel = data.selected ?? selected;
   return (
     <div
@@ -322,7 +322,7 @@ export type StateNodeData = Record<string, unknown> & {
 
 export type StateFlowNode = Node<StateNodeData, 'state'>;
 
-export const StateNode = memo(function StateNode({ data, selected }: NodeProps<StateFlowNode>) {
+const StateNode = memo(function StateNode({ data, selected }: NodeProps<StateFlowNode>) {
   const isSel = data.selected ?? selected;
   if (data.kind === 'start') {
     return (
@@ -411,7 +411,7 @@ export const StateNode = memo(function StateNode({ data, selected }: NodeProps<S
 
 /* ─────────────────────────── DFD stage node ─────────────────────────── */
 
-export type StageNodeData = Record<string, unknown> & {
+type StageNodeData = Record<string, unknown> & {
   label: string;
   sublabel?: string;
   color: string;
@@ -422,9 +422,9 @@ export type StageNodeData = Record<string, unknown> & {
   onSelect?: (id: string) => void;
 };
 
-export type StageFlowNode = Node<StageNodeData, 'stage'>;
+type StageFlowNode = Node<StageNodeData, 'stage'>;
 
-export const StageNode = memo(function StageNode({ data, selected }: NodeProps<StageFlowNode>) {
+const StageNode = memo(function StageNode({ data, selected }: NodeProps<StageFlowNode>) {
   const shape = data.shape ?? 'process';
   const isSel = data.selected ?? selected;
   return (
@@ -545,7 +545,7 @@ function CardGlyph({
   );
 }
 
-export type ArchEdgeData = Record<string, unknown> & {
+type ArchEdgeData = Record<string, unknown> & {
   kind: RelationKind;
   edgeLabel: string;
   endpoints?: { source: CardEnd; target: CardEnd };
@@ -559,9 +559,9 @@ export type ArchEdgeData = Record<string, unknown> & {
   onHover?: (on: boolean) => void;
 };
 
-export type ArchFlowEdge = EdgeProps & { data?: ArchEdgeData };
+type ArchFlowEdge = EdgeProps & { data?: ArchEdgeData };
 
-export const ArchEdge = memo(function ArchEdge({
+const ArchEdge = memo(function ArchEdge({
   id,
   sourceX,
   sourceY,

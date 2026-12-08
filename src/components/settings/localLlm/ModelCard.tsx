@@ -5,7 +5,8 @@ import { CheckCircle, Download, Loader2, Server, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { LlmModelInfo } from '@/lib/ipc';
-import { downloadDetail, downloadPercent, type LlmDownloadProgress } from './format';
+import { downloadPercent } from '@/hooks/useModelDownload';
+import { downloadDetail, type LlmDownloadProgress } from './format';
 import type { useLlmModels } from './useLlmModels';
 
 type Models = ReturnType<typeof useLlmModels>;

@@ -5,7 +5,7 @@ import { Ban, RefreshCw, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 /** Shown when an entry has no stored email to re-check. */
-export const NO_EMAIL_TO_RECHECK =
+const NO_EMAIL_TO_RECHECK =
   'No stored email to re-check: this entry came from a statement or the reconciliation engine.';
 
 /** Re-check, resolve and dismiss actions. */

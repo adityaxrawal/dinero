@@ -20,7 +20,7 @@ function errorText(error: unknown): string {
  * format, instead of a bare "Incorrect password" (current-issues #4). Generic
  * guidance only; nothing about the user is guessed.
  */
-export function wrongPasswordMessage(name: string | null | undefined): string {
+function wrongPasswordMessage(name: string | null | undefined): string {
   const file = name ? `"${name}"` : 'this statement';
   return `That password didn't open ${file}. The bank's email or website usually says what it is made of (often part of your name with your date of birth, or digits of your card or account number).`;
 }

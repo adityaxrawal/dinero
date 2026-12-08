@@ -106,7 +106,3 @@ export const LAYERS: LayerDef[] = [
     order: 12,
   },
 ];
-
-export const LAYER_BY_ID: Record<string, LayerDef> = Object.fromEntries(
-  LAYERS.map((l) => [l.id, l])
-);

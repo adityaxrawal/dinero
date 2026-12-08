@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { API } from '@/lib/ipc';
 import { getErrorMessage } from '@/lib/errorMapping';
 
-export const MIN_BACKUP_PASSWORD_LENGTH = 8;
+const MIN_BACKUP_PASSWORD_LENGTH = 8;
 const FILE_FILTERS = [{ name: 'Dinero backup', extensions: ['dinero'] }];
 
 /** Portable backup export and restore. */

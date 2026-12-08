@@ -15,47 +15,6 @@
  */
 import { COUNTS, RELEASE_COMMANDS } from './counts';
 
-/**
- * UI theme tokens — the application's global design system (App.css "Global
- * Design System v2": Emerald Ink #064E3B + Champagne #F8E7C9, Inter). Both the
- * in-app explorer and the standalone document resolve their chrome colours
- * from these values, so the two surfaces render identically.
- */
-export const THEME = {
-  bg: '#f8e7c9', // --bg-canvas
-  surface: '#ecddb0', // --bg-surface
-  card: '#F3EBDD', // --bg-card
-  cardHover: '#e8dbc8', // --bg-card-hover
-  panel: '#F3EBDD', // --bg-panel
-  ink: '#064e3b', // --emerald-ink
-  inkHover: '#053d2f', // --emerald-ink-hover
-  inkLight: '#0a6e53', // --emerald-ink-light
-  inkSubtle: 'rgba(6, 78, 59, 0.07)', // --emerald-ink-subtle
-  inkSubtleHover: 'rgba(6, 78, 59, 0.12)',
-  text: '#0d2b22', // --text-primary
-  text2: '#3d5a50', // --text-secondary
-  text3: '#4a655c', // darker than --text-muted for WCAG AA small text
-  border: '#d9c8a8', // --border-color
-  borderStrong: '#c4ae88', // --border-strong
-  borderSubtle: 'rgba(6, 78, 59, 0.08)', // --border-subtle
-  champagne: '#f8e7c9',
-  champagneDark: '#f0d4a8',
-  champagneDeeper: '#e8c888',
-  warning: '#f59e0b',
-  warningBg: 'rgba(245, 158, 11, 0.1)',
-  danger: '#ef4444',
-  success: '#10b981',
-} as const;
-
-/**
- * Typography — the application's global family (Inter, per tailwind.config
- * `fontFamily.sans` and App.css). The explorer inherits it everywhere; the
- * standalone document links the same family with identical fallbacks.
- */
-export const FONTS = {
-  sans: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-} as const;
-
 /** Per-layer display: id, name, tech strapline and accent colour. */
 export interface LayerDisplay {
   id: string;
@@ -277,13 +236,6 @@ export function analysisSegments(text: string): { kind: 'text' | 'b' | 'code'; t
           : { kind: 'text' as const, text: part }
     );
 }
-
-export const STAT_DEFS = [
-  { key: 'components', label: 'Components' },
-  { key: 'connections', label: 'Connections' },
-  { key: 'layers', label: 'Layers' },
-  { key: 'steps', label: 'Workflow steps' },
-] as const;
 
 /**
  * Short display code shown at the top of a node card (`N4 · external`).

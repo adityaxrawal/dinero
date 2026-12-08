@@ -17,7 +17,7 @@ import { verifyLicenseJwt } from './jwt';
  * so a device that was offline past its token's lifetime can still validate.
  */
 /** Whether requests without a device token are still accepted (rollout only). */
-export function legacyNoProofAllowed(now: Date = new Date()): boolean {
+function legacyNoProofAllowed(now: Date = new Date()): boolean {
   const until = Date.parse(process.env.LEGACY_NO_PROOF_UNTIL ?? '');
   return Number.isFinite(until) && now.getTime() < until;
 }

@@ -645,6 +645,3 @@ export const CONNECTIONS: ConnectionDef[] = [
 ];
 
 /** Helper: map component id → all connections touching it. */
-export function connectionsFor(componentId: string): ConnectionDef[] {
-  return CONNECTIONS.filter((c) => c.from === componentId || c.to === componentId);
-}

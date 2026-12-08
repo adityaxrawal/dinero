@@ -659,7 +659,3 @@ function normalise(w: WorkflowDef): WorkflowDef {
 }
 
 export const WORKFLOWS: WorkflowDef[] = AUTHORED.map(normalise);
-
-export const WORKFLOW_BY_ID: Record<string, WorkflowDef> = Object.fromEntries(
-  WORKFLOWS.map((w) => [w.id, w])
-);

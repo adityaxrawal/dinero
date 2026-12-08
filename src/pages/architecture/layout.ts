@@ -23,6 +23,7 @@ import {
 import type { ComponentDef, ConnectionDef, LayerId } from './data';
 import { MODEL, LAYERS, LAYER_DISPLAY_BY_ID } from './data';
 
+// fallow-ignore-next-line unused-export -- used by scripts/generate-architecture-doc.ts (git-ignored, so fallow cannot see it)
 export const BAND_ORDER = SHARED_BAND_ORDER as LayerId[];
 
 const LAYER_BY_ID = Object.fromEntries(LAYERS.map((l) => [l.id, l]));
@@ -204,6 +205,7 @@ function roundedPath(pts: [number, number][], r = 5): string {
  * label is placed on a horizontal run (which lies in a gap) avoiding cards and
  * earlier labels.
  */
+// fallow-ignore-next-line unused-export -- used by scripts/generate-architecture-doc.ts (git-ignored, so fallow cannot see it)
 export function routeSystemEdges(
   connections: ConnectionDef[],
   nodes: (ArchFlowNode | BandFlowNode)[],

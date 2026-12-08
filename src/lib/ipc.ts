@@ -91,7 +91,7 @@ interface UpcomingBill {
 }
 
 /** A JSON object whose shape the caller inspects itself (raw debug views). */
-export type JsonRow = Record<string, unknown>;
+type JsonRow = Record<string, unknown>;
 
 export interface CategorySpend {
   category_id: string;
@@ -331,7 +331,7 @@ export interface ActivityEntry {
   created_at: string | null;
 }
 
-export interface SkippedEmail {
+interface SkippedEmail {
   message_id: string;
   sender_domain: string | null;
   bank_name: string | null;
@@ -344,7 +344,7 @@ export interface SkippedEmail {
   preview: { amount_minor: number; currency: string; direction: 'debit' | 'credit' } | null;
 }
 
-export interface InstrumentRule {
+interface InstrumentRule {
   id: string;
   issuer_name: string;
   instrument_type: string;
@@ -483,7 +483,7 @@ export interface TransactionListFilters {
   counterparty_kind?: string;
 }
 
-export interface StatementRecord {
+interface StatementRecord {
   id: string;
   date: string;
   file_name: string;
@@ -517,7 +517,7 @@ export interface ClusterMember {
 }
 
 /** Outcome of a duplicate-check decision (typed, Phase 2 2.1). */
-export interface ClusterResolution {
+interface ClusterResolution {
   decision: 'matched' | 'kept_separate' | 'deferred';
   transaction_id: string | null;
 }
@@ -1447,7 +1447,7 @@ export interface ConsentEventRecord {
 }
 
 /** Onboarding progress, stored in the database (review P4). */
-export interface OnboardingStatus {
+interface OnboardingStatus {
   onboarded: boolean;
   network_consent: boolean;
 }
@@ -1455,7 +1455,7 @@ export interface OnboardingStatus {
 /** Whether the local AI can run: ready, no model downloaded, or not enough RAM. */
 export type LlmState = 'ready' | 'no_model' | 'ineligible';
 
-export interface ScanStatusResponse {
+interface ScanStatusResponse {
   status: string;
   processed: number;
   total: number;

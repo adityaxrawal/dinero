@@ -91,12 +91,3 @@ export function downloadDetail(progress: LlmDownloadProgress): string {
     ...(eta ? [`~${eta} left`] : []),
   ].join(' · ');
 }
-
-/**
- * Percentage complete, or null when the total size is not yet known.
- *
- * Null lets the caller render an indeterminate bar rather than a stalled zero.
- */
-export function downloadPercent(progress: LlmDownloadProgress): number | null {
-  return progress.total_bytes ? (progress.bytes_downloaded / progress.total_bytes) * 100 : null;
-}

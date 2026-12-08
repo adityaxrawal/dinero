@@ -46,24 +46,15 @@ export function danglingComponentIds(): string[] {
 }
 
 export * from './types';
-export { LAYERS, LAYER_BY_ID } from './layers';
-export { COMPONENTS } from './components';
-export { CONNECTIONS, connectionsFor } from './connections';
-export { WORKFLOWS, WORKFLOW_BY_ID } from './workflows';
-export { ENTITIES, ENTITY_RELATIONS } from './database';
-export { STATE_MACHINES } from './stateMachines';
+export { LAYERS } from './layers';
 export {
   STAGES,
   PATHS,
   EDGES,
   DF_COLORS,
-  type Stage,
   type StageId,
-  type FlowEdge,
 } from './dataflow';
 export {
-  THEME,
-  FONTS,
   LAYER_DISPLAY,
   LAYER_DISPLAY_BY_ID,
   EDGE_KIND_DISPLAY,
@@ -71,10 +62,8 @@ export {
   INVARIANTS,
   ANALYSIS,
   analysisSegments,
-  STAT_DEFS,
   nodeCode,
   nodeKindLabel,
-  type LayerDisplay,
   NODE_W,
   NODE_H,
   BAND_PAD_TOP,
