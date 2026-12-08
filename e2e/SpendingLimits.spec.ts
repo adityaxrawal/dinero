@@ -8,42 +8,30 @@ test.describe('Spending Limits - Rigorous Verification', () => {
   });
 
   test('should validate input bounds and prevent saving invalid state', async ({ page }) => {
-    const input = page
-      .locator('input#global-limit')
-      .or(page.locator('input[aria-label*="Global monthly spending limit"]'));
-    if (!(await input.isVisible())) test.skip();
+    // U-26: /spending-limits opens Settings > Budgets.
+    const input = page.locator('input#global-limit');
+    await expect(input).toBeVisible();
 
     // Fill negative number
     await input.fill('-1000');
 
-    const saveBtn = page
-      .locator('button:has-text("Save Changes")')
-      .or(page.locator('button[aria-label="Save spending limits"]'));
+    const saveBtn = page.getByRole('button', { name: /Save Changes/ });
     await saveBtn.click();
+    await expect(page.getByText('Invalid limit').first()).toBeVisible();
 
-    // Ensure form didn't save invalid state (HTML5 validation should show up or Zod)
-    await expect(
-      page
-        .locator('text="Invalid limit"')
-        .or(page.locator('text="must be positive"').or(page.locator('[role="alert"]')))
-    ).toBeVisible();
-
-    // Test extremely large numbers (overflow)
+    // Overflow is refused too.
     await input.fill('99999999999999999');
     await saveBtn.click();
-    // Assuming backend max size validation kicks in or UI truncates
-    await expect(page.locator('[role="alert"]').or(page.locator('text="Too large"'))).toBeVisible();
+    await expect(page.getByText('Too large').first()).toBeVisible();
   });
 
   test('should correctly reflect boolean state for threshold toggles', async ({ page }) => {
-    const btn80 = page.locator('button[role="switch"][aria-label*="80%"]');
-    if (!(await btn80.isVisible())) test.skip();
-
-    const initialState = await btn80.getAttribute('aria-checked');
+    // A toggle button; aria-pressed carries its state.
+    const btn80 = page.getByRole('button', { name: /^80%/ });
+    await expect(btn80).toBeVisible();
+    const initialState = await btn80.getAttribute('aria-pressed');
     await btn80.click();
-    const newState = await btn80.getAttribute('aria-checked');
-
-    expect(initialState).not.toBe(newState);
+    await expect(btn80).toHaveAttribute('aria-pressed', initialState === 'true' ? 'false' : 'true');
   });
 
   test('should display in-app notification on alert_threshold_crossed Tauri event dynamically', async ({

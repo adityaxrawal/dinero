@@ -83,13 +83,9 @@ test.describe('Accessibility Compliance - Rigorous Verification', () => {
     // page, not a focus-trapping dialog, so no focus-trap assertion applies
     // here anymore). Full a11y coverage of that page's real content is
     // TASK-FE-010's job once it replaces the current minimal placeholder.
-    await page.goto('/#/transactions');
-    await page.waitForSelector('tbody tr', { timeout: 10000 }).catch(() => {});
-    const firstRow = page.locator('tbody tr').first();
-    if (!(await firstRow.isVisible())) test.skip();
-
-    await firstRow.click();
-    await expect(page).toHaveURL(/\/transactions\/.+/);
+    // U-26: the full detail page, opened directly.
+    await page.goto('/#/transactions/tx_1');
+    await expect(page.locator('#merchant-name')).toBeVisible();
 
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])

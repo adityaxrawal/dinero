@@ -77,6 +77,7 @@ export function InstrumentSelect({
         <Select value={instrumentId} onValueChange={handleValueChange}>
           <SelectTrigger
             hideChevron
+            aria-label={`Payment instrument: ${getInstrumentTitle(selectedInstrument)}`}
             className="border-none bg-transparent h-auto p-0 shadow-none hover:bg-transparent focus:ring-0 focus:outline-none data-[state=open]:ring-0 justify-end group font-normal text-right cursor-pointer"
           >
             <div className="flex flex-col items-end text-right">

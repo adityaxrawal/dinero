@@ -23,6 +23,7 @@ export function ThresholdToggle({
     <button
       type="button"
       onClick={onToggle}
+      aria-pressed={isActive}
       className={cn(
         'relative flex flex-col items-center px-6 py-5 rounded-xl text-[13px] transition-all duration-200 outline-none',
         'min-w-[120px] border',

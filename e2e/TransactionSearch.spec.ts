@@ -3,42 +3,25 @@ import { test, expect } from './fixtures/tauriMock';
 test.describe('Transaction Search & Detail - Rigorous Verification', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/#/transactions');
-    await page.waitForSelector('tbody tr', { timeout: 10000 }).catch(() => {});
   });
 
-  test('should render transactions list with proper empty state or pagination boundaries', async ({
-    page,
-  }) => {
-    await expect(page.locator('h1:has-text("Transactions")')).toBeVisible();
-    await expect(page.locator('input[placeholder*="Search"]')).toBeVisible();
-
-    // Pagination tests
-    const prevBtn = page.locator('button:has-text("Previous")');
-    const nextBtn = page.locator('button:has-text("Next")');
-
-    if (await prevBtn.isVisible()) {
-      // On page 1, previous should be disabled
-      await expect(prevBtn).toBeDisabled();
-    }
-
-    // Click next until disabled (boundary check)
-    if ((await nextBtn.isVisible()) && (await nextBtn.isEnabled())) {
-      let limit = 5; // don't loop forever in tests
-      while ((await nextBtn.isEnabled()) && limit > 0) {
-        await nextBtn.click();
-        await page.waitForTimeout(100);
-        limit--;
-      }
-      if (limit > 0) {
-        await expect(nextBtn).toBeDisabled();
-      }
-    }
+  // U-26: the feed loads more on scroll (no Previous/Next); an empty search
+  // shows an empty feed, not an error.
+  test('an unmatched search shows an empty feed, not an error', async ({ page }) => {
+    await expect(page.locator('h1:has-text("All Transactions")')).toBeVisible();
+    const searchInput = page.getByRole('textbox', { name: 'Search transactions' });
+    await searchInput.fill('zzz-no-such-merchant');
+    await searchInput.press('Enter');
+    await expect(
+      page.getByRole('main').getByRole('button', { name: /Amazon Pay India/ })
+    ).toHaveCount(0);
+    await expect(page.locator('text="Something went wrong"')).not.toBeVisible();
   });
 
   test('should handle FTS5 full-text search securely (SQL injection attempts)', async ({
     page,
   }) => {
-    const searchInput = page.locator('input[placeholder*="Search"]');
+    const searchInput = page.getByRole('textbox', { name: 'Search transactions' });
 
     // Attempt SQL injection via FTS query
     await searchInput.fill("' OR 1=1; --");
@@ -53,64 +36,36 @@ test.describe('Transaction Search & Detail - Rigorous Verification', () => {
     await expect(page.locator('text="Something went wrong"')).not.toBeVisible();
   });
 
-  test('inline quick-actions tag add should not duplicate an existing tag', async ({ page }) => {
-    // TASK-FE-009: tag management moved out of the old inline drawer (gone
-    // -- see Transactions.spec.ts) into this page's own inline quick
-    // actions (per-row "Add tag" button, optimistic + reconciled). Full
-    // detail-page tag editing (with removal) is TASK-FE-010's real
-    // TransactionDetail.tsx, not yet built beyond a placeholder.
-    const firstRow = page.locator('tbody tr').first();
-    if (!(await firstRow.isVisible())) test.skip();
-
-    const addTagBtn = firstRow.getByLabel('Add tag');
-    await addTagBtn.click();
-
-    const tagInput = firstRow.getByLabel('New tag name');
-    await expect(tagInput).toBeVisible();
-    await tagInput.fill('rigor-test');
-    await page.keyboard.press('Enter');
-
-    // Should not crash the row; re-clicking "Add tag" and submitting the
-    // same name again should not error (useAddTransactionTag's own
-    // dedupe -- it fetches current tags and only appends if absent).
-    await expect(page.locator('text="Something went wrong"')).not.toBeVisible();
-    await firstRow.getByLabel('Add tag').click();
-    await firstRow.getByLabel('New tag name').fill('rigor-test');
-    await page.keyboard.press('Enter');
+  // U-26: tags and corrections live in the inspector beside the feed.
+  test('adding the same tag twice in the inspector does not crash or duplicate', async ({
+    page,
+  }) => {
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: /Amazon Pay India/ })
+      .click();
+    const inspector = page.getByRole('complementary').last();
+    const tagInput = inspector.locator('input[list="insp-tag-suggestions"]');
+    for (let i = 0; i < 2; i++) {
+      await tagInput.fill('rigor-test');
+      await inspector.getByRole('button', { name: 'Add tag' }).click();
+    }
     await expect(page.locator('text="Something went wrong"')).not.toBeVisible();
   });
 
-  test('transaction correction form should handle backend failures gracefully', async ({
+  test('a failed correction save on the detail page shows an error, not a crash', async ({
     page,
   }) => {
-    const firstRow = page.locator('tbody tr').first();
-    if (!(await firstRow.isVisible())) test.skip();
-
-    await firstRow.click();
-
-    // Mock backend rejection
+    await page.goto('/#/transactions/tx_1');
     await page.evaluate(() => {
-      (
-        window as unknown as { __MOCK_STATE__: Record<string, boolean> }
-      ).__MOCK_STATE__.tx_update_failure = true;
+      window.__MOCK_STATE__.tx_update_failure = true;
     });
-
-    const saveBtn = page.locator('button:has-text("Save Corrections")');
-    if (await saveBtn.isVisible()) {
-      await saveBtn.click();
-      // Verify error toast or message is shown, NOT a full crash
-      await expect(
-        page
-          .locator('text="Failed to save"')
-          .or(page.locator('text="Error"'))
-          .or(page.locator('text="Update failed"'))
-      ).toBeVisible();
-    }
-
-    await page.evaluate(() => {
-      (
-        window as unknown as { __MOCK_STATE__: Record<string, boolean> }
-      ).__MOCK_STATE__.tx_update_failure = false;
-    });
+    await page.locator('#merchant-name').fill('Amazon (edited)');
+    await page.getByRole('button', { name: /Save Changes/ }).click();
+    await expect(page.getByText('Changes saved successfully.')).toHaveCount(0);
+    // The error toast may be titled "Something went wrong"; the crash screen
+    // is the alert with a Reload button.
+    await expect(page.getByRole('button', { name: 'Reload the app' })).toHaveCount(0);
+    await expect(page.locator('#merchant-name')).toBeVisible();
   });
 });

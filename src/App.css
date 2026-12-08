@@ -31,7 +31,8 @@
     --secondary: 36 40% 85%;
     --secondary-foreground: 160 84% 12%;
     --muted: 36 28% 84%;
-    --muted-foreground: 160 18% 38%;
+    /* 35%: 5.0:1 on champagne (#f8e7c9); 38% was 4.39:1, under WCAG AA. */
+    --muted-foreground: 160 18% 35%;
     --accent: 36 38% 83%;
     --accent-foreground: 160 84% 12%;
     --destructive: 0 84% 60%;
