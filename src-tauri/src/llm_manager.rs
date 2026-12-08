@@ -84,7 +84,7 @@ pub fn get_available_models() -> Vec<LlmModelInfo> {
             name: "Qwen3.6-27B (Dense)".to_string(),
             tag: "qwen3.6:27b".to_string(),
             tier: 3,
-            min_ram_gb: 16.0,
+            min_ram_gb: 24.0, // a 16.8 GB file cannot load on a 16 GB Mac,
             approx_size_gb: 15.0,
             rationale: "Strong alternative/cross-check to Gemma 12B. Dense architecture means it is consistent and predictable for narrow extraction tasks.".to_string(),
             gguf_url: "https://huggingface.co/unsloth/Qwen3.6-27B-GGUF/resolve/main/Qwen3.6-27B-Q4_K_M.gguf?download=true".to_string(),

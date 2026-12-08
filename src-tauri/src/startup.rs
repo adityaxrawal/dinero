@@ -158,13 +158,17 @@ pub fn compute_recommended_slots(ram_gb: f64, cpu_cores: usize, model_size_gb: f
     max_safe_slots(ram_gb, model_size_gb).min(cpu_budget)
 }
 
-/// Largest model this machine can comfortably run, or None if none fit.
+/// Smallest model this machine can run, or None if none fit.
+///
+/// Smallest, not largest: on the labelled corpus a 26B model was no more
+/// accurate than Gemma 4 E4B, took twice as long, and made a 24 GB Mac
+/// unusable while it ran (U-21). Bigger models stay a manual choice.
 pub fn recommend_model_id(ram_gb: f64) -> Option<String> {
     let budget = ram_gb - OS_RESERVE_GB;
     crate::llm_manager::get_available_models()
         .into_iter()
         .filter(|m| m.min_ram_gb <= budget)
-        .max_by_key(|m| m.tier)
+        .min_by_key(|m| m.tier)
         .map(|m| m.id)
 }
 
@@ -255,14 +259,13 @@ mod tests {
         assert_eq!(compute_recommended_slots(24.0, 10, 5.0), 5);
     }
 
+    // U-21 benchmark (tests/corpus/synthetic.jsonl): Gemma 4 E4B scored as
+    // well as a 26B model at half the latency, and the 26B froze a 24 GB Mac.
+    // So a big Mac is still recommended the small model.
     #[test]
-    fn recommend_model_id_picks_highest_fitting_tier() {
-        assert_eq!(recommend_model_id(40.0), Some("gemma4_31b".to_string()));
-    }
-
-    #[test]
-    fn recommend_model_id_picks_mid_tier_when_top_tiers_dont_fit() {
-        assert_eq!(recommend_model_id(20.0), Some("qwen3_6_27b".to_string()));
+    fn recommend_model_id_picks_the_small_model_even_with_ram_to_spare() {
+        assert_eq!(recommend_model_id(40.0), Some("gemma4_e4b".to_string()));
+        assert_eq!(recommend_model_id(24.0), Some("gemma4_e4b".to_string()));
     }
 
     #[test]
