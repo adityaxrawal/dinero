@@ -566,6 +566,15 @@ impl LlmEngine {
                 return false;
             }
         }
+        // U-21: wording about the user's own account settles the direction.
+        if let (Some(dir), Some(stated)) = (
+            result.direction.as_deref(),
+            crate::extraction::lexicon::stated_direction(&source_lower),
+        ) {
+            if dir != stated {
+                return false;
+            }
+        }
         for masked in [&result.masked_identifier, &result.counterparty_account]
             .into_iter()
             .flatten()
@@ -1065,6 +1074,38 @@ mod scan_verification_2026_12_01_tests {
             .counterparty_account
             .as_deref()
             .is_some_and(|m| m.ends_with("5544")));
+    }
+
+    /// U-21: the model called outgoing Slice RTGS/IMPS transfers "credit".
+    /// Wording that names the user's own account settles the direction.
+    #[test]
+    fn a_direction_the_wording_contradicts_fails_grounding() {
+        let raw = |dir: &str| {
+            format!(
+                r#"{{"is_transaction": true, "amount": 1100000, "currency": "INR", "direction": "{dir}", "merchant": null, "datetime": null, "reference_id": null, "instrument_type": "bank_account", "your_account_last_digits": null, "counterparty_account_last_digits": null, "confidence": 0.9}}"#
+            )
+        };
+        let outgoing = "Rs. 11,00,000 has been transferred from your account via RTGS and credited to beneficiary account.";
+        assert!(matches!(
+            engine().classify_raw_output(&raw("credit"), outgoing, None),
+            RawOutputOutcome::FailedValidation
+        ));
+        assert!(matches!(
+            engine().classify_raw_output(&raw("debit"), outgoing, None),
+            RawOutputOutcome::Accepted(_)
+        ));
+        let incoming = "Rs. 11,00,000 has been credited to your account by IMPS.";
+        assert!(matches!(
+            engine().classify_raw_output(&raw("debit"), incoming, None),
+            RawOutputOutcome::FailedValidation
+        ));
+        // Both sides named (a self-transfer email): no verdict from wording.
+        let both =
+            "Rs. 11,00,000 debited from your account XX12 and credited to your account XX34.";
+        assert!(matches!(
+            engine().classify_raw_output(&raw("credit"), both, None),
+            RawOutputOutcome::Accepted(_)
+        ));
     }
 
     #[test]

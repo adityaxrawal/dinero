@@ -34,6 +34,39 @@ pub const DEBIT_VERBS: &[&str] = &[
 pub const CREDIT_PHRASES: &[&str] = &["transfer from", "money received", "credited with"];
 pub const DEBIT_PHRASES: &[&str] = &["transfer to", "debited with", "will be debited"];
 
+/// Money leaving the user's own account, in words no merchant or beneficiary
+/// clause can supply (U-21).
+const OWN_DEBIT_WORDING: &[&str] = &[
+    "debited from your",
+    "transferred from your",
+    "sent from your",
+    "paid from your",
+    "withdrawn from your",
+    "deducted from your",
+];
+/// Money arriving in the user's own account (U-21).
+const OWN_CREDIT_WORDING: &[&str] = &[
+    "credited to your",
+    "credited in your",
+    "received in your",
+    "deposited in your",
+    "deposited to your",
+    "added to your",
+];
+
+/// The direction the email states for the user's own account, when only one
+/// side is worded. Takes lowercase text. Both sides worded (a self-transfer)
+/// or neither: None.
+pub fn stated_direction(lower: &str) -> Option<&'static str> {
+    let debit = OWN_DEBIT_WORDING.iter().any(|w| lower.contains(w));
+    let credit = OWN_CREDIT_WORDING.iter().any(|w| lower.contains(w));
+    match (debit, credit) {
+        (true, false) => Some("debit"),
+        (false, true) => Some("credit"),
+        _ => None,
+    }
+}
+
 pub const MERCHANT_STOPWORDS: &[&str] = &[
     "your",
     "you",
