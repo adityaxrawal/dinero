@@ -44,6 +44,9 @@ const tauriMockInitScript = `
   };
 
   window.__TAURI_INTERNALS__.invoke = async function (cmd, args) {
+    // ErrorBoundary.spec.ts: a list answered with the wrong shape is a real
+    // render crash (".map is not a function"), the bug class it guards.
+    if (window.__MOCK_STATE__.force_render_crash && cmd.endsWith('_list')) return {};
     if (cmd === 'dashboard_summary') {
       // TASK-FE-008 fix: this mock still had the pre-TASK-API-006 shape
       // (total_spend/upcoming_bills) -- the real DashboardSummary has been
@@ -235,19 +238,23 @@ const tauriMockInitScript = `
           id: 'cluster_1',
           reason: 'Ambiguous match: Same amount on same day',
           members_count: 2,
+          created_at: '2026-06-10 15:00:00',
+          explanation: 'Same amount on the same day on the same card.',
           members: [
-            { id: 'm1', member_role: 'incoming', observation_id: 'obs_1', canonical_transaction_id: null, source_pipeline: 'gmail_transaction', merchant: 'Amazon.in', amount: -1499.00, date: '2026-06-10 14:32:00 UTC' },
-            { id: 'm2', member_role: 'candidate_a', observation_id: null, canonical_transaction_id: 'tx_amazon', source_pipeline: 'statement_pdf', merchant: 'Amazon Pay', amount: -1499.00, date: '2026-06-10 14:32:00 IST' },
+            { id: 'm1', member_role: 'incoming', observation_id: 'obs_1', canonical_transaction_id: null, source_pipeline: 'gmail_transaction', merchant: 'Amazon.in', amount_minor: 149900, currency: 'INR', direction: 'debit', date: '2026-06-10 14:32:00', instrument_issuer_name: 'HDFC Bank', instrument_masked_identifier: '1234', reference_id: null, match_score: null, source_raw_payload_json: null },
+            { id: 'm2', member_role: 'candidate_a', observation_id: null, canonical_transaction_id: 'tx_amazon', source_pipeline: 'statement_pdf', merchant: 'Amazon Pay', amount_minor: 149900, currency: 'INR', direction: 'debit', date: '2026-06-10 14:32:00', instrument_issuer_name: 'HDFC Bank', instrument_masked_identifier: '1234', reference_id: null, match_score: null, source_raw_payload_json: null },
           ],
         },
         {
           id: 'cluster_2',
           reason: 'Near match: Amounts off by small margin',
           members_count: 3,
+          created_at: '2026-06-11 15:00:00',
+          explanation: 'Amounts differ by a small margin.',
           members: [
-            { id: 'm3', member_role: 'incoming', observation_id: 'obs_2', canonical_transaction_id: null, source_pipeline: 'gmail_transaction', merchant: 'Uber Trip', amount: -251.00, date: '2026-06-11' },
-            { id: 'm4', member_role: 'candidate_a', observation_id: null, canonical_transaction_id: 'tx_uber_a', source_pipeline: 'statement_pdf', merchant: 'Uber', amount: -250.00, date: '2026-06-11' },
-            { id: 'm5', member_role: 'candidate_b', observation_id: null, canonical_transaction_id: 'tx_uber_b', source_pipeline: 'statement_pdf', merchant: 'Uber.com', amount: -250.00, date: '2026-06-11' },
+            { id: 'm3', member_role: 'incoming', observation_id: 'obs_2', canonical_transaction_id: null, source_pipeline: 'gmail_transaction', merchant: 'Uber Trip', amount_minor: 25100, currency: 'INR', direction: 'debit', date: '2026-06-11', instrument_issuer_name: 'HDFC Bank', instrument_masked_identifier: '1234', reference_id: null, match_score: null, source_raw_payload_json: null },
+            { id: 'm4', member_role: 'candidate_a', observation_id: null, canonical_transaction_id: 'tx_uber_a', source_pipeline: 'statement_pdf', merchant: 'Uber', amount_minor: 25000, currency: 'INR', direction: 'debit', date: '2026-06-11', instrument_issuer_name: 'HDFC Bank', instrument_masked_identifier: '1234', reference_id: null, match_score: null, source_raw_payload_json: null },
+            { id: 'm5', member_role: 'candidate_b', observation_id: null, canonical_transaction_id: 'tx_uber_b', source_pipeline: 'statement_pdf', merchant: 'Uber.com', amount_minor: 25000, currency: 'INR', direction: 'debit', date: '2026-06-11', instrument_issuer_name: 'HDFC Bank', instrument_masked_identifier: '1234', reference_id: null, match_score: null, source_raw_payload_json: null },
           ],
         },
       ];
@@ -403,7 +410,9 @@ const tauriMockInitScript = `
     }
     if (cmd === 'reconciliation_clusters_resolve') {
       if (window.__MOCK_STATE__.resolve_failure) throw { code: 'NETWORK_ERROR', message: 'Resolution failed' };
-      return 'resolved';
+      // The real ClusterResolution shape (Phase 2 2.1).
+      const decision = { confirm_match: 'matched', keep_separate: 'kept_separate', mark_unresolved: 'deferred' }[args?.action] || 'deferred';
+      return { decision, transaction_id: args?.chosenCanonicalId || null };
     }
     if (cmd === 'scans_historical') {
       return 'ok';

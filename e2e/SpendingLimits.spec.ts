@@ -64,17 +64,18 @@ test.describe('Spending Limits - Rigorous Verification', () => {
         new CustomEvent('test-tauri-event', {
           detail: {
             event: 'alert_threshold_crossed',
-            payload: { category: 'FOOD', limit: 8000, current: 7500, threshold: 90 },
+            // U-26: the real AlertThresholdPayload shape.
+            payload: {
+              transaction_id: 'tx_1',
+              alert_type: 'category_budget_FOOD_90',
+              message: 'FOOD exceeded 90% of budget',
+            },
           },
         })
       );
     });
     // Assuming a toast or banner appears specifically checking for dynamic message
-    await expect(
-      page
-        .locator('text=/alert:? FOOD exceeded 90% of budget/i')
-        .or(page.locator('text=/FOOD.*90%/i'))
-        .first()
-    ).toBeVisible();
+    await expect(page.getByText('Spending Alert').first()).toBeVisible();
+    await expect(page.getByText('FOOD exceeded 90% of budget').first()).toBeVisible();
   });
 });

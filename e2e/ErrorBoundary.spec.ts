@@ -8,7 +8,7 @@ test.describe('Global Error Boundary (TASK-FE-018)', () => {
     await page.evaluate(() => {
       window.__MOCK_STATE__.force_render_crash = true;
     });
-    await page.locator('nav a:has-text("Settings")').click();
+    await page.locator('aside').getByRole('link', { name: 'Settings' }).click();
 
     await expect(page.getByText('Something went wrong')).toBeVisible();
     // No raw error message/stack trace text leaks into the friendly screen.

@@ -18,15 +18,14 @@ test.describe('Statement-Only Mode Fallback Banner (TASK-FE-017)', () => {
   });
 
   test('does not show when a Gmail account is connected', async ({ page }) => {
-    await page.goto('/');
-    await page.evaluate(() => {
+    // Connected accounts load once, at app start: seed before loading (U-26).
+    await page.addInitScript(() => {
       window.__MOCK_STATE__.gmail_connected = true;
       window.__MOCK_STATE__.connected_accounts = [
         { email: 'active@gmail.com', account_id: 'acc_active', account_status: 'ACTIVE' },
       ];
     });
-    await page.locator('a[href="#/instruments"]').click();
-    await page.locator('a[href="#/"]').first().click();
+    await page.goto('/');
 
     await expect(page.getByText(/Gmail sync isn't connected/i)).not.toBeVisible();
   });
@@ -38,15 +37,14 @@ test.describe('Statement-Only Mode Fallback Banner (TASK-FE-017)', () => {
     // connected_accounts with account_status 'degraded' rather than being
     // removed -- length > 0 but no ACTIVE account, so the banner must still
     // fire rather than treating any non-empty list as "connected."
-    await page.goto('/');
-    await page.evaluate(() => {
+    // Connected accounts load once, at app start: seed before loading (U-26).
+    await page.addInitScript(() => {
       window.__MOCK_STATE__.gmail_connected = true;
       window.__MOCK_STATE__.connected_accounts = [
         { email: 'degraded@gmail.com', account_id: 'acc_degraded', account_status: 'degraded' },
       ];
     });
-    await page.locator('a[href="#/instruments"]').click();
-    await page.locator('a[href="#/"]').first().click();
+    await page.goto('/');
 
     await expect(page.getByText(/Gmail sync isn't connected/i)).toBeVisible();
   });

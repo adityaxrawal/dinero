@@ -1,73 +1,63 @@
 import { test, expect } from './fixtures/tauriMock';
 
-test.describe('Reconciliation Console - Rigorous Verification', () => {
+// U-26: the console is now the Review Inbox: two tabs (possible duplicates,
+// needs details) and an inspector beside the queue instead of a detail page.
+test.describe('Review Inbox - Rigorous Verification', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/#/reconciliation');
-    await page.waitForSelector('h1', { timeout: 10000 }).catch(() => {});
   });
 
-  test('should render both queue sections with pending clusters and unassigned transactions', async ({
+  test('should render both queues with pending clusters and entries needing details', async ({
     page,
   }) => {
-    await expect(page.locator('h1:has-text("Reconciliation")')).toBeVisible();
-    await expect(page.getByText(/Resolve ambiguous and unassigned transactions/i)).toBeVisible();
+    await expect(page.locator('h1:has-text("Review Inbox")')).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Possible duplicates 2' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Amazon.in/ })).toBeVisible();
 
-    await expect(page.locator('h2:has-text("Pending Clusters")')).toBeVisible();
-    await expect(page.locator('h2:has-text("Unassigned Transactions")')).toBeVisible();
-
-    // TASK-FE-013: the fixture seeds 2 clusters and 1 unassigned transaction.
-    await expect(page.getByText(/Ambiguous match: Same amount on same day/i)).toBeVisible();
-    await expect(page.getByText(/issuer_name_not_found/i)).toBeVisible();
+    await page.getByRole('tab', { name: 'Needs details 1' }).click();
+    await expect(page.getByText('Unknown card or bank')).toBeVisible();
   });
 
-  test('cluster detail page shows side-by-side comparison and resolves via confirm_match', async ({
+  test('the cluster inspector compares side by side and resolves via confirm_match', async ({
     page,
   }) => {
-    await page.locator('button:has-text("Review Cluster")').first().click();
+    await page.getByRole('button', { name: /Amazon.in/ }).click();
+    const inspector = page.getByRole('complementary', { name: 'Cluster detail' });
+    // No fabricated confidence badge (TASK-FE-013).
+    await expect(inspector.getByText(/Confidence:/i)).toHaveCount(0);
+    await expect(inspector.getByText('New Evidence')).toBeVisible();
+    await expect(inspector.getByText('Invalid Date')).toHaveCount(0);
 
-    await expect(page.locator('h1:has-text("Ambiguous Match Cluster")')).toBeVisible();
-    // TASK-FE-013 fix: no fabricated confidence badge -- Document 18 has no
-    // such field on either reconciliation table, so it must never appear.
-    await expect(page.getByText(/Confidence:/i)).toHaveCount(0);
-
-    await expect(page.getByText('New Evidence')).toBeVisible();
-    await expect(page.getByText('Existing Match A')).toBeVisible();
-
-    const confirmBtn = page.locator('button:has-text("Confirm Match")');
+    const confirmBtn = inspector.getByRole('button', { name: 'Confirm Selected Match' });
     await expect(confirmBtn).toBeDisabled();
-
-    await page.locator('text=Existing Match A').first().click();
+    await inspector.getByRole('button', { name: /^Existing Match A/ }).click();
     await expect(confirmBtn).toBeEnabled();
     await confirmBtn.click();
 
-    await expect(page.getByText(/Cluster Resolved/i).first()).toBeVisible();
-    await expect(page).toHaveURL(/#\/reconciliation$/);
+    await expect(page.getByText('Matched to existing').first()).toBeVisible();
   });
 
-  test('resolution failure keeps the user on the detail page with an error toast', async ({
-    page,
-  }) => {
+  test('resolution failure keeps the cluster open with an error toast', async ({ page }) => {
     await page.evaluate(() => {
       window.__MOCK_STATE__.resolve_failure = true;
     });
-    await page.locator('button:has-text("Review Cluster")').first().click();
-    await page.locator('text=Existing Match A').first().click();
-    await page.locator('button:has-text("Confirm Match")').click();
+    await page.getByRole('button', { name: /Amazon.in/ }).click();
+    const inspector = page.getByRole('complementary', { name: 'Cluster detail' });
+    await inspector.getByRole('button', { name: /^Existing Match A/ }).click();
+    await inspector.getByRole('button', { name: 'Confirm Selected Match' }).click();
 
-    await expect(page.getByText(/Resolution Failed/i).first()).toBeVisible();
-    await expect(page.locator('h1:has-text("Ambiguous Match Cluster")')).toBeVisible();
+    await expect(page.getByText('Connection problem').first()).toBeVisible();
+    await expect(inspector).toBeVisible();
   });
 
   test('empty state shows a positive "All Caught Up" confirmation, not a blank page', async ({
     page,
   }) => {
-    await page.evaluate(() => {
+    await page.addInitScript(() => {
       window.__MOCK_STATE__.no_clusters = true;
       window.__MOCK_STATE__.unassigned_transactions = [];
     });
-    await page.locator('a[href="#/instruments"]').click();
-    await page.locator('a[href="#/reconciliation"]').click();
-
+    await page.reload();
     await expect(page.getByText(/All Caught Up/i)).toBeVisible();
   });
 });

@@ -96,7 +96,8 @@ test.describe('Onboarding Flow - Rigorous Verification', () => {
     // TASK-FE-006: a successful Gmail connect now advances to the
     // historical-scan step (it needs a real connected account_id to scan)
     // instead of finishing onboarding immediately.
-    await expect(page.locator('label:has-text("Scan From")')).toBeVisible();
+    // U-26: the scan step is a preset + start/end date range picker.
+    await expect(page.getByRole('button', { name: 'Select start date' })).toBeVisible();
     await page.click('button:has-text("Skip for now")');
 
     // TASK-FE-007: the trial-confirmation screen is the real final step now.
@@ -104,6 +105,6 @@ test.describe('Onboarding Flow - Rigorous Verification', () => {
     await page.click('button:has-text("Continue to Dashboard")');
 
     await page.waitForURL(/.*\/|\/dashboard/);
-    await expect(page.locator('text="Dashboard"').first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Key metrics' })).toBeVisible();
   });
 });

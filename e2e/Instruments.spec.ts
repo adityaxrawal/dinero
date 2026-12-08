@@ -9,17 +9,17 @@ test.describe('Instrument Management - Rigorous Verification', () => {
   test('should rigorously enforce UNIQUE(type, issuer_name, masked_identifier) constraint', async ({
     page,
   }) => {
-    await page.locator('button:has-text("Add Instrument")').click();
+    await page.getByRole('button', { name: 'Add account' }).click();
 
     // We assume HDFC Bank credit_card 1234 already exists in mock
     await page.locator('#add-issuer').fill('HDFC Bank');
     await page.locator('#add-masked').fill('1234');
 
     // Select type if possible
-    const selectTrigger = page.locator('button[role="combobox"]');
+    const selectTrigger = page.locator('#add-type');
     if (await selectTrigger.isVisible()) {
       await selectTrigger.click();
-      await page.locator('text="Credit Card"').click();
+      await page.getByRole('option', { name: 'Credit Card' }).click();
     }
 
     // Mock a constraint failure response
@@ -65,9 +65,9 @@ test.describe('Instrument Management - Rigorous Verification', () => {
     // handler that no prior test in this suite has needed.
     page.on('dialog', (dialog) => dialog.accept());
 
-    const firstCard = page.locator('[role="button"]').first();
-    if (!(await firstCard.isVisible())) test.skip();
-    await firstCard.click();
+    // U-26: a card opens the inspector; the full page opens from there.
+    await page.getByRole('button', { name: /HDFC Bank ••1234/ }).click();
+    await page.getByRole('button', { name: 'Open full page' }).click();
     await expect(page).toHaveURL(/\/instruments\/.+/);
 
     // Mock backend rejection because of tied transactions
@@ -96,7 +96,7 @@ test.describe('Instrument Management - Rigorous Verification', () => {
   });
 
   test('should show validation error on empty/boundary form submission', async ({ page }) => {
-    await page.locator('button:has-text("Add Instrument")').click();
+    await page.getByRole('button', { name: 'Add account' }).click();
 
     const saveBtn = page.locator('[role="dialog"] button:has-text("Add")').last();
     await saveBtn.click();
