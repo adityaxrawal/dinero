@@ -93,17 +93,17 @@ const tauriMockInitScript = `
       // shipped, so any test that actually rendered Transactions crashed on
       // records.map() over undefined.
       const records = [
-        { id: 'tx_1', date: '2026-06-10T14:32:00Z', merchant: 'Amazon Pay India', amount: -1499.0, category: 'SHOPPING', status: 'POSTED', tags: ['online'], source_mix: 'merged' },
-        { id: 'tx_2', date: '2026-06-09T20:15:00Z', merchant: 'Swiggy', amount: -450.0, category: 'FOOD', status: 'POSTED', tags: ['dinner'], source_mix: 'email_only' },
-        { id: 'tx_3', date: '2026-06-08T09:00:00Z', merchant: 'Uber', amount: -250.0, category: 'TRANSPORT', status: 'POSTED', tags: [], source_mix: 'statement_only' },
+        { id: 'tx_1', date: '2026-06-10T14:32:00Z', merchant: 'Amazon Pay India', amount: 1499.0, direction: 'debit', category: 'SHOPPING', status: 'POSTED', tags: ['online'], source_mix: 'merged' },
+        { id: 'tx_2', date: '2026-06-09T20:15:00Z', merchant: 'Swiggy', amount: 450.0, direction: 'debit', category: 'FOOD', status: 'POSTED', tags: ['dinner'], source_mix: 'email_only' },
+        { id: 'tx_3', date: '2026-06-08T09:00:00Z', merchant: 'Uber', amount: 250.0, direction: 'debit', category: 'TRANSPORT', status: 'POSTED', tags: [], source_mix: 'statement_only' },
       ];
       return { records, total: records.length };
     }
     if (cmd === 'transactions_search') {
       const query = (args?.query || '').toString().toLowerCase();
       const allTxns = [
-        { id: 'tx_1', date: '2026-06-10T14:32:00Z', merchant: 'Amazon Pay India', amount: -1499.0, category: 'SHOPPING', status: 'POSTED', tags: ['online'] },
-        { id: 'tx_2', date: '2026-06-09T20:15:00Z', merchant: 'Swiggy', amount: -450.0, category: 'FOOD', status: 'POSTED', tags: ['dinner'] },
+        { id: 'tx_1', date: '2026-06-10T14:32:00Z', merchant: 'Amazon Pay India', amount: 1499.0, direction: 'debit', category: 'SHOPPING', status: 'POSTED', tags: ['online'] },
+        { id: 'tx_2', date: '2026-06-09T20:15:00Z', merchant: 'Swiggy', amount: 450.0, direction: 'debit', category: 'FOOD', status: 'POSTED', tags: ['dinner'] },
       ];
       if (!query) return allTxns;
       return allTxns.filter((t) => t.merchant.toLowerCase().includes(query));

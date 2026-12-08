@@ -1,81 +1,61 @@
 import { test, expect } from './fixtures/tauriMock';
 
+// U-26: the list is a date-grouped feed with an inspector beside it; the
+// full detail page is one click away ("Open full page").
 test.describe('Transactions List & Detail', () => {
   test.beforeEach(async ({ page }) => {
-    page.on('console', (msg) => console.log(msg.text()));
-    await page.goto('http://localhost:1420/#/transactions');
+    await page.goto('/#/transactions');
   });
 
-  test('should render transactions list and search input', async ({ page }) => {
-    await expect(page.locator('h1:has-text("Transactions")')).toBeVisible();
-    await expect(page.locator('input[placeholder*="Search"]')).toBeVisible();
-    await expect(page.locator('table')).toBeVisible();
+  const row = (page: import('@playwright/test').Page, merchant: string) =>
+    page.getByRole('main').getByRole('button', { name: new RegExp(merchant) });
+
+  test('should render the transactions feed and search input', async ({ page }) => {
+    await expect(page.locator('h1:has-text("All Transactions")')).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Search transactions' })).toBeVisible();
+    await expect(row(page, 'Amazon Pay India')).toBeVisible();
+    await expect(row(page, 'Amazon Pay India')).toContainText('DEBIT');
   });
 
-  test('should navigate to the transaction detail page when a row is clicked, and back again', async ({
+  test('a row opens the inspector, which opens the full page, and Back returns', async ({
     page,
   }) => {
-    // TASK-FE-009: Doc30 splits List (this page) and Detail into separate
-    // routes/tasks -- a row click now navigates to /transactions/:id instead
-    // of opening an inline drawer.
-    const firstRow = page.locator('tbody tr').first();
-    await expect(firstRow).toBeVisible();
-    await firstRow.click();
-
+    await row(page, 'Amazon Pay India').click();
+    await page.getByRole('button', { name: 'Open full page' }).click();
     await expect(page).toHaveURL(/\/transactions\/.+/);
-    await expect(page.locator('button:has-text("Back")')).toBeVisible();
 
-    await page.click('button:has-text("Back")');
+    await page.getByRole('button', { name: 'Back to transactions' }).click();
     await expect(page).toHaveURL(/\/transactions$/);
-    await expect(page.locator('h1:has-text("Transactions")')).toBeVisible();
+    await expect(page.locator('h1:has-text("All Transactions")')).toBeVisible();
   });
 
-  test('detail page: edit and save corrections shows the feedback-log confirmation', async ({
-    page,
-  }) => {
-    // TASK-FE-010
-    await page.locator('tbody tr').first().click();
-    await expect(page).toHaveURL(/\/transactions\/.+/);
-
+  test('detail page: editing the merchant and saving confirms the save', async ({ page }) => {
+    await page.goto('/#/transactions/tx_1');
     const merchantInput = page.locator('#merchant-name');
     await expect(merchantInput).toBeVisible();
     await merchantInput.fill('Amazon Pay India (corrected)');
 
-    await page.click('button:has-text("Save Corrections")');
-    await expect(page.locator('text="Thanks, we\'ll remember this."')).toBeVisible();
+    await page.getByRole('button', { name: /Save Changes/ }).click();
+    await expect(page.getByText('Changes saved successfully.')).toBeVisible();
   });
 
   test('detail page: renders source evidence and view-source dialog', async ({ page }) => {
-    // TASK-FE-010
-    await page.locator('tbody tr').first().click();
-    await expect(page).toHaveURL(/\/transactions\/.+/);
-
-    await expect(page.locator('text="Source Evidence"')).toBeVisible();
-    await page.click('button:has-text("View Raw Source")');
-    await expect(page.locator('text="Transaction Source Data"')).toBeVisible();
+    await page.goto('/#/transactions/tx_1');
+    await expect(page.getByText('Source Evidence').first()).toBeVisible();
+    await page.getByRole('button', { name: /View Raw Source/ }).click();
+    await expect(page.getByText('Transaction Source Data')).toBeVisible();
   });
 
   test('should filter transactions based on search query', async ({ page }) => {
-    const searchInput = page.locator('input[placeholder*="Search"]');
+    const searchInput = page.getByRole('textbox', { name: 'Search transactions' });
     await searchInput.fill('amazon');
     await searchInput.press('Enter');
-
-    // Wait for the table to update
-    const firstRow = page.locator('tbody tr').first();
-    await expect(firstRow).toContainText(/amazon/i);
+    await expect(row(page, 'Amazon Pay India')).toBeVisible();
+    await expect(row(page, 'Swiggy')).toHaveCount(0);
   });
 
-  test('should display a loaded/total count and support loading more via infinite scroll', async ({
-    page,
-  }) => {
-    // TASK-FE-009: Previous/Next paging replaced by React Query's
-    // useInfiniteQuery per Doc30 -- a visible "Load more" fallback button
-    // backs the IntersectionObserver-driven scroll trigger.
-    await expect(page.locator('text=/\\d+ of \\d+ loaded/')).toBeVisible();
-
-    const loadMoreBtn = page.locator('button:has-text("Load more")');
-    if (await loadMoreBtn.isVisible()) {
-      await loadMoreBtn.click();
-    }
+  test('the header shows the total count', async ({ page }) => {
+    const header = page.locator('h1:has-text("All Transactions")').locator('..');
+    await expect(header).toContainText('3');
   });
 });

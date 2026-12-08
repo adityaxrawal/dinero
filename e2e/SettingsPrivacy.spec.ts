@@ -1,8 +1,17 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/tauriMock';
+
+// U-26: Settings is split into sections. Leaving and coming back remounts
+// the section so it reads the seeded mock state.
+async function openSettings(page: Page, section: string) {
+  await page.locator('a[href="#/instruments"]').click();
+  await page.locator('aside').getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: section }).click();
+}
 
 test.describe('Settings - Privacy and Consent History (TASK-FE-014)', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/#/settings');
+    await page.goto('/#/settings?section=privacy');
   });
 
   test('consent history renders seeded events with granted timestamps', async ({ page }) => {
@@ -15,8 +24,7 @@ test.describe('Settings - Privacy and Consent History (TASK-FE-014)', () => {
     await page.evaluate(() => {
       window.__MOCK_STATE__.consent_history = [];
     });
-    await page.locator('a[href="#/instruments"]').click();
-    await page.locator('a[href="#/settings"]').click();
+    await openSettings(page, 'Privacy & Security');
 
     await expect(page.getByText('No consent events recorded yet.')).toBeVisible();
   });
@@ -34,11 +42,12 @@ test.describe('Settings - Privacy and Consent History (TASK-FE-014)', () => {
   test('disconnecting a Gmail account requires confirmation explaining sync will stop', async ({
     page,
   }) => {
-    await page.evaluate(() => {
+    // Connected accounts load once, at app start: seed before loading.
+    await page.addInitScript(() => {
       window.__MOCK_STATE__.gmail_connected = true;
     });
-    await page.locator('a[href="#/instruments"]').click();
-    await page.locator('a[href="#/settings"]').click();
+    await page.goto('/#/settings?section=accounts');
+    await page.reload();
 
     await expect(page.getByText('Gmail Connected')).toBeVisible();
     const disconnectBtn = page.locator('button:has-text("Disconnect")');

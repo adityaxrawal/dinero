@@ -2,19 +2,21 @@ import { test, expect } from './fixtures/tauriMock';
 
 test.describe('Settings - Connected Accounts and Password Management (TASK-FE-015)', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/#/settings');
+    await page.goto('/#/settings?section=accounts');
+    await page.reload();
   });
 
   test('a degraded account shows a status badge and a Reconnect action', async ({ page }) => {
-    await page.evaluate(() => {
+    // Connected accounts load once, at app start: seed before loading.
+    await page.addInitScript(() => {
       window.__MOCK_STATE__.gmail_connected = true;
       window.__MOCK_STATE__.connected_accounts = [
         { email: 'active@gmail.com', account_id: 'acc_active', account_status: 'ACTIVE' },
         { email: 'expired@gmail.com', account_id: 'acc_degraded', account_status: 'degraded' },
       ];
     });
-    await page.locator('a[href="#/instruments"]').click();
-    await page.locator('a[href="#/settings"]').click();
+    await page.goto('/#/settings?section=accounts');
+    await page.reload();
 
     await expect(page.getByText('active@gmail.com').first()).toBeVisible();
     await expect(page.getByText('expired@gmail.com')).toBeVisible();
@@ -32,6 +34,7 @@ test.describe('Settings - Connected Accounts and Password Management (TASK-FE-01
   test('stored statement passwords render with a Forget action and never show the password', async ({
     page,
   }) => {
+    await page.getByRole('button', { name: 'Privacy & Security' }).click();
     await expect(page.locator('h3:has-text("Stored Statement Passwords")')).toBeVisible();
     await expect(page.getByText('HDFC Bank')).toBeVisible();
     await expect(page.getByText(/1234/)).toBeVisible();
