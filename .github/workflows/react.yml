@@ -57,6 +57,7 @@ jobs:
         working-directory: licensing-backend
         run: |
           pnpm install --frozen-lockfile
+          pnpm prisma:generate
           pnpm exec tsc --noEmit
           pnpm test
 
