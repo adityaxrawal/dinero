@@ -94,6 +94,7 @@ implementation-log.md
 !/scripts/generate_release_notes.sh
 !/scripts/.placeholder_license_public.pem.sha256
 !/scripts/fetch-llama-runtime.sh
+!/scripts/check_ipc_drift.py
 
 # ------------------------------------------------------------------------------
 # Local Tooling Output (graphify knowledge graph, audit scratch)

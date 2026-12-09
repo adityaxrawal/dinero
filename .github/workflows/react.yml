@@ -40,6 +40,10 @@ jobs:
         run: pnpm lint
       - name: Run TypeScript typecheck
         run: pnpm typecheck
+      # ipc.ts re-declares the Rust payloads by hand; a field Rust stopped
+      # sending would still compile and arrive as undefined (gap audit F2).
+      - name: Check IPC types against the Rust payloads
+        run: python3 scripts/check_ipc_drift.py
       # K1 fix: no frontend unit-test layer existed at all — only Playwright
       # E2E specs, despite an 80%-line-coverage target.
       - name: Run unit tests
