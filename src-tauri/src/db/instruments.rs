@@ -371,43 +371,54 @@ pub fn get_or_create_instrument(
     masked_identifier: &str,
     network: Option<&str>,
 ) -> Result<String> {
-    let issuer_name = canonical_issuer(issuer_name);
-    let masked_identifier = clean_masked_identifier(masked_identifier);
-    let select = |conn: &Connection| {
-        conn.query_row(
+    if let Some(id) = existing_instrument(conn, instrument_type, issuer_name, masked_identifier)? {
+        return Ok(id);
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO instruments (
+             id, type, issuer_name, masked_identifier, network,
+             status, created_at, updated_at, is_deleted
+         )
+         VALUES (?1, ?2, ?3, ?4, ?5, 'active',
+                 CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)",
+        params![
+            uuid::Uuid::new_v4().to_string(),
+            instrument_type,
+            canonical_issuer(issuer_name),
+            clean_masked_identifier(masked_identifier),
+            network,
+        ],
+    )?;
+    // Another worker may have inserted between the lookup and here.
+    existing_instrument(conn, instrument_type, issuer_name, masked_identifier)?
+        .ok_or_else(|| anyhow::anyhow!("instrument insert left no row"))
+}
+
+/// The instrument with this natural key, if one exists; never creates one.
+/// An archived one is an `InstrumentArchived` error, so nothing is booked to
+/// it silently (audit A-2).
+pub fn existing_instrument(
+    conn: &Connection,
+    instrument_type: &str,
+    issuer_name: &str,
+    masked_identifier: &str,
+) -> Result<Option<String>> {
+    let found = conn
+        .query_row(
             "SELECT id, is_deleted FROM instruments
              WHERE type = ?1 AND issuer_name = ?2 AND masked_identifier = ?3",
-            params![instrument_type, issuer_name, masked_identifier],
+            params![
+                instrument_type,
+                canonical_issuer(issuer_name),
+                clean_masked_identifier(masked_identifier)
+            ],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
         )
-        .optional()
-    };
-
-    let found = match select(conn)? {
-        Some(found) => found,
-        None => {
-            conn.execute(
-                "INSERT OR IGNORE INTO instruments (
-                     id, type, issuer_name, masked_identifier, network,
-                     status, created_at, updated_at, is_deleted
-                 )
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'active',
-                         CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)",
-                params![
-                    uuid::Uuid::new_v4().to_string(),
-                    instrument_type,
-                    issuer_name,
-                    masked_identifier,
-                    network,
-                ],
-            )?;
-            // Another worker may have inserted between the SELECT and here.
-            select(conn)?.ok_or_else(|| anyhow::anyhow!("instrument insert left no row"))?
-        }
-    };
+        .optional()?;
     match found {
-        (id, false) => Ok(id),
-        (instrument_id, true) => Err(InstrumentArchived { instrument_id }.into()),
+        None => Ok(None),
+        Some((id, false)) => Ok(Some(id)),
+        Some((instrument_id, true)) => Err(InstrumentArchived { instrument_id }.into()),
     }
 }
 

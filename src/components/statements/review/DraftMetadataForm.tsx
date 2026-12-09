@@ -46,9 +46,12 @@ function fieldsFor(instrumentType: string) {
 export default function DraftMetadataForm({
   metadata,
   onChange,
+  newAccount = false,
 }: {
   metadata: DraftMetadataInput;
   onChange: (next: DraftMetadataInput) => void;
+  /** No account matched the statement: saving creates one. */
+  newAccount?: boolean;
 }) {
   const { isCard, dates, money } = fieldsFor(metadata.instrumentType);
   return (
@@ -71,6 +74,12 @@ export default function DraftMetadataForm({
           onChange={(e) => onChange({ ...metadata, maskedIdentifier: e.target.value })}
         />
       </div>
+      {newAccount && (
+        <p className="col-span-2 text-xs text-emerald-ink/85">
+          This isn't one of your accounts yet. Saving the statement adds it, so check the bank and
+          number first.
+        </p>
+      )}
 
       {dates.map(({ id, label, field }) => (
         <div key={id}>

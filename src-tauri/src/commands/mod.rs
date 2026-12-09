@@ -371,25 +371,10 @@ async fn upload_one_statement(
         ));
     }
 
-    if let Ok(Some(DuplicateCheckResult::DuplicateBillingCycle)) =
-        check_filename_billing_cycle_all_instruments(&filename, pool_ref).await
-    {
-        tracing::warn!(
-            "Duplicate billing cycle detected from filename: '{}'",
-            filename
-        );
-        let period =
-            crate::statements::duplicate_check::extract_billing_period_from_filename(&filename);
-        log_duplicate_skipped_audit(&filename, period.as_ref(), pool_ref).await;
-        let payload = serde_json::json!({ "reason": "duplicate_billing_cycle_filename", "filename": filename });
-        events::emit(events::DUPLICATE_REJECTED, payload.clone());
-        // Without this the window never hears of the rejection and the upload
-        // just silently does nothing.
-        app.emit(events::DUPLICATE_REJECTED, payload).ok();
-        return Err(crate::error::AppError::Conflict(
-            "duplicate_billing_cycle: statement cycle already imported".to_string(),
-        ));
-    }
+    // No billing-cycle check from the filename here: it can't know whose
+    // statement this is, so a "…_2026-09.pdf" was refused whenever any account
+    // had a September statement (statement parser audit P-24). The check runs
+    // once the statement's account is known, in `stage_parse_pipeline`.
 
     let stmt_id = uuid::Uuid::new_v4().to_string();
     let resolved_password = match crate::statements::password::resolve_statement_password(
@@ -512,6 +497,15 @@ async fn llm_rows_for_unparsed_pages<R: tauri::Runtime>(
 pub enum PipelineOutcome {
     Staged(String),
     BlockedAwaitingInstrument(String),
+    /// Parked under "Couldn't be read": nothing could be read from it.
+    Unreadable(String),
+}
+
+/// Why a statement is parked in the Statements queue.
+#[derive(Debug, Clone, Copy)]
+enum ParkedAs {
+    AwaitingInstrument,
+    Unreadable,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -529,7 +523,7 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
 ) -> anyhow::Result<PipelineOutcome> {
     use crate::statements::{
         duplicate_check::{check_billing_cycle_duplicate, DuplicateCheckResult},
-        metadata_extractor::{extract_metadata, resolve_or_create_instrument},
+        metadata_extractor::extract_metadata,
         parser::parse_in_memory_with_password,
         row_extractor::extract_rows,
     };
@@ -577,146 +571,29 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
     );
     emit_processing_progress(app, stmt_id.as_deref(), "pending", "metadata", 30);
 
-    let (issuer, masked, instrument_type) = if let Some(confirmed) = confirmed_instrument {
-        (
-            confirmed.issuer_name,
-            confirmed.masked_identifier,
-            confirmed.instrument_type,
-        )
-    } else {
-        let issuer = match meta.issuer_name.clone() {
-            Some(i) if !i.trim().is_empty() => i,
-            _ => {
-                delete_orphaned_queued_row(stmt_id.as_deref(), pool).await;
-                let unprocessed_id = uuid::Uuid::new_v4().to_string();
-                let reason = "The bank (issuer) could not be read from this statement.";
-                // The verified Gmail sender's bank is offered as a pre-filled
-                // hint; the card number still comes from the PDF or the user.
-                create_awaiting_instrument_row(
-                    &unprocessed_id,
-                    awaiting_instrument_source(
-                        file_hash,
-                        _filename,
-                        issuer_hint,
-                        email_source.as_ref(),
-                    ),
-                    password,
-                    reason,
-                    pool,
-                )
-                .await
-                .map_err(|e| anyhow::anyhow!("DB error creating awaiting_instrument row: {}", e))?;
-                if let Ok(app_data_dir) = app.path().app_data_dir() {
-                    let _ = crate::statements::pdf_storage::store_pdf(
-                        &app_data_dir,
-                        &unprocessed_id,
-                        bytes,
-                    );
-                }
-                let payload = serde_json::json!({
-                    "statement_id": unprocessed_id,
-                    "filename": _filename,
-                    "issuer": issuer_hint,
-                    "reason": reason,
-                });
-                events::emit(events::INSTRUMENT_CONFIRMATION_REQUIRED, payload.clone());
-                app.emit(events::INSTRUMENT_CONFIRMATION_REQUIRED, payload)
-                    .ok();
-                tracing::warn!(
-                    "Statement Instrument Gate BLOCKED (issuer absent) — \
-                     statement_id='{}' filename='{}'",
-                    unprocessed_id,
-                    _filename
-                );
-                return Ok(PipelineOutcome::BlockedAwaitingInstrument(unprocessed_id));
-            }
-        };
-        let masked = match meta.masked_identifier.clone() {
-            Some(m) if !m.trim().is_empty() => m,
-            _ => {
-                delete_orphaned_queued_row(stmt_id.as_deref(), pool).await;
-                let unprocessed_id = uuid::Uuid::new_v4().to_string();
-                let reason = "The card or account number could not be read from this statement.";
-                create_awaiting_instrument_row(
-                    &unprocessed_id,
-                    awaiting_instrument_source(
-                        file_hash,
-                        _filename,
-                        Some(&issuer),
-                        email_source.as_ref(),
-                    ),
-                    password,
-                    reason,
-                    pool,
-                )
-                .await
-                .map_err(|e| anyhow::anyhow!("DB error creating awaiting_instrument row: {}", e))?;
-                if let Ok(app_data_dir) = app.path().app_data_dir() {
-                    let _ = crate::statements::pdf_storage::store_pdf(
-                        &app_data_dir,
-                        &unprocessed_id,
-                        bytes,
-                    );
-                }
-                let payload = serde_json::json!({
-                    "statement_id": unprocessed_id,
-                    "filename": _filename,
-                    "issuer": issuer,
-                    "reason": reason,
-                });
-                events::emit(events::INSTRUMENT_CONFIRMATION_REQUIRED, payload.clone());
-                app.emit(events::INSTRUMENT_CONFIRMATION_REQUIRED, payload)
-                    .ok();
-                tracing::warn!(
-                    "Statement Instrument Gate BLOCKED (masked_id absent) — \
-                     issuer='{}' statement_id='{}' filename='{}'",
-                    issuer,
-                    unprocessed_id,
-                    _filename
-                );
-                return Ok(PipelineOutcome::BlockedAwaitingInstrument(unprocessed_id));
-            }
-        };
-        let instrument_type = crate::statements::metadata_extractor::classify_statement_instrument(
-            &parse_result.pages,
-            &meta,
-        );
-        (issuer, masked, instrument_type.to_string())
-    };
-    let instrument_id = match resolve_or_create_instrument(
-        &instrument_type,
-        &issuer,
-        &masked,
-        meta.network.as_deref(),
-        pool,
-    )
-    .await
-    {
-        Ok(id) => id,
-        // The statement's card is archived: hold it for the user's
-        // confirmation like an unidentified one, never link it silently
-        // (owner decision, audit A-2).
-        Err(e)
-            if e.downcast_ref::<crate::db::instruments::InstrumentArchived>()
-                .is_some() =>
-        {
+    // Parks the statement in the Statements queue for the user: its account
+    // can't be settled from the statement, or nothing could be read from it.
+    let park = |kind: ParkedAs, reason: String, issuer: Option<String>| {
+        let stmt_id = stmt_id.clone();
+        let email_source = email_source.clone();
+        async move {
             delete_orphaned_queued_row(stmt_id.as_deref(), pool).await;
             let unprocessed_id = uuid::Uuid::new_v4().to_string();
-            let reason = "This statement belongs to an archived card or account. Unarchive it, or confirm a different instrument.";
-            create_awaiting_instrument_row(
+            create_parked_row(
                 &unprocessed_id,
+                kind,
                 awaiting_instrument_source(
                     file_hash,
                     _filename,
-                    Some(&issuer),
+                    issuer.as_deref(),
                     email_source.as_ref(),
                 ),
                 password,
-                reason,
+                &reason,
                 pool,
             )
             .await
-            .map_err(|e| anyhow::anyhow!("DB error creating awaiting_instrument row: {}", e))?;
+            .map_err(|e| anyhow::anyhow!("DB error parking the statement: {}", e))?;
             if let Ok(app_data_dir) = app.path().app_data_dir() {
                 let _ = crate::statements::pdf_storage::store_pdf(
                     &app_data_dir,
@@ -730,32 +607,125 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
                 "issuer": issuer,
                 "reason": reason,
             });
-            events::emit(events::INSTRUMENT_CONFIRMATION_REQUIRED, payload.clone());
-            app.emit(events::INSTRUMENT_CONFIRMATION_REQUIRED, payload)
-                .ok();
+            let event = match kind {
+                ParkedAs::AwaitingInstrument => events::INSTRUMENT_CONFIRMATION_REQUIRED,
+                ParkedAs::Unreadable => events::PARSE_FAILED,
+            };
+            events::emit(event, payload.clone());
+            app.emit(event, payload).ok();
             tracing::warn!(
-                "Statement Instrument Gate BLOCKED (instrument archived) — statement_id='{}'",
-                unprocessed_id
+                "Statement parked ({:?}) — statement_id='{}': {}",
+                kind,
+                unprocessed_id,
+                reason
             );
-            return Ok(PipelineOutcome::BlockedAwaitingInstrument(unprocessed_id));
+            Ok::<_, anyhow::Error>(match kind {
+                ParkedAs::AwaitingInstrument => {
+                    PipelineOutcome::BlockedAwaitingInstrument(unprocessed_id)
+                }
+                ParkedAs::Unreadable => PipelineOutcome::Unreadable(unprocessed_id),
+            })
         }
-        Err(e) => return Err(e),
     };
-    tracing::info!("Instrument resolved: id='{}'", instrument_id);
 
-    if let Some(pwd) = password {
-        crate::statements::password::save_password(&instrument_id, pwd, pool)
+    let (issuer, masked, instrument_type) = if let Some(confirmed) = confirmed_instrument {
+        (
+            confirmed.issuer_name,
+            confirmed.masked_identifier,
+            confirmed.instrument_type,
+        )
+    } else {
+        // The bank named in the header, settled by the verified email sender
+        // when there is one (statement parser audit P-1, P-2).
+        let candidates =
+            crate::statements::metadata_extractor::statement_issuer_candidates(&parse_result.pages);
+        let issuer =
+            match crate::statements::metadata_extractor::decide_issuer(&candidates, issuer_hint) {
+                crate::statements::metadata_extractor::IssuerDecision::Known(issuer) => issuer,
+                crate::statements::metadata_extractor::IssuerDecision::Ask {
+                    suggestion,
+                    reason,
+                } => {
+                    return park(ParkedAs::AwaitingInstrument, reason, suggestion).await;
+                }
+            };
+        let masked = match meta.masked_identifier.clone() {
+            Some(m) if !m.trim().is_empty() => m,
+            _ => {
+                return park(
+                    ParkedAs::AwaitingInstrument,
+                    "The card or account number could not be read from this statement.".to_string(),
+                    Some(issuer),
+                )
+                .await;
+            }
+        };
+        let instrument_type = crate::statements::metadata_extractor::classify_statement_instrument(
+            &parse_result.pages,
+            &meta,
+        );
+        (issuer, masked, instrument_type.to_string())
+    };
+
+    // An existing account only: a new one is created when the statement is
+    // committed, after the user has seen it (statement parser audit P-3: the
+    // ••6969 account was created for a statement that read 0 rows).
+    let instrument_id = {
+        let (itype, iss, mask) = (instrument_type.clone(), issuer.clone(), masked.clone());
+        let conn = pool
+            .get()
             .await
-            .ok();
+            .map_err(|e| anyhow::anyhow!("DB pool error: {}", e))?;
+        let found = conn
+            .interact(move |c| crate::db::instruments::existing_instrument(c, &itype, &iss, &mask))
+            .await
+            .map_err(|e| anyhow::anyhow!("Interact error: {}", e))?;
+        match found {
+            Ok(id) => id,
+            // The statement's card is archived: hold it for the user's
+            // confirmation like an unidentified one, never link it silently
+            // (owner decision, audit A-2).
+            Err(e)
+                if e.downcast_ref::<crate::db::instruments::InstrumentArchived>()
+                    .is_some() =>
+            {
+                return park(
+                    ParkedAs::AwaitingInstrument,
+                    "This statement belongs to an archived card or account. Unarchive it, or confirm a different instrument.".to_string(),
+                    Some(issuer),
+                )
+                .await;
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    tracing::info!("Instrument resolved: id={:?}", instrument_id);
+
+    // A password is kept for the account; for an account not created yet it
+    // waits on the draft until commit.
+    let mut pending_password = None;
+    if let Some(pwd) = password {
+        match &instrument_id {
+            Some(id) => {
+                crate::statements::password::save_password(id, pwd, pool)
+                    .await
+                    .ok();
+            }
+            None => pending_password = crate::statements::password::encrypt_password(pwd).ok(),
+        }
     }
 
-    if let (Some(ref start), Some(ref end)) = (&meta.billing_period_start, &meta.billing_period_end)
-    {
-        let dup = check_billing_cycle_duplicate(&instrument_id, start, end, pool).await?;
+    // A new account has no statements yet, so no duplicate cycle.
+    if let (Some(id), Some(start), Some(end)) = (
+        &instrument_id,
+        &meta.billing_period_start,
+        &meta.billing_period_end,
+    ) {
+        let dup = check_billing_cycle_duplicate(id, start, end, pool).await?;
         if dup == DuplicateCheckResult::DuplicateBillingCycle {
             tracing::warn!(
                 "Duplicate billing cycle: instrument='{}' period={} → {}",
-                instrument_id,
+                id,
                 start,
                 end
             );
@@ -765,15 +735,16 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
                 "duplicate_billing_cycle: cycle {} → {} already imported for instrument {}",
                 start,
                 end,
-                instrument_id
+                id
             ));
         }
     }
+    let progress_instrument = instrument_id.clone().unwrap_or_default();
 
     emit_processing_progress(
         app,
         stmt_id.as_deref(),
-        &instrument_id,
+        &progress_instrument,
         "duplicate_check",
         50,
     );
@@ -791,10 +762,23 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
     emit_processing_progress(
         app,
         stmt_id.as_deref(),
-        &instrument_id,
+        &progress_instrument,
         "extracting_rows",
         65,
     );
+
+    // Nothing read at all, not even the period: not a statement to review
+    // (statement parser audit P-4). A statement with a period and no rows is
+    // a quiet month, and is staged.
+    if rows.is_empty() && meta.billing_period_start.is_none() && meta.billing_period_end.is_none() {
+        return park(
+            ParkedAs::Unreadable,
+            "No transactions and no statement period could be read from this statement."
+                .to_string(),
+            Some(issuer),
+        )
+        .await;
+    }
 
     delete_orphaned_queued_row(Some(&draft_id), pool).await;
 
@@ -820,7 +804,7 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
         id: draft_id.clone(),
         origin: origin.to_string(),
         file_hash: file_hash.to_string(),
-        instrument_id: Some(instrument_id.clone()),
+        instrument_id: instrument_id.clone(),
         issuer_name: Some(issuer.clone()),
         masked_identifier: Some(masked.clone()),
         instrument_type: Some(instrument_type.clone()),
@@ -841,6 +825,8 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
             let missed = crate::statements::row_extractor::missed_lines(&parse_result.pages);
             (!missed.is_empty()).then(|| serde_json::to_string(&missed).unwrap_or_default())
         },
+        network: meta.network.clone(),
+        password_ciphertext: pending_password,
     };
     let conn = pool
         .get()
@@ -856,7 +842,7 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
         draft_id,
         origin
     );
-    emit_processing_progress(app, Some(&draft_id), &instrument_id, "staged", 100);
+    emit_processing_progress(app, Some(&draft_id), &progress_instrument, "staged", 100);
 
     let staged_payload = serde_json::json!({ "draft_id": draft_id, "origin": origin });
     events::emit(events::STAGED, staged_payload.clone());
@@ -1009,13 +995,33 @@ async fn commit_claimed_draft<R: tauri::Runtime>(
         let itype = edited_metadata.instrument_type.clone();
         let issuer = edited_metadata.issuer_name.clone();
         let masked = edited_metadata.masked_identifier.clone();
+        let network = draft.network.clone();
+        let pending_password = draft.password_ciphertext.clone();
         conn.interact(
             move |c| -> anyhow::Result<(String, Vec<String>, Vec<String>)> {
                 c.execute_batch("BEGIN IMMEDIATE")?;
                 let result = (|| -> anyhow::Result<(String, Vec<String>, Vec<String>)> {
+                    // A new account is created here, once the user has seen
+                    // the statement (statement parser audit P-3).
                     let instrument_id = crate::db::instruments::get_or_create_instrument(
-                        c, &itype, &issuer, &masked, None,
+                        c,
+                        &itype,
+                        &issuer,
+                        &masked,
+                        network.as_deref(),
                     )?;
+                    if let Some(ciphertext) = &pending_password {
+                        c.execute(
+                            "INSERT INTO pdf_passwords \
+                             (id, instrument_id, password_ciphertext, success_count, created_at) \
+                             VALUES (?1, ?2, ?3, 1, datetime('now'))",
+                            rusqlite::params![
+                                uuid::Uuid::new_v4().to_string(),
+                                instrument_id,
+                                ciphertext
+                            ],
+                        )?;
+                    }
                     crate::statements::metadata_extractor::write_statement_row_sync(
                         c,
                         &stmt_id,
@@ -1285,8 +1291,9 @@ fn awaiting_instrument_source(
 /// and the reason are stored on the row so the Statements queue can show and
 /// act on it after a restart (audit F8-1: it used to live only in a one-off
 /// event and an in-memory dialog).
-async fn create_awaiting_instrument_row(
+async fn create_parked_row(
     statement_id: &str,
+    kind: ParkedAs,
     mut json_obj: serde_json::Value,
     password: Option<&str>,
     reason: &str,
@@ -1307,15 +1314,22 @@ async fn create_awaiting_instrument_row(
 
     let source_json = json_obj.to_string();
 
+    let (failure_type, status, action) = match kind {
+        ParkedAs::AwaitingInstrument => (
+            "instrument_unresolved",
+            "awaiting_instrument_confirmation",
+            "instrument_gate_blocked",
+        ),
+        ParkedAs::Unreadable => ("parse_failed", "failed", "statement_unreadable"),
+    };
     let stmt_id_for_log = stmt_id.clone();
     let conn = pool.get().await?;
     conn.interact(move |c| {
         c.execute(
             "INSERT INTO unprocessed_statements \
              (id, statement_source_json, failure_type, failure_reason, status) \
-             VALUES (?, ?, 'instrument_unresolved', ?, \
-             'awaiting_instrument_confirmation')",
-            rusqlite::params![stmt_id, source_json, reason],
+             VALUES (?, ?, ?, ?, ?)",
+            rusqlite::params![stmt_id, source_json, failure_type, reason, status],
         )?;
         if let Err(e) = crate::db::audit_log::insert(
             c,
@@ -1323,7 +1337,7 @@ async fn create_awaiting_instrument_row(
                 id: uuid::Uuid::new_v4().to_string(),
                 actor_type: Some("system".to_string()),
                 actor_id: None,
-                action: Some("instrument_gate_blocked".to_string()),
+                action: Some(action.to_string()),
                 resource_type: Some("statement".to_string()),
                 resource_id: Some(stmt_id_for_log),
                 before_json: None,
@@ -1331,20 +1345,14 @@ async fn create_awaiting_instrument_row(
                 created_at: chrono::Utc::now(),
             },
         ) {
-            tracing::warn!(
-                "Failed to record instrument_gate_blocked audit event: {}",
-                e
-            );
+            tracing::warn!("Failed to record {} audit event: {}", action, e);
         }
         Ok::<(), rusqlite::Error>(())
     })
     .await
-    .map_err(|e| anyhow::anyhow!("DB interact error (create_awaiting_instrument_row): {}", e))??;
+    .map_err(|e| anyhow::anyhow!("DB interact error (create_parked_row): {}", e))??;
 
-    tracing::info!(
-        "Created awaiting_instrument_confirmation row for statement_id='{}'",
-        statement_id
-    );
+    tracing::info!("Parked statement_id='{}' as {}", statement_id, status);
     Ok(())
 }
 
@@ -1468,6 +1476,10 @@ pub async fn statements_confirm_instrument(
             "status": "awaiting_instrument_confirmation",
             "statement_id": unprocessed_id
         })),
+        Ok(PipelineOutcome::Unreadable(unprocessed_id)) => Ok(serde_json::json!({
+            "status": "unreadable",
+            "statement_id": unprocessed_id
+        })),
         Err(e) => {
             tracing::error!(
                 "statements_confirm_instrument: pipeline failed for statement_id='{}': {}",
@@ -1485,44 +1497,6 @@ pub async fn statements_confirm_instrument(
             .ok();
             Err(crate::error::AppError::Unknown(e.to_string()))
         }
-    }
-}
-
-async fn check_filename_billing_cycle_all_instruments(
-    filename: &str,
-    pool: &deadpool_sqlite::Pool,
-) -> anyhow::Result<Option<crate::statements::duplicate_check::DuplicateCheckResult>> {
-    use crate::statements::duplicate_check::extract_billing_period_from_filename;
-
-    match extract_billing_period_from_filename(filename) {
-        Some((start, end)) => {
-            let conn = pool.get().await?;
-            let s = start.clone();
-            let e = end.clone();
-            let count: i64 = conn
-                .interact(move |c| {
-                    c.query_row(
-                        "SELECT COUNT(*) FROM statements \
-                         WHERE billing_period_start = ? AND billing_period_end = ? \
-                         AND is_duplicate = 0",
-                        rusqlite::params![s, e],
-                        |row| row.get(0),
-                    )
-                })
-                .await
-                .map_err(|e| anyhow::anyhow!("DB interact error: {}", e))??;
-
-            if count > 0 {
-                Ok(Some(
-                    crate::statements::duplicate_check::DuplicateCheckResult::DuplicateBillingCycle,
-                ))
-            } else {
-                Ok(Some(
-                    crate::statements::duplicate_check::DuplicateCheckResult::NoDuplicate,
-                ))
-            }
-        }
-        None => Ok(None),
     }
 }
 
@@ -1686,7 +1660,16 @@ async fn stage_unlocked_statement(
             "status": "unlocked",
             "draft_id": draft_id
         })),
-        Ok(PipelineOutcome::BlockedAwaitingInstrument(unprocessed_id)) => {
+        Ok(
+            outcome @ (PipelineOutcome::BlockedAwaitingInstrument(_)
+            | PipelineOutcome::Unreadable(_)),
+        ) => {
+            let (status, unprocessed_id) = match outcome {
+                PipelineOutcome::Unreadable(id) => ("unreadable", id),
+                PipelineOutcome::BlockedAwaitingInstrument(id) | PipelineOutcome::Staged(id) => {
+                    ("awaiting_instrument_confirmation", id)
+                }
+            };
             let conn = pool
                 .get()
                 .await
@@ -1705,7 +1688,7 @@ async fn stage_unlocked_statement(
             .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
 
             Ok(serde_json::json!({
-                "status": "awaiting_instrument_confirmation",
+                "status": status,
                 "statement_id": unprocessed_id
             }))
         }
@@ -1880,6 +1863,7 @@ pub async fn statements_retry_unprocessed(
 enum RetryOutcome {
     Unlocked { draft_id: String },
     AwaitingInstrument { statement_id: String },
+    Unreadable { statement_id: String },
     StillLocked { filename: String },
     BytesExpired { filename: String },
 }
@@ -1892,6 +1876,10 @@ impl RetryOutcome {
             }
             Self::AwaitingInstrument { statement_id } => serde_json::json!({
                 "status": "awaiting_instrument_confirmation",
+                "statement_id": statement_id
+            }),
+            Self::Unreadable { statement_id } => serde_json::json!({
+                "status": "unreadable",
                 "statement_id": statement_id
             }),
             Self::StillLocked { .. } => {
@@ -1988,7 +1976,10 @@ async fn retry_one_unprocessed(
 
     match pipeline_result {
         Ok(PipelineOutcome::Staged(draft_id)) => Ok(RetryOutcome::Unlocked { draft_id }),
-        Ok(PipelineOutcome::BlockedAwaitingInstrument(unprocessed_id)) => {
+        Ok(
+            outcome @ (PipelineOutcome::BlockedAwaitingInstrument(_)
+            | PipelineOutcome::Unreadable(_)),
+        ) => {
             let conn = pool
                 .get()
                 .await
@@ -2006,8 +1997,14 @@ async fn retry_one_unprocessed(
             .await
             .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
 
-            Ok(RetryOutcome::AwaitingInstrument {
-                statement_id: unprocessed_id,
+            Ok(match outcome {
+                PipelineOutcome::Unreadable(statement_id) => {
+                    RetryOutcome::Unreadable { statement_id }
+                }
+                PipelineOutcome::BlockedAwaitingInstrument(statement_id)
+                | PipelineOutcome::Staged(statement_id) => {
+                    RetryOutcome::AwaitingInstrument { statement_id }
+                }
             })
         }
         Err(e) => {
@@ -2066,6 +2063,7 @@ pub async fn statements_reparse_all(
                 parsed += 1
             }
             Ok(RetryOutcome::StillLocked { .. }) => still_locked += 1,
+            Ok(RetryOutcome::Unreadable { .. }) => failed += 1,
             Ok(RetryOutcome::BytesExpired { .. }) => expired += 1,
             Err(e) => {
                 tracing::warn!(
@@ -2524,6 +2522,8 @@ pub async fn statements_get_draft(
         "statement_date": draft.statement_date,
         "current_balance": draft.current_balance,
         "minimum_due": draft.minimum_due,
+        // No account matched when it was read: committing creates one (P-3).
+        "new_account": draft.instrument_id.is_none(),
         "rows": rows,
         "status": draft.status,
         "missing_pages": draft
@@ -5118,6 +5118,8 @@ mod tests {
                 updated_at: None,
                 missing_pages: None,
                 missed_lines: None,
+                network: None,
+                password_ciphertext: None,
             };
             crate::db::statement_drafts::insert(c, &row).unwrap();
         })

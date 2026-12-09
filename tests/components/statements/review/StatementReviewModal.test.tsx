@@ -101,6 +101,20 @@ describe('StatementReviewModal once staged', () => {
     expect(screen.getByLabelText('Minimum due (₹)')).toHaveValue(1200);
   });
 
+  // Parser audit P-3: an account is created only when the statement is saved,
+  // so the review says so when no account matched.
+  it('says saving adds the account when none matched, and not otherwise', async () => {
+    asMock(API.statements.getDraft).mockResolvedValue({ ...DRAFT, new_account: true });
+    const { unmount } = render(<StatementReviewModal />);
+    expect(await screen.findByText(/isn't one of your accounts yet/)).toBeInTheDocument();
+    unmount();
+
+    asMock(API.statements.getDraft).mockResolvedValue({ ...DRAFT, new_account: false });
+    render(<StatementReviewModal />);
+    await screen.findByLabelText('Bank name');
+    expect(screen.queryByText(/isn't one of your accounts yet/)).not.toBeInTheDocument();
+  });
+
   it('shows a bank account statement its own fields, not card ones', async () => {
     // Gap F13: an HDFC savings statement was reviewed as if it were a card.
     asMock(API.statements.getDraft).mockResolvedValue({

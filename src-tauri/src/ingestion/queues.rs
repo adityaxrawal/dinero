@@ -1930,9 +1930,11 @@ fn spawn_statement_dispatcher<R: tauri::Runtime>(
                 use crate::statements::events;
                 match &result {
                     Ok(crate::commands::PipelineOutcome::Staged(_draft_id)) => {}
-                    Ok(crate::commands::PipelineOutcome::BlockedAwaitingInstrument(
-                        _unprocessed_id,
-                    )) => {}
+                    // Parked in the Statements queue, which has told the window.
+                    Ok(
+                        crate::commands::PipelineOutcome::BlockedAwaitingInstrument(_)
+                        | crate::commands::PipelineOutcome::Unreadable(_),
+                    ) => {}
                     Err(e) => {
                         tracing::warn!(
                             "Statement Queue job failed (file='{}'): {}",

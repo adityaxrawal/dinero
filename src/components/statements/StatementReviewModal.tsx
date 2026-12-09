@@ -107,7 +107,11 @@ export default function StatementReviewModal() {
 
             {isStaged && metadata && (
               <div className="flex-1 flex flex-col gap-4 min-h-0">
-                <DraftMetadataForm metadata={metadata} onChange={draft.setMetadata} />
+                <DraftMetadataForm
+                  metadata={metadata}
+                  onChange={draft.setMetadata}
+                  newAccount={draft.newAccount}
+                />
                 <MissedLinesPanel lines={draft.missedLines} onAdd={draft.addMissedLine} />
                 <DraftRowsEditor
                   rows={draft.rows}

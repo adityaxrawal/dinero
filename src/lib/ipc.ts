@@ -378,6 +378,8 @@ export interface StatementDraft {
   statement_date: string | null;
   current_balance: number | null;
   minimum_due: number | null;
+  /** No account matched when the statement was read: committing creates one. */
+  new_account?: boolean;
   rows: DraftRow[];
   status: string;
   /** Pages neither the text layer nor OCR could read (review P3). */

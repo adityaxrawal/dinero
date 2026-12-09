@@ -87,6 +87,30 @@ impl SenderValidator {
         )
     }
 
+    /// Every name of every bank in the registry, each paired with the bank's
+    /// canonical name (its shortest display name, as `short_name_for_sender`
+    /// reports it, in the instruments table's spelling). Used to recognise a
+    /// bank named in a statement (statement parser audit P-1).
+    pub fn bank_names(&self) -> Vec<(String, String)> {
+        self.registry
+            .senders
+            .iter()
+            .filter(|s| s.classification != "noise")
+            .flat_map(|s| {
+                let short = s
+                    .display_names
+                    .iter()
+                    .min_by_key(|n| n.len())
+                    .unwrap_or(&s.bank_name);
+                let canonical = crate::statements::metadata_extractor::canonical_bank(short);
+                s.display_names
+                    .iter()
+                    .chain(std::iter::once(&s.bank_name))
+                    .map(move |name| (name.clone(), canonical.clone()))
+            })
+            .collect()
+    }
+
     /// All known display names, used to spot lookalike senders.
     pub fn all_display_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self

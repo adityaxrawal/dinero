@@ -8,6 +8,7 @@ use crate::extraction::normalization::clean_masked_identifier;
 use crate::statements::parser::ParsedPage;
 use anyhow::Result;
 use regex::Regex;
+use std::sync::OnceLock;
 
 #[derive(Debug, Default, Clone)]
 pub struct StatementMetadata {
@@ -72,23 +73,13 @@ pub fn classify_statement_instrument(
 pub fn extract_metadata(pages: &[ParsedPage]) -> Result<StatementMetadata> {
     let mut meta = StatementMetadata::default();
 
-    let first_page_text: String = pages
-        .first()
-        .map(|p| p.text.as_str())
-        .unwrap_or("")
-        .to_string();
-    let full_text: String = pages
-        .iter()
-        .map(|p| p.text.as_str())
-        .collect::<Vec<_>>()
-        .join("\n");
-    let header_text = if first_page_text.trim().len() > 20 {
-        &first_page_text
-    } else {
-        &full_text
-    };
+    let header_text = &header_text(pages);
 
-    meta.issuer_name = detect_issuer(header_text);
+    // The bank and own account number are read only above the transaction
+    // table: a bank or a masked number in the rows is a counterparty's
+    // (statement parser audit P-1, P-5).
+    let header_block = header_block(header_text);
+    meta.issuer_name = detect_issuer(header_block);
 
     let period_labels = r"(?:billing|statement)\s+period";
     meta.billing_period_start = extract_date_pattern(
@@ -157,13 +148,16 @@ pub fn extract_metadata(pages: &[ParsedPage]) -> Result<StatementMetadata> {
         value_below_label(header_text, total_labels, AMOUNT).and_then(|v| parse_amount(&v))
     });
 
+    // Only a labelled own-account field: an unlabelled masked number can be a
+    // counterparty's account in the first rows (P-5). Labels may be written
+    // without spaces ("AccountNo :", P-6).
     meta.masked_identifier = extract_text_pattern(
-        header_text,
+        header_block,
         &[
-            r"(?i)card\s+(?:ending|number|no\.?)\s*:?\s*([\dXx*][\dXx*\s\-]{3,24}\d)",
-            r"(?i)a/c\s+(?:no\.?|number|ending)\s*:?\s*([\dXx*][\dXx*\s\-]{3,24}\d)",
-            r"(?i)account\s+(?:no\.?|number|ending)\s*:?\s*([\dXx*][\dXx*\s\-]{3,24}\d)",
-            r"(?i)([Xx*]{2,}[\dXx*\s\-]*\d{2,4})\b",
+            r"(?i)card\s*(?:ending(?:\s+with)?|number|no\.?)\s*:?\s*([\dXx*][\dXx*\s\-]{3,24}\d)",
+            r"(?i)statement\s+ending(?:\s+with)?\s*:?\s*([\dXx*][\dXx*\s\-]{1,24}\d)",
+            r"(?i)a/c\s*(?:no\.?|number|ending)\s*:?\s*([\dXx*][\dXx*\s\-]{3,24}\d)",
+            r"(?i)account\s*(?:no\.?|number|ending)\s*:?\s*([\dXx*][\dXx*\s\-]{3,24}\d)",
         ],
     )
     .map(|s| clean_masked_identifier(&s))
@@ -182,35 +176,189 @@ pub fn extract_metadata(pages: &[ParsedPage]) -> Result<StatementMetadata> {
     Ok(meta)
 }
 
-/// Identifies the issuing bank from statement text.
-fn detect_issuer(text: &str) -> Option<String> {
-    const ISSUERS: &[(&str, &str)] = &[
-        ("American Express", "AMEX"),
-        ("amex", "AMEX"),
-        ("HDFC Bank", "HDFC"),
-        ("hdfc", "HDFC"),
-        ("ICICI Bank", "ICICI"),
-        ("icici", "ICICI"),
-        ("Axis Bank", "Axis"),
-        ("axis bank", "Axis"),
-        ("State Bank of India", "SBI"),
-        ("sbi", "SBI"),
-        ("Kotak Mahindra", "Kotak"),
-        ("kotak", "Kotak"),
-        ("IndusInd Bank", "IndusInd"),
-        ("indusind", "IndusInd"),
-        ("Yes Bank", "Yes Bank"),
-        ("yes bank", "Yes Bank"),
-        ("IDFC FIRST", "IDFC"),
-        ("idfc", "IDFC"),
-    ];
-    let lower = text.to_lowercase();
-    for (pattern, canonical) in ISSUERS {
-        if lower.contains(&pattern.to_lowercase()) {
-            return Some(canonical.to_string());
+/// The text a statement's header is read from: page 1, or the whole
+/// document when page 1 is nearly empty.
+fn header_text(pages: &[ParsedPage]) -> String {
+    let first = pages.first().map(|p| p.text.as_str()).unwrap_or("");
+    if first.trim().len() > 20 {
+        first.to_string()
+    } else {
+        pages
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// The banks a statement's header names (see `issuer_candidates`).
+pub fn statement_issuer_candidates(pages: &[ParsedPage]) -> Vec<String> {
+    issuer_candidates(header_block(&header_text(pages)))
+}
+
+/// The part of a statement page above its transaction table: everything
+/// before the first line that starts with a date and carries an amount.
+pub fn header_block(text: &str) -> &str {
+    static ROW: OnceLock<Regex> = OnceLock::new();
+    let row = ROW.get_or_init(|| {
+        Regex::new(
+            r"(?m)^[ \t]*\d{1,2}[/\-. ](?:\d{1,2}|[A-Za-z]{3})[/\-. ]\d{2,4}\b.*\d[\d,]*\.\d{2}",
+        )
+        .expect("static regex must compile")
+    });
+    row.find(text).map_or(text, |m| &text[..m.start()])
+}
+
+/// Every name a bank goes by, as (pattern, canonical bank): the well-known
+/// short names, then the verified-sender registry the email pipeline uses
+/// (statement parser audit P-1: nine names used to be the whole list).
+fn bank_patterns() -> &'static [(Regex, String)] {
+    static PATTERNS: OnceLock<Vec<(Regex, String)>> = OnceLock::new();
+    PATTERNS.get_or_init(|| {
+        const SHORT_NAMES: &[(&str, &str)] = &[
+            ("American Express", "AMEX"),
+            ("Amex", "AMEX"),
+            ("HDFC", "HDFC"),
+            ("ICICI", "ICICI"),
+            ("Axis Bank", "Axis"),
+            ("State Bank of India", "SBI"),
+            ("SBI", "SBI"),
+            ("Kotak", "Kotak"),
+            ("IndusInd", "IndusInd"),
+            ("Yes Bank", "Yes Bank"),
+            ("IDFC", "IDFC"),
+        ];
+        let mut names: Vec<(String, String)> = SHORT_NAMES
+            .iter()
+            .map(|(n, c)| (n.to_string(), c.to_string()))
+            .collect();
+        names.extend(crate::ingestion::verified_senders::SenderValidator::new().bank_names());
+        let mut seen = std::collections::HashSet::new();
+        names
+            .into_iter()
+            .filter(|(name, _)| seen.insert(name.to_lowercase()))
+            .filter_map(|(name, canonical)| Some((bank_name_regex(&name)?, canonical)))
+            .collect()
+    })
+}
+
+/// A bank name as a whole word, any spacing between its words. A name may run
+/// into "Bank" ("HDFCBANKLTD"), but never into other letters or digits, so
+/// "@okaxis" isn't Axis and the IFSC "HDFC0001234" isn't the letterhead.
+/// Names of three letters or fewer ("BOB", "ING", "Fi") match only as written.
+fn bank_name_regex(name: &str) -> Option<Regex> {
+    let words: Vec<String> = name.split_whitespace().map(regex::escape).collect();
+    if words.is_empty() {
+        return None;
+    }
+    let body = words.join(r"\s*");
+    let acronym = name.len() <= 3;
+    let flags = if acronym { "" } else { "(?i)" };
+    let bank_suffix = if name.to_lowercase().ends_with("bank") {
+        String::new()
+    } else {
+        format!(r"|{body}\s*bank")
+    };
+    Regex::new(&format!(r"{flags}\b(?:{body}\b{bank_suffix})")).ok()
+}
+
+/// The banks a statement header names, in the order they first appear.
+pub fn issuer_candidates(header: &str) -> Vec<String> {
+    let mut found: Vec<(usize, String)> = bank_patterns()
+        .iter()
+        .filter_map(|(re, canonical)| re.find(header).map(|m| (m.start(), canonical.clone())))
+        .collect();
+    found.sort();
+    let mut banks: Vec<String> = Vec::new();
+    for (_, bank) in found {
+        if !banks.contains(&bank) {
+            banks.push(bank);
         }
     }
-    None
+    banks
+}
+
+/// The statement's bank when its header names exactly one; None when it names
+/// none, or several (the user is asked rather than the first one guessed).
+fn detect_issuer(header: &str) -> Option<String> {
+    match issuer_candidates(header).as_slice() {
+        [only] => Some(only.clone()),
+        _ => None,
+    }
+}
+
+/// A bank name as the instruments table keys it: the alias table's name, also
+/// for spellings it lacks a space in ("HDFCBank").
+pub fn canonical_bank(name: &str) -> String {
+    let trimmed = name.trim();
+    let canonical = crate::db::instruments::canonical_issuer(trimmed);
+    if canonical != trimmed {
+        return canonical;
+    }
+    let squashed = trimmed.to_lowercase().replace(' ', "");
+    if let Some(base) = squashed.strip_suffix("bank") {
+        let base_canonical = crate::db::instruments::canonical_issuer(base);
+        if base_canonical != base {
+            return base_canonical;
+        }
+    }
+    trimmed.to_string()
+}
+
+/// Which bank a statement is for, from what its header names and the verified
+/// sender of the email it came with (statement parser audit P-1, P-2).
+#[derive(Debug, PartialEq)]
+pub enum IssuerDecision {
+    Known(String),
+    /// Ask the user; `suggestion` pre-fills the answer.
+    Ask {
+        suggestion: Option<String>,
+        reason: String,
+    },
+}
+
+/// The sender's bank is the strongest evidence: it settles a header naming
+/// several banks, but a header that names only other banks is a conflict the
+/// user decides. Without a sender, the header must name exactly one bank.
+pub fn decide_issuer(candidates: &[String], sender_bank: Option<&str>) -> IssuerDecision {
+    const UNREAD: &str = "The bank (issuer) could not be read from this statement.";
+    let named = candidates.join(", ");
+    match sender_bank.map(|s| (s, sender_bank_canonical(s))) {
+        Some((_, bank)) if candidates.contains(&bank) => IssuerDecision::Known(bank),
+        Some((sender, _)) if candidates.is_empty() => IssuerDecision::Ask {
+            suggestion: Some(sender.to_string()),
+            reason: UNREAD.to_string(),
+        },
+        Some((sender, _)) => IssuerDecision::Ask {
+            suggestion: Some(sender.to_string()),
+            reason: format!(
+                "The statement names {named}, but it came in an email from {sender}. Confirm which account it belongs to."
+            ),
+        },
+        None => match candidates {
+            [only] => IssuerDecision::Known(only.clone()),
+            [] => IssuerDecision::Ask {
+                suggestion: None,
+                reason: UNREAD.to_string(),
+            },
+            _ => IssuerDecision::Ask {
+                suggestion: candidates.first().cloned(),
+                reason: format!(
+                    "The statement names more than one bank ({named}). Confirm which account it belongs to."
+                ),
+            },
+        },
+    }
+}
+
+/// A verified sender's bank name ("Slice (North East Small Finance Bank)") as
+/// the bank `issuer_candidates` reports for it.
+fn sender_bank_canonical(sender_bank: &str) -> String {
+    bank_patterns()
+        .iter()
+        .find(|(re, _)| re.find(sender_bank).is_some_and(|m| m.start() == 0))
+        .map(|(_, canonical)| canonical.clone())
+        .unwrap_or_else(|| canonical_bank(sender_bank))
 }
 
 /// Normalises a date string to ISO form.
@@ -430,52 +578,6 @@ pub async fn write_statement_row(
     Ok(stmt_id.to_string())
 }
 
-/// Resolves the statement's instrument through the single shared resolver
-/// (`db::instruments::get_or_create_instrument`, audit A-3), so a statement
-/// and an email alert for the same card land on one instrument.
-///
-/// Where identification is not confident the user is asked instead (the
-/// Instrument Gate, before this is called). A misattributed statement corrupts
-/// the balances of two accounts at once, so guessing is the worse option.
-pub async fn resolve_or_create_instrument(
-    instrument_type: &str,
-    issuer_name: &str,
-    masked_identifier: &str,
-    network: Option<&str>,
-    pool: &deadpool_sqlite::Pool,
-) -> Result<String> {
-    let itype = instrument_type.to_string();
-    let issuer = issuer_name.to_string();
-    let masked = masked_identifier.to_string();
-    let net = network.map(|n| n.to_string());
-
-    let conn = pool.get().await?;
-    let instrument_id = conn
-        .interact(move |c| {
-            crate::db::instruments::get_or_create_instrument(
-                c,
-                &itype,
-                &issuer,
-                &masked,
-                net.as_deref(),
-            )
-        })
-        .await
-        .map_err(|e| {
-            anyhow::anyhow!("DB interact error (resolve_or_create_instrument): {}", e)
-        })??;
-
-    tracing::debug!(
-        "Instrument resolved: id='{}' type='{}' issuer='{}' masked='{}'",
-        instrument_id,
-        instrument_type,
-        issuer_name,
-        masked_identifier
-    );
-
-    Ok(instrument_id)
-}
-
 #[cfg(test)]
 mod real_statement_headers {
     #[test]
@@ -516,6 +618,122 @@ mod real_statement_headers {
     }
 
     use super::*;
+
+    /// Statement parser audit P-1: the ••6969 account came from a Slice
+    /// statement whose page 1 mentioned "hdfc". Banks are matched as whole
+    /// names from the registry, and only above the transaction table.
+    #[test]
+    fn issuer_is_a_whole_bank_name_from_the_header_only() {
+        let slice = "slice\nNorth East Small Finance Bank\nAccount No : XXXXXXXX6969\n\
+            Date Narration Amount Balance\n\
+            01/09/26 NEFT-HDFC0001234-HDFC BANK TRANSFER 2,000.00 5,000.00\n";
+        assert_eq!(issuer_candidates(header_block(slice)), vec!["Slice"]);
+        assert_eq!(meta_of(slice).issuer_name.as_deref(), Some("Slice"));
+
+        for (header, want) in [
+            ("HDFCBANKLTD. Statement of account", vec!["HDFC"]),
+            ("HDFC Bank Credit Card Statement", vec!["HDFC"]),
+            ("Jupiter account statement", vec!["Jupiter"]),
+            ("Pay to 8127696200@jupiteraxis via user@okaxis", vec![]),
+            ("IFSC HDFC0001234 MICR 110240001", vec![]),
+            ("Punjab National Bank Credit Card", vec!["PNB"]),
+            ("Bob's corner store", vec![]),
+        ] {
+            assert_eq!(issuer_candidates(header), want, "for {header:?}");
+        }
+    }
+
+    /// Two banks in the header and no email to settle it: ask, don't guess.
+    #[test]
+    fn a_header_naming_two_banks_has_no_issuer() {
+        let meta = meta_of("slice\nYour HDFC Bank account XXXX1111 was debited\n");
+        assert_eq!(meta.issuer_name, None);
+    }
+
+    /// P-2: the verified sender settles which named bank it is, and a header
+    /// naming only another bank is a conflict for the user.
+    #[test]
+    fn the_email_sender_decides_or_conflicts() {
+        let both = vec!["Slice".to_string(), "HDFC".to_string()];
+        assert_eq!(
+            decide_issuer(&both, Some("Slice (North East Small Finance Bank)")),
+            IssuerDecision::Known("Slice".into())
+        );
+        assert_eq!(
+            decide_issuer(&["HDFC".to_string()], Some("HDFC Bank")),
+            IssuerDecision::Known("HDFC".into())
+        );
+        match decide_issuer(&["HDFC".to_string()], Some("Slice")) {
+            IssuerDecision::Ask { suggestion, reason } => {
+                assert_eq!(suggestion.as_deref(), Some("Slice"));
+                assert!(
+                    reason.contains("HDFC") && reason.contains("Slice"),
+                    "{reason}"
+                );
+            }
+            other => panic!("a conflict must ask, got {other:?}"),
+        }
+        assert!(matches!(
+            decide_issuer(&[], Some("Slice")),
+            IssuerDecision::Ask {
+                suggestion: Some(_),
+                ..
+            }
+        ));
+        assert!(matches!(
+            decide_issuer(&both, None),
+            IssuerDecision::Ask { .. }
+        ));
+        assert_eq!(
+            decide_issuer(&["Axis".to_string()], None),
+            IssuerDecision::Known("Axis".into())
+        );
+    }
+
+    /// P-5: an unlabelled masked number is a counterparty's, not the
+    /// statement's; P-6: labels may lack their space.
+    #[test]
+    fn the_account_number_comes_only_from_a_label() {
+        assert_eq!(
+            meta_of("HDFC Bank\nTransfer to XXXXXXXX1234 received\n").masked_identifier,
+            None
+        );
+        assert_eq!(
+            meta_of("HDFC BANK\nAccountNo :50100XXXXX4691\n")
+                .masked_identifier
+                .as_deref(),
+            Some("4691")
+        );
+        // Statement emails printed to PDF name the card in a sentence.
+        for (text, want) in [
+            (
+                "your FIRST Millennia Credit Card ending with XXXX3620 has been",
+                "3620",
+            ),
+            (
+                "your SBI Credit Card ending with XXXX XXXX XXXX\nXX03. Please note",
+                "03",
+            ),
+            (
+                "Airtel Axis Bank Mastercard Credit Card Statement ending XX25 - December",
+                "25",
+            ),
+        ] {
+            assert_eq!(
+                meta_of(text).masked_identifier.as_deref(),
+                Some(want),
+                "for {text:?}"
+            );
+        }
+        assert_eq!(
+            meta_of(
+                "HDFC BANK\nDate Narration Amount\n01/09/26 UPI to A/c No XXXX7777 100.00 900.00\n"
+            )
+            .masked_identifier,
+            None,
+            "a number inside the transaction table is a counterparty's"
+        );
+    }
 
     fn meta_of(text: &str) -> StatementMetadata {
         extract_metadata(&[ParsedPage {
@@ -722,54 +940,31 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn test_auto_create_instrument_from_statement() {
-        let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&temp_dir).unwrap();
-        let pool = crate::db::init_db(temp_dir.join("test.db")).await.unwrap();
+    /// P-3: staging only looks an account up; the account is created when
+    /// the draft is committed, and then found by the same key.
+    #[test]
+    fn staging_finds_an_account_but_never_creates_one() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let find = |c: &rusqlite::Connection| {
+            crate::db::instruments::existing_instrument(c, "credit_card", "HDFC Bank", "XXXX4321")
+                .unwrap()
+        };
+        assert_eq!(find(&conn), None, "nothing exists yet");
+        let count = |c: &rusqlite::Connection| -> i64 {
+            c.query_row("SELECT COUNT(*) FROM instruments", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(count(&conn), 0, "a lookup creates nothing");
 
-        let conn = pool.get().await.unwrap();
-        let existing: i64 = conn
-            .interact(|c| {
-                c.query_row(
-                    "SELECT COUNT(*) FROM instruments WHERE issuer_name = 'HDFC' AND masked_identifier = '4321'",
-                    [],
-                    |row| row.get(0),
-                )
-            })
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(existing, 0, "instrument must not exist before resolution");
-
-        let id1 = resolve_or_create_instrument("credit_card", "HDFC", "4321", Some("VISA"), &pool)
-            .await
-            .unwrap();
-        assert!(!id1.is_empty());
-
-        let id2 = resolve_or_create_instrument("credit_card", "HDFC", "4321", Some("VISA"), &pool)
-            .await
-            .unwrap();
-        assert_eq!(
-            id1, id2,
-            "resolving the same key twice must reuse the same instrument"
-        );
-
-        let count: i64 = conn
-            .interact(|c| {
-                c.query_row(
-                    "SELECT COUNT(*) FROM instruments WHERE issuer_name = 'HDFC' AND masked_identifier = '4321'",
-                    [],
-                    |row| row.get(0),
-                )
-            })
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            count, 1,
-            "exactly one instrument row must exist, never a duplicate"
-        );
+        let created = crate::db::instruments::get_or_create_instrument(
+            &conn,
+            "credit_card",
+            "HDFC",
+            "4321",
+            Some("VISA"),
+        )
+        .unwrap();
+        assert_eq!(find(&conn), Some(created), "found by its canonical key");
     }
 
     #[tokio::test]

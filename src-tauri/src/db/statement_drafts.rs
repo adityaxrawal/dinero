@@ -29,12 +29,18 @@ pub struct StatementDraftRow {
     pub missing_pages: Option<String>,
     /// JSON array of `row_extractor::MissedLine`; None when there are none.
     pub missed_lines: Option<String>,
+    /// The card network the statement names, for the account created at commit.
+    pub network: Option<String>,
+    /// The PDF password (encrypted) when the draft's account doesn't exist yet;
+    /// it is stored for the account when the draft is committed.
+    pub password_ciphertext: Option<Vec<u8>>,
 }
 
 const SELECT_COLUMNS: &str =
     "id, origin, file_hash, instrument_id, issuer_name, masked_identifier, \
      instrument_type, billing_period_start, billing_period_end, due_date, statement_date, \
-     current_balance, minimum_due, rows_json, status, created_at, updated_at, missing_pages, missed_lines";
+     current_balance, minimum_due, rows_json, status, created_at, updated_at, missing_pages, missed_lines, \
+     network, password_ciphertext";
 
 /// Maps a result row onto a draft record.
 fn row_from_sql(row: &Row) -> rusqlite::Result<StatementDraftRow> {
@@ -58,6 +64,8 @@ fn row_from_sql(row: &Row) -> rusqlite::Result<StatementDraftRow> {
         updated_at: row.get(16)?,
         missing_pages: row.get(17)?,
         missed_lines: row.get(18)?,
+        network: row.get(19)?,
+        password_ciphertext: row.get(20)?,
     })
 }
 
@@ -67,8 +75,8 @@ pub fn insert(conn: &Connection, draft: &StatementDraftRow) -> Result<()> {
         "INSERT INTO statement_drafts \
          (id, origin, file_hash, instrument_id, issuer_name, masked_identifier, instrument_type, \
           billing_period_start, billing_period_end, due_date, statement_date, current_balance, \
-          minimum_due, rows_json, status, missing_pages, missed_lines) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+          minimum_due, rows_json, status, missing_pages, missed_lines, network, password_ciphertext) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
         params![
             draft.id,
             draft.origin,
@@ -87,6 +95,8 @@ pub fn insert(conn: &Connection, draft: &StatementDraftRow) -> Result<()> {
             draft.status,
             draft.missing_pages,
             draft.missed_lines,
+            draft.network,
+            draft.password_ciphertext,
         ],
     )?;
     Ok(())
@@ -157,6 +167,60 @@ pub fn delete(conn: &Connection, id: &str) -> Result<bool> {
 mod tests {
     use super::*;
 
+    /// Migration 092 (statement parser audit P-3): an account staging created
+    /// for a draft that was never committed, with nothing else referencing it,
+    /// is removed; its pending draft keeps the password and network. Accounts
+    /// that predate the draft, hold data, or have a committed draft stay.
+    #[test]
+    fn unconfirmed_statement_accounts_are_removed_and_nothing_else() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        conn.execute_batch(
+            "INSERT INTO instruments (id, type, issuer_name, masked_identifier, network, created_at) VALUES
+               ('phantom', 'credit_card', 'HDFC', '6969', 'RuPay', '2026-12-09 01:20:00'),
+               ('manual',  'bank_account', 'HDFC', '4691', NULL,  '2026-12-01 10:00:00'),
+               ('used',    'credit_card', 'Axis', '1111', NULL,  '2026-12-09 01:20:00'),
+               ('booked',  'credit_card', 'SBI',  '2222', NULL,  '2026-12-09 01:20:00');
+             INSERT INTO statement_drafts (id, origin, file_hash, instrument_id, rows_json, status, created_at) VALUES
+               ('d_phantom', 'email_scan', 'h1', 'phantom', '[]', 'pending_review', '2026-12-09 01:21:00'),
+               ('d_manual',  'manual_upload', 'h2', 'manual', '[]', 'pending_review', '2026-12-09 01:21:00'),
+               ('d_used',    'manual_upload', 'h3', 'used',   '[]', 'pending_review', '2026-12-09 01:21:00'),
+               ('d_booked',  'manual_upload', 'h4', 'booked', '[]', 'committed',      '2026-12-09 01:21:00');
+             INSERT INTO pdf_passwords (id, instrument_id, password_ciphertext) VALUES
+               ('pw', 'phantom', X'C0FFEE');
+             INSERT INTO transactions (id, instrument_id, direction, amount_minor, currency, is_deleted)
+               VALUES ('t', 'used', 'debit', 100, 'INR', 0);",
+        )
+        .unwrap();
+
+        conn.execute_batch(include_str!(
+            "../../migrations/20260101000092_remove_unconfirmed_statement_accounts.sql"
+        ))
+        .unwrap();
+
+        let ids: Vec<String> = conn
+            .prepare("SELECT id FROM instruments ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(ids, vec!["booked", "manual", "used"]);
+        let pending = select_by_id(&conn, "d_phantom").unwrap().unwrap();
+        assert_eq!(pending.instrument_id, None);
+        assert_eq!(pending.password_ciphertext, Some(vec![0xC0, 0xFF, 0xEE]));
+        assert_eq!(pending.network.as_deref(), Some("RuPay"));
+        let passwords: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pdf_passwords", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(passwords, 0);
+        let fk_violations: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(fk_violations, 0);
+    }
+
     fn sample_row() -> StatementDraftRow {
         StatementDraftRow {
             id: "draft_1".to_string(),
@@ -178,6 +242,8 @@ mod tests {
             updated_at: None,
             missing_pages: None,
             missed_lines: None,
+            network: None,
+            password_ciphertext: None,
         }
     }
 

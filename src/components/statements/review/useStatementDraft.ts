@@ -213,6 +213,8 @@ export function useStatementDraft() {
     addRow,
     removeRow,
     isStaged: processingProgress?.stage === 'staged' || !!draft,
+    // No account matched the statement: saving creates one (parser audit P-3).
+    newAccount: !!draft?.new_account,
     missingPages: draft?.missing_pages ?? [],
     missedLines: (draft?.missed_lines ?? []).filter((l) => !addedMissed.has(`${l.page}:${l.text}`)),
     addMissedLine,

@@ -10,6 +10,7 @@
 //! locally, never stored in the repo: `DINERO_CORPUS_PASSWORDS="pw1;pw2"`
 //! (each is tried on each protected file).
 
+use dinero_app_lib::statements::metadata_extractor::extract_metadata;
 use dinero_app_lib::statements::parser::parse_in_memory_with_password;
 use dinero_app_lib::statements::password::is_pdf_unencrypted;
 use dinero_app_lib::statements::row_extractor::{extract_rows, missed_lines};
@@ -63,6 +64,17 @@ async fn report_statement_corpus() {
                     parsed.missing_pages,
                     missed.len()
                 );
+                // Who the statement is for: the bank and number it was
+                // identified by, and its period (statement parser audit P-1/P-5).
+                if let Ok(meta) = extract_metadata(&parsed.pages) {
+                    println!(
+                        "CORPUS #{i}   meta issuer={:?} masked={:?} period={:?}..{:?}",
+                        meta.issuer_name,
+                        meta.masked_identifier,
+                        meta.billing_period_start,
+                        meta.billing_period_end
+                    );
+                }
                 for m in missed.iter().take(8) {
                     println!("CORPUS #{i}   missed p{}: {}", m.page, m.text);
                 }

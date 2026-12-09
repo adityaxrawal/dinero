@@ -79,7 +79,11 @@ export function useStatementPasswordPrompt(onUnlocked: () => void) {
         close();
         openReviewModal(result.draft_id || pendingStatementId);
         onUnlocked();
-      } else if (result.status === 'awaiting_instrument_confirmation') {
+      } else if (
+        result.status === 'awaiting_instrument_confirmation' ||
+        result.status === 'unreadable'
+      ) {
+        // Parked in the Statements queue, which shows why.
         close();
       } else {
         setPasswordError(

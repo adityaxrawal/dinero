@@ -16,7 +16,6 @@ use dinero_app_lib::db;
 use dinero_app_lib::db::statement_drafts;
 use dinero_app_lib::reconciliation::audit::DecisionType;
 use dinero_app_lib::reconciliation::engine::IncomingObservation;
-use dinero_app_lib::statements::metadata_extractor::resolve_or_create_instrument;
 use dinero_app_lib::statements::row_extractor::StatementRow;
 use tauri::test::{mock_builder, mock_context, noop_assets};
 use tauri::{AppHandle, Manager};
@@ -264,9 +263,22 @@ async fn test_statement_overrides_email_where_both_exist() {
     // scope for this QA task to fix (flagged in this task's fix-log entry
     // for TASK-STMT-004/TXN-007 to reconcile); forcing both sides onto the
     // same resolved id here isolates this test to the precedence rule only.
-    let instrument_id = resolve_or_create_instrument("credit_card", "HDFC", "4321", None, &pool)
+    let instrument_id = pool
+        .get()
         .await
-        .expect("resolve_or_create_instrument failed");
+        .unwrap()
+        .interact(|c| {
+            dinero_app_lib::db::instruments::get_or_create_instrument(
+                c,
+                "credit_card",
+                "HDFC",
+                "4321",
+                None,
+            )
+        })
+        .await
+        .unwrap()
+        .expect("get_or_create_instrument failed");
 
     let conn = pool.get().await.unwrap();
     let email_obs = IncomingObservation {
@@ -558,4 +570,127 @@ async fn test_a_locked_statement_is_unlocked_only_once() {
             .is_err(),
         "a second unlock of the same statement is refused"
     );
+}
+
+/// Statement parser audit P-3: staging only reads the statement. Its account
+/// is created when the user commits the draft, and the PDF password waits on
+/// the draft until then (the ••6969 account was created for a draft that was
+/// never committed).
+#[tokio::test]
+async fn staging_creates_no_account_and_commit_does() {
+    let pool = migrated_pool("account_on_commit").await;
+    let app = mock_app();
+    let bytes = std::fs::read(fixture("hdfc_password_protected.pdf")).unwrap();
+    let count = |sql: &'static str| {
+        let pool = pool.clone();
+        async move {
+            let conn = pool.get().await.unwrap();
+            conn.interact(move |c| c.query_row(sql, [], |r| r.get::<_, i64>(0)))
+                .await
+                .unwrap()
+                .unwrap()
+        }
+    };
+
+    let draft_id = match stage_parse_pipeline(
+        &bytes,
+        "hdfc_password_protected.pdf",
+        "hash_account_on_commit",
+        &pool,
+        &app,
+        None,
+        Some("TEST1234"),
+        "manual_upload",
+        None,
+        None,
+    )
+    .await
+    .expect("staging must succeed")
+    {
+        PipelineOutcome::Staged(id) => id,
+        other => panic!("expected Staged, got {other:?}"),
+    };
+    let (draft, rows) = draft_rows(&pool, &draft_id).await;
+    assert_eq!(count("SELECT COUNT(*) FROM instruments").await, 0);
+    assert_eq!(draft.instrument_id, None);
+    assert!(
+        draft.password_ciphertext.is_some(),
+        "the password waits on the draft"
+    );
+    assert_eq!(count("SELECT COUNT(*) FROM pdf_passwords").await, 0);
+
+    commit_staged_draft(
+        &draft_id,
+        DraftMetadataUpdate {
+            issuer_name: draft.issuer_name.clone().unwrap(),
+            masked_identifier: draft.masked_identifier.clone().unwrap(),
+            instrument_type: draft.instrument_type.clone().unwrap(),
+            billing_period_start: draft.billing_period_start.clone(),
+            billing_period_end: draft.billing_period_end.clone(),
+            due_date: draft.due_date.clone(),
+            statement_date: draft.statement_date.clone(),
+            current_balance: draft.current_balance,
+            minimum_due: draft.minimum_due,
+        },
+        rows,
+        true,
+        &pool,
+        &app,
+    )
+    .await
+    .expect("commit must succeed");
+    assert_eq!(count("SELECT COUNT(*) FROM instruments").await, 1);
+    assert_eq!(
+        count("SELECT COUNT(*) FROM pdf_passwords p JOIN instruments i ON i.id = p.instrument_id")
+            .await,
+        1,
+        "the password is kept for the new account"
+    );
+}
+
+/// Statement parser audit P-4: a statement with no rows and no period isn't
+/// staged for review, and creates no account; it is parked under "Couldn't be
+/// read" with the reason.
+#[tokio::test]
+async fn a_statement_with_nothing_read_is_parked_as_unreadable() {
+    let pool = migrated_pool("unreadable").await;
+    let app = mock_app();
+    let bytes = std::fs::read(fixture("no_rows_no_period.pdf")).unwrap();
+    let outcome = stage_parse_pipeline(
+        &bytes,
+        "no_rows_no_period.pdf",
+        "hash_unreadable",
+        &pool,
+        &app,
+        None,
+        None,
+        "manual_upload",
+        None,
+        None,
+    )
+    .await
+    .expect("parking is not an error");
+    let parked = match outcome {
+        PipelineOutcome::Unreadable(id) => id,
+        other => panic!("expected Unreadable, got {other:?}"),
+    };
+    let conn = pool.get().await.unwrap();
+    let (status, failure_type, instruments, drafts): (String, String, i64, i64) = conn
+        .interact(move |c| {
+            c.query_row(
+                "SELECT status, failure_type, \
+                        (SELECT COUNT(*) FROM instruments), (SELECT COUNT(*) FROM statement_drafts) \
+                 FROM unprocessed_statements WHERE id = ?1",
+                [&parked],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (status.as_str(), failure_type.as_str()),
+        ("failed", "parse_failed")
+    );
+    assert_eq!((instruments, drafts), (0, 0));
 }
