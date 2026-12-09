@@ -1272,85 +1272,107 @@ pub(crate) async fn apply_layer6_success(
                 .and_then(crate::ingestion::message_processor::MessageProcessor::address_domain)
         });
 
-        let resolved = crate::db::instruments::resolve_instrument(
-            c,
-            enriched.instrument_type.as_deref(),
-            enriched.issuer_name.as_deref(),
-            enriched.masked_identifier.as_deref(),
-            enriched.network.as_deref(),
-        );
-        let instrument_archived = matches!(&resolved, Err(e)
-            if e.downcast_ref::<crate::db::instruments::InstrumentArchived>().is_some());
-        let instrument_id = match resolved {
-            Ok(id) => id,
-            Err(_) if instrument_archived => None,
-            Err(e) => return Err(e),
-        };
-        // An instrument the earlier layers already resolved stands when the
-        // model named none: the enrichment fills gaps, it does not erase.
-        let instrument_id = if instrument_archived {
-            None
-        } else {
-            instrument_id.or(row.instrument_id.take())
-        };
-        row.instrument_id = instrument_id.clone();
-
-        let confident_enough = is_self_transfer
-            || enriched
-                .confidence_score
-                .map(|s| s >= LAYER6_AUTO_RESOLVE_CONFIDENCE_THRESHOLD)
-                .unwrap_or(false);
-
-        let has_instrument = instrument_id.is_some();
-        // A balance-update placeholder carries amount_minor = 0 and merchant_raw =
-        // "Balance Update". evaluate_gate3 sees both as present and would auto-reconcile
-        // it as a real ₹0 transaction. Guard against that: only promote observations
-        // whose amount is actually positive.
-        let has_nonzero_amount = row.amount_minor.map(|a| a > 0).unwrap_or(false);
-        // Booking defaults a missing direction to debit and a missing currency
-        // to INR, so both must be present: a guess is never written to the
-        // ledger, the entry goes to review instead.
-        let ready = !review_only
-            && has_instrument
-            && has_nonzero_amount
-            && row.direction.is_some()
-            && row.currency.is_some()
-            && confident_enough
-            && crate::extraction::ladder::evaluate_gate3(
-                row.amount_minor.is_some(),
-                has_counterparty,
-                true,
-            );
-        // Same order of blame as `gate3_failure_reason`, which is what wrote
-        // the reason in the first place. Without the amount arm an entry the
-        // LLM left with no amount was filed as "low_confidence", sending the
-        // user looking for a confidence problem that was not the reason.
-        let review_reason = if ready {
-            None
-        } else if row.amount_minor.is_none() {
-            Some("gate3_failed:missing_amount")
-        } else if !has_counterparty {
-            Some("gate3_failed:missing_counterparty")
-        } else if row.direction.is_none() {
-            Some("gate3_failed:missing_direction")
-        } else if row.currency.is_none() {
-            Some("gate3_failed:missing_currency")
-        } else if instrument_archived {
-            Some("instrument_archived")
-        } else if !has_instrument {
-            Some("gate3_failed:missing_instrument")
-        } else if review_only {
-            Some(
-                crate::ingestion::message_processor::MessageProcessor::review_only_reason(
-                    sender_domain.as_deref(),
-                ),
-            )
-        } else {
-            Some("gate3_failed:low_confidence")
-        };
-        // One transaction for update + reconcile + settle (audit A-9).
+        // The account is resolved (and created, if new) in the same
+        // transaction as the update + reconcile + settle (audit A-9), so a
+        // failure can't leave an account with nothing on it (UPI linking
+        // plan, step 0). Each attempt starts from the row as it arrived.
         let decision = crate::db::retry_on_busy(c, || {
-            crate::reconciliation::engine::complete_observation(c, &row, &unassigned_id, review_reason)
+            c.execute_batch("BEGIN IMMEDIATE")?;
+            let mut row = row.clone();
+            let attempt = (|| {
+                let resolved = crate::db::instruments::resolve_instrument(
+                    c,
+                    enriched.instrument_type.as_deref(),
+                    enriched.issuer_name.as_deref(),
+                    enriched.masked_identifier.as_deref(),
+                    enriched.network.as_deref(),
+                );
+                let instrument_archived = matches!(&resolved, Err(e)
+                    if e.downcast_ref::<crate::db::instruments::InstrumentArchived>().is_some());
+                let instrument_id = match resolved {
+                    Ok(id) => id,
+                    Err(_) if instrument_archived => None,
+                    Err(e) => return Err(e),
+                };
+                // An instrument the earlier layers already resolved stands when the
+                // model named none: the enrichment fills gaps, it does not erase.
+                let instrument_id = if instrument_archived {
+                    None
+                } else {
+                    instrument_id.or(row.instrument_id.take())
+                };
+                row.instrument_id = instrument_id.clone();
+
+                let confident_enough = is_self_transfer
+                    || enriched
+                        .confidence_score
+                        .map(|s| s >= LAYER6_AUTO_RESOLVE_CONFIDENCE_THRESHOLD)
+                        .unwrap_or(false);
+
+                let has_instrument = instrument_id.is_some();
+                // A balance-update placeholder carries amount_minor = 0 and merchant_raw =
+                // "Balance Update". evaluate_gate3 sees both as present and would auto-reconcile
+                // it as a real ₹0 transaction. Guard against that: only promote observations
+                // whose amount is actually positive.
+                let has_nonzero_amount = row.amount_minor.map(|a| a > 0).unwrap_or(false);
+                // Booking defaults a missing direction to debit and a missing currency
+                // to INR, so both must be present: a guess is never written to the
+                // ledger, the entry goes to review instead.
+                let ready = !review_only
+                    && has_instrument
+                    && has_nonzero_amount
+                    && row.direction.is_some()
+                    && row.currency.is_some()
+                    && confident_enough
+                    && crate::extraction::ladder::evaluate_gate3(
+                        row.amount_minor.is_some(),
+                        has_counterparty,
+                        true,
+                    );
+                // Same order of blame as `gate3_failure_reason`, which is what wrote
+                // the reason in the first place. Without the amount arm an entry the
+                // LLM left with no amount was filed as "low_confidence", sending the
+                // user looking for a confidence problem that was not the reason.
+                let review_reason = if ready {
+                    None
+                } else if row.amount_minor.is_none() {
+                    Some("gate3_failed:missing_amount")
+                } else if !has_counterparty {
+                    Some("gate3_failed:missing_counterparty")
+                } else if row.direction.is_none() {
+                    Some("gate3_failed:missing_direction")
+                } else if row.currency.is_none() {
+                    Some("gate3_failed:missing_currency")
+                } else if instrument_archived {
+                    Some("instrument_archived")
+                } else if !has_instrument {
+                    Some("gate3_failed:missing_instrument")
+                } else if review_only {
+                    Some(
+                        crate::ingestion::message_processor::MessageProcessor::review_only_reason(
+                            sender_domain.as_deref(),
+                        ),
+                    )
+                } else {
+                    Some("gate3_failed:low_confidence")
+                };
+                crate::reconciliation::engine::complete_observation(
+                    c,
+                    &row,
+                    &unassigned_id,
+                    review_reason,
+                )
+            })();
+            match attempt {
+                Ok(done) => {
+                    c.execute_batch("COMMIT")?;
+                    Ok(done)
+                }
+                Err(e) => {
+                    let _ = c.execute_batch("ROLLBACK");
+                    Err(e)
+                }
+            }
         })?;
         Ok(decision.is_some())
     })
@@ -2002,48 +2024,72 @@ async fn process_transaction_job<R: tauri::Runtime>(
                 Option<(crate::reconciliation::audit::DecisionType, String)>,
                 String,
             > {
-                let mut unresolved_reason = crate::db::unassigned_transactions::MISSING_INSTRUMENT;
-                match crate::db::instruments::resolve_instrument(
-                    c,
-                    instrument_type.as_deref(),
-                    issuer_name.as_deref(),
-                    masked_identifier.as_deref(),
-                    network.as_deref(),
-                ) {
-                    Ok(Some(instr_id)) => {
-                        row.instrument_id = Some(instr_id);
-                    }
-                    Ok(None) => {}
-                    // An archived card's new alert goes to review (owner
-                    // decision, audit A-2); ingest_observation files it.
-                    Err(e)
-                        if e.downcast_ref::<crate::db::instruments::InstrumentArchived>()
-                            .is_some() =>
-                    {
-                        unresolved_reason = "instrument_archived";
-                    }
-                    Err(e) => return Err(format!("instrument resolution failed: {e}")),
-                }
+                // The account is resolved (and created, if new) in the same
+                // transaction that stores the observation: a failure between
+                // the two can't leave an account with nothing on it (UPI
+                // linking plan, step 0).
+                let ingested = crate::db::retry_on_busy(c, || {
+                    c.execute_batch("BEGIN IMMEDIATE")?;
+                    let attempt = (|| {
+                        let mut unresolved_reason =
+                            crate::db::unassigned_transactions::MISSING_INSTRUMENT;
+                        match crate::db::instruments::resolve_instrument(
+                            c,
+                            instrument_type.as_deref(),
+                            issuer_name.as_deref(),
+                            masked_identifier.as_deref(),
+                            network.as_deref(),
+                        ) {
+                            Ok(Some(instr_id)) => {
+                                row.instrument_id = Some(instr_id);
+                            }
+                            Ok(None) => {}
+                            // An archived card's new alert goes to review (owner
+                            // decision, audit A-2); ingest_observation files it.
+                            Err(e)
+                                if e.downcast_ref::<crate::db::instruments::InstrumentArchived>()
+                                    .is_some() =>
+                            {
+                                unresolved_reason = "instrument_archived";
+                            }
+                            Err(e) => return Err(e.context("instrument resolution failed")),
+                        }
 
-                if let (Some(ref instrument_id), Some(ref direction), Some(amount_minor)) =
-                    (&row.instrument_id, &row.direction, row.amount_minor)
-                {
-                    let event_bucket = row
-                        .event_time
-                        .map(|dt| dt.format("%Y-%m-%dT%H:%M").to_string())
-                        .unwrap_or_default();
-                    row.fingerprint = Some(crate::extraction::fingerprint::compute_fingerprint(
-                        instrument_id,
-                        direction,
-                        amount_minor,
-                        &event_bucket,
-                        &connected_account_id,
-                    ));
-                }
+                        if let (Some(ref instrument_id), Some(ref direction), Some(amount_minor)) =
+                            (&row.instrument_id, &row.direction, row.amount_minor)
+                        {
+                            let event_bucket = row
+                                .event_time
+                                .map(|dt| dt.format("%Y-%m-%dT%H:%M").to_string())
+                                .unwrap_or_default();
+                            row.fingerprint =
+                                Some(crate::extraction::fingerprint::compute_fingerprint(
+                                    instrument_id,
+                                    direction,
+                                    amount_minor,
+                                    &event_bucket,
+                                    &connected_account_id,
+                                ));
+                        }
 
-                match crate::db::retry_on_busy(c, || {
-                    crate::reconciliation::engine::ingest_observation(c, &row, unresolved_reason)
-                }) {
+                        crate::reconciliation::engine::ingest_observation(
+                            c,
+                            &row,
+                            unresolved_reason,
+                        )
+                    })();
+                    match attempt {
+                        Ok(done) => {
+                            c.execute_batch("COMMIT")?;
+                            Ok(done)
+                        }
+                        Err(e) => {
+                            let _ = c.execute_batch("ROLLBACK");
+                            Err(e)
+                        }
+                    }
+                });
+                match ingested {
                     Ok((_, Some(decision))) => {
                         tracing::debug!(
                             "Reconciliation decision for obs '{}': {:?}",
@@ -3566,6 +3612,45 @@ mod ingest_failure_tests {
                 .is_err(),
             "a dead job is not retried"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// UPI linking plan, step 0: the account an alert names is created in the
+    /// same transaction that stores the alert, so when storing fails no empty
+    /// account is left behind (and the job is kept for replay).
+    #[tokio::test]
+    async fn a_failed_insert_leaves_no_new_account() {
+        let dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pool = crate::db::init_db(dir.join("t.db")).await.unwrap();
+        let app = mock_builder()
+            .build(mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let conn = pool.get().await.unwrap();
+        conn.interact(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER fail_observation BEFORE INSERT ON transaction_observations
+                 BEGIN SELECT RAISE(ABORT, 'storage failed'); END;",
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap();
+
+        let mut alert = job();
+        alert.obs.instrument_type = Some("credit_card".into());
+        alert.obs.issuer_name = Some("HDFC Bank".into());
+        alert.obs.masked_identifier = Some("XXXX9999".into());
+        assert!(
+            !process_transaction_job(alert, &pool, app.handle()).await,
+            "a failed insert keeps the job"
+        );
+        let accounts: i64 = conn
+            .interact(|c| c.query_row("SELECT COUNT(*) FROM instruments", [], |r| r.get(0)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(accounts, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

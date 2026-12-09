@@ -374,6 +374,11 @@ pub fn get_or_create_instrument(
     if let Some(id) = existing_instrument(conn, instrument_type, issuer_name, masked_identifier)? {
         return Ok(id);
     }
+    // An account is known by its number; without one it would collect every
+    // unattributed alert of its bank (UPI linking plan, step 0).
+    if clean_masked_identifier(masked_identifier).is_empty() {
+        anyhow::bail!("an account can't be created without its number");
+    }
     conn.execute(
         "INSERT OR IGNORE INTO instruments (
              id, type, issuer_name, masked_identifier, network,
@@ -434,6 +439,15 @@ pub fn resolve_instrument(
     masked_identifier: Option<&str>,
     network: Option<&str>,
 ) -> Result<Option<String>> {
+    // A UPI ID is never an account's number: whatever type the extractor
+    // gave, it resolves as a UPI ID (Jupiter's savings account was stored as
+    // `8127696200@jupiteraxis`). A number that cleans to nothing is no
+    // number. (UPI linking plan, step 0.)
+    let masked_identifier = masked_identifier.filter(|m| !clean_masked_identifier(m).is_empty());
+    let instrument_type = match masked_identifier {
+        Some(m) if m.contains('@') => Some("upi_vpa"),
+        _ => instrument_type,
+    };
     match (instrument_type, issuer_name, masked_identifier) {
         (Some("upi_vpa"), Some(iname), Some(vpa)) => match account_for_vpa(conn, iname, vpa)? {
             Some(id) => Ok(Some(id)),
@@ -609,6 +623,7 @@ const INSTRUMENT_REFERENCES: &[&str] = &[
     "statement_drafts",
     "pdf_passwords",
     "recurring_payments",
+    "instrument_rules",
 ];
 
 /// (id, type, issuer_name, masked_identifier, is_deleted, created_at).
@@ -695,6 +710,101 @@ pub fn canonicalize_instrument_keys(conn: &Connection) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// UPI linking plan, step 0: every table that references an instrument is
+    /// moved by a merge, so none is left pointing at a deleted account (rules
+    /// were missed).
+    #[test]
+    fn a_merge_moves_every_reference_to_an_instrument() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let mut stmt = conn
+            .prepare(
+                "SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) p
+                 WHERE m.type = 'table' AND p.name = 'instrument_id' AND m.name != 'instruments'
+                 ORDER BY 1",
+            )
+            .unwrap();
+        let referencing: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let mut moved: Vec<String> = INSTRUMENT_REFERENCES
+            .iter()
+            .map(|t| t.to_string())
+            .collect();
+        moved.sort();
+        assert_eq!(
+            moved, referencing,
+            "INSTRUMENT_REFERENCES must list every referencing table"
+        );
+
+        let keeper =
+            get_or_create_instrument(&conn, "bank_account", "Jupiter", "1527", None).unwrap();
+        let dup =
+            get_or_create_instrument(&conn, "upi_vpa", "Jupiter", "8127696200@jupiteraxis", None)
+                .unwrap();
+        conn.execute(
+            "INSERT INTO instrument_rules (id, issuer_name, instrument_type, instrument_id)
+             VALUES ('r', 'Jupiter', 'upi_vpa', ?1)",
+            [&dup],
+        )
+        .unwrap();
+        merge_instrument_into(&conn, &keeper, &dup).unwrap();
+        let rule_target: String = conn
+            .query_row(
+                "SELECT instrument_id FROM instrument_rules WHERE id = 'r'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(rule_target, keeper);
+    }
+
+    /// Step 0: a bank account is never keyed by a UPI ID (Jupiter's savings
+    /// account was stored as `8127696200@jupiteraxis`); the UPI ID resolves
+    /// through the UPI path instead, onto the bank's only account.
+    #[test]
+    fn a_upi_id_never_keys_a_bank_account() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let account =
+            get_or_create_instrument(&conn, "bank_account", "Jupiter", "1527", None).unwrap();
+        let resolved = resolve_instrument(
+            &conn,
+            Some("bank_account"),
+            Some("Jupiter"),
+            Some("8127696200@jupiteraxis"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(resolved, Some(account));
+        let keyed_by_vpa: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM instruments WHERE type != 'upi_vpa' AND masked_identifier LIKE '%@%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(keyed_by_vpa, 0);
+    }
+
+    /// Step 0: an account is never created without its number; with none
+    /// readable the observation goes the no-number way (a rule, the only
+    /// candidate, or review).
+    #[test]
+    fn no_account_is_created_with_an_empty_number() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        assert!(get_or_create_instrument(&conn, "credit_card", "HDFC", "XXXX", None).is_err());
+        assert_eq!(
+            resolve_instrument(&conn, Some("credit_card"), Some("HDFC"), Some("XXXX"), None)
+                .unwrap(),
+            None
+        );
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM instruments", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 0);
+    }
 
     fn setup_test_db() -> Connection {
         let conn = Connection::open_in_memory().expect("Failed to open in-memory DB");
