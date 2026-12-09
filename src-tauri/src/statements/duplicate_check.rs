@@ -39,7 +39,12 @@ pub async fn check_file_hash_duplicate(
                 return Ok::<bool, rusqlite::Error>(true);
             }
             let count: i64 = c.query_row(
-                "SELECT COUNT(*) FROM unprocessed_statements WHERE json_extract(statement_source_json, '$.file_hash') = ?",
+                // A 'resolved' row with no statement is a draft the user
+                // discarded: it must not block uploading the file again.
+                // Committed statements are caught by the query above.
+                "SELECT COUNT(*) FROM unprocessed_statements \
+                 WHERE json_extract(statement_source_json, '$.file_hash') = ? \
+                   AND NOT (status = 'resolved' AND resolved_statement_id IS NULL)",
                 [&hash],
                 |row| row.get(0),
             )?;
@@ -276,6 +281,44 @@ mod tests {
         std::fs::create_dir_all(&temp_dir).unwrap();
         let db_path = temp_dir.join("test.db");
         crate::db::init_db(db_path).await.unwrap()
+    }
+
+    /// A statement whose draft was discarded must be uploadable again; one
+    /// still waiting for a password must not be queued twice.
+    #[tokio::test]
+    async fn discarded_draft_does_not_block_reupload_but_pending_one_does() {
+        let pool = setup_db().await;
+        let conn = pool.get().await.unwrap();
+        conn.interact(|c| {
+            for (id, hash, status) in [
+                ("u-discarded", "hash-discarded", "resolved"),
+                ("u-pending", "hash-pending", "awaiting_password"),
+            ] {
+                c.execute(
+                    "INSERT INTO unprocessed_statements \
+                     (id, statement_source_json, failure_type, failure_reason, status) \
+                     VALUES (?1, json_object('file_hash', ?2), 'password_required', 'x', ?3)",
+                    rusqlite::params![id, hash, status],
+                )?;
+            }
+            Ok::<_, rusqlite::Error>(())
+        })
+        .await
+        .unwrap()
+        .unwrap();
+
+        assert_eq!(
+            check_file_hash_duplicate("hash-discarded", None, &pool)
+                .await
+                .unwrap(),
+            DuplicateCheckResult::NoDuplicate
+        );
+        assert_eq!(
+            check_file_hash_duplicate("hash-pending", None, &pool)
+                .await
+                .unwrap(),
+            DuplicateCheckResult::DuplicateFileHash
+        );
     }
 
     #[test]
