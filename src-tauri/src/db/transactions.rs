@@ -598,36 +598,23 @@ pub fn get_global_spend_current_month(
     conn: &Connection,
     current_date_utc: &NaiveDateTime,
 ) -> Result<f64> {
-    let start_of_month = format!(
-        "{}-{:02}-01 00:00:00",
-        current_date_utc.date().year(),
-        current_date_utc.date().month()
-    );
-    let current_time_str = current_date_utc.format("%Y-%m-%d %H:%M:%S").to_string();
-
-    let mut stmt = conn.prepare(&format!(
-        "SELECT SUM(amount_minor) FROM transactions
-         WHERE direction = 'debit' AND is_deleted = 0
-           AND best_event_time >= ?1
-           AND best_event_time <= ?2
-           {EXCLUDE_OPEN_CLUSTER_MEMBERS}
-           {EXCLUDE_INTERNAL_TRANSFERS}
-           {ONLY_INR}"
-    ))?;
-
-    let sum: rusqlite::Result<i64> =
-        stmt.query_row(params![start_of_month, current_time_str], |row| row.get(0));
-
-    match sum {
-        Ok(val) => Ok(val as f64 / 100.0),
-        Err(_) => Ok(0.0),
-    }
+    month_to_date_total(conn, current_date_utc, "debit")
 }
 
 /// Total credits so far this calendar month.
 pub fn get_global_income_current_month(
     conn: &Connection,
     current_date_utc: &NaiveDateTime,
+) -> Result<f64> {
+    month_to_date_total(conn, current_date_utc, "credit")
+}
+
+/// Sum of `direction` ('debit' or 'credit') amounts from the start of the
+/// month through `current_date_utc`, in rupees; 0 when there are none.
+fn month_to_date_total(
+    conn: &Connection,
+    current_date_utc: &NaiveDateTime,
+    direction: &str,
 ) -> Result<f64> {
     let start_of_month = format!(
         "{}-{:02}-01 00:00:00",
@@ -638,7 +625,7 @@ pub fn get_global_income_current_month(
 
     let mut stmt = conn.prepare(&format!(
         "SELECT SUM(amount_minor) FROM transactions
-         WHERE direction = 'credit' AND is_deleted = 0
+         WHERE direction = ?3 AND is_deleted = 0
            AND best_event_time >= ?1
            AND best_event_time <= ?2
            {EXCLUDE_OPEN_CLUSTER_MEMBERS}
@@ -646,8 +633,10 @@ pub fn get_global_income_current_month(
            {ONLY_INR}"
     ))?;
 
-    let sum: rusqlite::Result<i64> =
-        stmt.query_row(params![start_of_month, current_time_str], |row| row.get(0));
+    let sum: rusqlite::Result<i64> = stmt.query_row(
+        params![start_of_month, current_time_str, direction],
+        |row| row.get(0),
+    );
 
     match sum {
         Ok(val) => Ok(val as f64 / 100.0),

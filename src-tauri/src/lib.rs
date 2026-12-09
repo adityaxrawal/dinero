@@ -17,6 +17,7 @@
 //! than degrading, since a bundle that fails signature verification may have
 //! been modified.
 
+pub mod at_rest;
 pub mod auth;
 pub mod background_tasks;
 pub mod billing;

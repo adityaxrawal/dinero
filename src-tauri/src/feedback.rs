@@ -4,12 +4,8 @@
 //! background. Attaching logs is a separate opt-in, since logs are far more
 //! revealing than the feedback text itself.
 
-use aes_gcm::aead::{Aead, AeadCore, KeyInit, OsRng};
-use aes_gcm::{Aes256Gcm, Key};
 use chrono::Local;
-use sha2::{Digest, Sha256};
 use std::path::PathBuf;
-use std::time::Duration;
 use tauri::State;
 use tokio::fs::OpenOptions;
 use tokio::io::AsyncWriteExt;
@@ -20,53 +16,6 @@ const FEEDBACK_KEY_LABEL: &[u8] = b"dinero-feedback-note-key-v1";
 #[derive(Clone)]
 pub struct FeedbackManager {
     app_data_dir: PathBuf,
-}
-
-/// Key protecting stored feedback notes.
-fn feedback_key() -> Option<Vec<u8>> {
-    let base_key = crate::db::crypto::get_or_create_base_key().ok()?;
-    let mut hasher = Sha256::new();
-    hasher.update(base_key.as_bytes());
-    hasher.update(FEEDBACK_KEY_LABEL);
-    Some(hasher.finalize().to_vec())
-}
-
-/// Encrypts a feedback note for storage.
-///
-/// Encrypted at rest because a user describing a problem routinely quotes the
-/// financial data involved.
-fn encrypt_note(plaintext: &str) -> Vec<u8> {
-    if let Some(key_bytes) = feedback_key() {
-        let key = Key::<Aes256Gcm>::from_slice(&key_bytes);
-        let cipher = Aes256Gcm::new(key);
-        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
-        if let Ok(ciphertext) = cipher.encrypt(&nonce, plaintext.as_bytes()) {
-            let mut blob = Vec::with_capacity(12 + ciphertext.len());
-            blob.extend_from_slice(&nonce);
-            blob.extend_from_slice(&ciphertext);
-            return blob;
-        }
-    }
-    tracing::warn!("Could not encrypt feedback note — writing plaintext as a fallback");
-    plaintext.as_bytes().to_vec()
-}
-
-/// Deletes feedback notes past the retention window.
-fn prune_old_notes(feedback_dir: &std::path::Path) {
-    let max_age = Duration::from_secs(FEEDBACK_RETENTION_DAYS * 24 * 60 * 60);
-    let Ok(entries) = std::fs::read_dir(feedback_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let age = entry
-            .metadata()
-            .ok()
-            .and_then(|m| m.modified().ok())
-            .and_then(|modified| modified.elapsed().ok());
-        if age.map(|a| a > max_age).unwrap_or(false) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
 }
 
 impl FeedbackManager {
@@ -83,7 +32,7 @@ impl FeedbackManager {
             return Err("Failed to create feedback directory".into());
         }
 
-        prune_old_notes(&feedback_dir);
+        crate::at_rest::prune_older_than(&feedback_dir, FEEDBACK_RETENTION_DAYS);
 
         let timestamp = Local::now().format("%Y%m%d_%H%M%S").to_string();
         let report_path = feedback_dir.join(format!("feedback_{}.enc", timestamp));
@@ -93,7 +42,9 @@ impl FeedbackManager {
             Local::now().to_rfc3339(),
             text
         );
-        let encrypted = encrypt_note(&report);
+        // Encrypted at rest because a user describing a problem routinely
+        // quotes the financial data involved.
+        let encrypted = crate::at_rest::encrypt(FEEDBACK_KEY_LABEL, &report, "feedback note");
 
         match OpenOptions::new()
             .create(true)
