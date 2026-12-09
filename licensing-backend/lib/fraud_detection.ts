@@ -92,18 +92,21 @@ export function detectFraudSignals(rows: AuditRow[], now: Date = new Date()): Fr
  * Persist each signal as its own audit entry.
  *
  * Written to the same audit log the signals were derived from, so a reviewer
- * sees the flag in sequence with the events that triggered it.
+ * sees the flag in sequence with the events that triggered it. The signals are
+ * independent of one another, so their entries are written together.
  */
 export async function flagForReview(
   db: AuditWriter,
   accountId: string,
   signals: FraudSignal[]
 ): Promise<void> {
-  for (const signal of signals) {
-    await logAuditEvent(db, {
-      accountId,
-      eventType: 'fraud_flag_raised',
-      payload: { signal_type: signal.type, detail: signal.detail },
-    });
-  }
+  await Promise.all(
+    signals.map((signal) =>
+      logAuditEvent(db, {
+        accountId,
+        eventType: 'fraud_flag_raised',
+        payload: { signal_type: signal.type, detail: signal.detail },
+      })
+    )
+  );
 }

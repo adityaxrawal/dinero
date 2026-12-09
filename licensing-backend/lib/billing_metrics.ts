@@ -54,22 +54,19 @@ export async function monthlyChurnRate(db: Pick<MetricsDb, 'subscription'>): Pro
 /**
  * Monthly recurring revenue across active subscriptions.
  *
- * Plan prices are cached per id, so a few hundred subscriptions on a handful of
- * plans do not produce a query each.
+ * Each distinct plan's price is fetched once, all together, so a few hundred
+ * subscriptions on a handful of plans cost a handful of concurrent queries.
  */
 export async function mrr(db: MetricsDb): Promise<number> {
   const activeSubs = await db.subscription.findMany({ where: { status: 'active' } });
-  let total = 0;
-  const planCache = new Map<string, number>();
-  for (const sub of activeSubs) {
-    const planId = (sub as { planId: string }).planId;
-    let amountMinor = planCache.get(planId);
-    if (amountMinor === undefined) {
-      const plan = await db.plan.findUnique({ where: { id: planId } });
-      amountMinor = plan?.amountMinor ?? 0;
-      planCache.set(planId, amountMinor);
-    }
-    total += amountMinor;
-  }
+  const planIds = activeSubs.map((sub) => (sub as { planId: string }).planId);
+  const distinctIds = [...new Set(planIds)];
+  const prices = await Promise.all(
+    distinctIds.map((id) =>
+      db.plan.findUnique({ where: { id } }).then((plan) => plan?.amountMinor ?? 0)
+    )
+  );
+  const priceById = new Map(distinctIds.map((id, i) => [id, prices[i]]));
+  const total = planIds.reduce((sum, id) => sum + (priceById.get(id) ?? 0), 0);
   return total / 100;
 }

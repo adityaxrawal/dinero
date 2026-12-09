@@ -11,7 +11,7 @@
  * testable in isolation and easy to reason about.
  */
 import type { AuditWriter } from './audit';
-import { countRecentEvents } from './audit';
+import { countRecentEvents, logAuditEvent } from './audit';
 
 export type TrialGuardDecision =
   | { outcome: 'allow_new_trial' }
@@ -64,7 +64,6 @@ export async function logTrialGuardDecision(
   deviceId: string,
   decision: TrialGuardDecision
 ): Promise<void> {
-  const { logAuditEvent } = await import('./audit');
   if (decision.outcome === 'allow_new_trial') return;
   await logAuditEvent(db, {
     eventType:

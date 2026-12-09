@@ -138,10 +138,14 @@ export function useIpcQueryInvalidation(): void {
       queryClient.invalidateQueries({ queryKey })
     );
 
-    /** Subscribes to every event in the invalidation table. */
+    /**
+     * Subscribes to every event in the invalidation table. The subscriptions
+     * are independent, so they are made together; each one files its own
+     * unlisten, so one failing never strands the others.
+     */
     const subscribe = async () => {
       const { listen } = await import('@tauri-apps/api/event');
-      for (const { event, keys } of EVENT_INVALIDATIONS) {
+      const subscribeOne = async ({ event, keys }: (typeof EVENT_INVALIDATIONS)[number]) => {
         const unlisten = await listen(event, () => batcher.add(keys));
         // Unsubscribing can reject if the listener is already gone, which is
         // harmless during teardown. Wrapped so that one failure cannot abort
@@ -162,7 +166,8 @@ export function useIpcQueryInvalidation(): void {
         } else {
           unlisteners.push(safeUnlisten);
         }
-      }
+      };
+      await Promise.all(EVENT_INVALIDATIONS.map(subscribeOne));
     };
 
     subscribe().catch((e) => console.error('Failed to subscribe to IPC invalidation events', e));
