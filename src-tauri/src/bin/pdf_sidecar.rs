@@ -300,7 +300,15 @@ fn decrypt(pdf_bytes: &[u8], password: Option<&str>) -> DecryptResponse {
         }
     };
 
-    match doc.save_to_bytes() {
+    // Pdfium saves a copy with the source's encryption intact (pdfium-render
+    // passes no FPDF_REMOVE_SECURITY flag), so saving `doc` itself returned a
+    // still-locked PDF and the review viewer asked for the password (gap F14).
+    // Importing the pages into a new document drops the security handler.
+    let unlocked = pdfium.create_new_pdf().and_then(|mut copy| {
+        copy.pages_mut().append(&doc)?;
+        copy.save_to_bytes()
+    });
+    match unlocked {
         Ok(bytes) => {
             use base64::Engine;
             DecryptResponse {
