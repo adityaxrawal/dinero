@@ -84,6 +84,20 @@ pub fn increment_password_attempts(conn: &Connection, id: &str) -> Result<i64> {
     Ok(attempts)
 }
 
+/// Maps a row selected with the column order every query here uses.
+fn map_row(row: &Row) -> rusqlite::Result<UnprocessedStatementRow> {
+    Ok(UnprocessedStatementRow {
+        id: row.get(0)?,
+        statement_source_json: row.get(1)?,
+        failure_type: row.get(2)?,
+        failure_reason: row.get(3)?,
+        status: row.get(4)?,
+        resolved_statement_id: row.get(5)?,
+        created_at: row.get(6)?,
+        updated_at: row.get(7)?,
+    })
+}
+
 /// Entries the user can still do something about.
 pub fn select_actionable(conn: &Connection) -> Result<Vec<UnprocessedStatementRow>> {
     let mut stmt = conn.prepare(
@@ -93,18 +107,7 @@ pub fn select_actionable(conn: &Connection) -> Result<Vec<UnprocessedStatementRo
          ORDER BY created_at DESC",
     )?;
 
-    let iter = stmt.query_map([], |row: &Row| {
-        Ok(UnprocessedStatementRow {
-            id: row.get(0)?,
-            statement_source_json: row.get(1)?,
-            failure_type: row.get(2)?,
-            failure_reason: row.get(3)?,
-            status: row.get(4)?,
-            resolved_statement_id: row.get(5)?,
-            created_at: row.get(6)?,
-            updated_at: row.get(7)?,
-        })
-    })?;
+    let iter = stmt.query_map([], map_row)?;
 
     let mut rows = Vec::new();
     for r in iter {
@@ -119,18 +122,7 @@ pub fn select_by_id(conn: &Connection, id: &str) -> Result<Option<UnprocessedSta
         "SELECT id, statement_source_json, failure_type, failure_reason, status, resolved_statement_id, created_at, updated_at
          FROM unprocessed_statements WHERE id = ?1",
         params![id],
-        |row: &Row| {
-            Ok(UnprocessedStatementRow {
-                id: row.get(0)?,
-                statement_source_json: row.get(1)?,
-                failure_type: row.get(2)?,
-                failure_reason: row.get(3)?,
-                status: row.get(4)?,
-                resolved_statement_id: row.get(5)?,
-                created_at: row.get(6)?,
-                updated_at: row.get(7)?,
-            })
-        },
+        map_row,
     )
     .optional()
     .map_err(anyhow::Error::from)
@@ -153,18 +145,7 @@ pub fn select_pending(conn: &Connection) -> Result<Vec<UnprocessedStatementRow>>
          WHERE status = 'pending_retry' OR status = 'awaiting_password'",
     )?;
 
-    let iter = stmt.query_map([], |row: &Row| {
-        Ok(UnprocessedStatementRow {
-            id: row.get(0)?,
-            statement_source_json: row.get(1)?,
-            failure_type: row.get(2)?,
-            failure_reason: row.get(3)?,
-            status: row.get(4)?,
-            resolved_statement_id: row.get(5)?,
-            created_at: row.get(6)?,
-            updated_at: row.get(7)?,
-        })
-    })?;
+    let iter = stmt.query_map([], map_row)?;
 
     let mut rows = Vec::new();
     for r in iter {

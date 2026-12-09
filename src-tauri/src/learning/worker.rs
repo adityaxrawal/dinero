@@ -231,7 +231,7 @@ async fn author_with_llm(job: &FeedbackJob, pool: &Pool) -> Authored {
     let Some(app_dir) = job.app_dir.as_deref() else {
         return Authored::None;
     };
-    let Some(model_id) = resolve_model(pool, app_dir).await else {
+    let Some(model_id) = crate::llm_manager::resolve_model_for(pool, app_dir).await else {
         return Authored::None;
     };
 
@@ -296,25 +296,6 @@ async fn author_with_llm(job: &FeedbackJob, pool: &Pool) -> Authored {
         Some(payload) => Authored::Llm(payload),
         None => Authored::None,
     }
-}
-
-/// Resolves which model to use, or None if unavailable.
-async fn resolve_model(pool: &Pool, app_dir: &std::path::Path) -> Option<String> {
-    let stored = match pool.get().await {
-        Ok(conn) => conn
-            .interact(|c| crate::db::local_profile::get_llm_model(c))
-            .await
-            .ok()
-            .and_then(|r| r.ok())
-            .flatten(),
-        Err(_) => None,
-    };
-    let downloaded: Vec<String> = crate::llm_manager::get_available_models()
-        .into_iter()
-        .filter(|m| crate::llm_manager::get_model_path(app_dir, &m.id).is_some())
-        .map(|m| m.id)
-        .collect();
-    crate::llm_manager::resolve_active_model(&downloaded, stored.as_deref())
 }
 
 /// Records a rejected rule candidate, so it is not re-derived repeatedly.

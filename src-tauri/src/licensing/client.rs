@@ -5,6 +5,7 @@
 //! included, which is the commitment the privacy disclosure makes about this
 //! channel.
 use anyhow::Result;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::network_client::NetworkClient;
@@ -86,83 +87,84 @@ impl LicensingClient {
         }
     }
 
-    /// Activates a licence for this device.
-    pub async fn activate(&self, req: ActivateRequest) -> Result<LicenseResponse> {
-        let url = format!("{}/api/license/activate", self.base_url);
-        let builder = self.network.client().post(&url).json(&req);
-        let res = self.network.execute("licensing_backend", builder).await?;
+    /// POSTs `req` as JSON to `path` on the licensing service.
+    async fn post(&self, path: &str, req: &impl Serialize) -> Result<reqwest::Response> {
+        let url = format!("{}{}", self.base_url, path);
+        let builder = self.network.client().post(&url).json(req);
+        Ok(self.network.execute("licensing_backend", builder).await?)
+    }
 
+    /// POSTs `req` and decodes the success body. On failure the error is the
+    /// server's error `code` when it sent one (the UI maps codes to messages),
+    /// else `failure`.
+    async fn post_for<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        req: &impl Serialize,
+        failure: &str,
+    ) -> Result<T> {
+        let res = self.post(path, req).await?;
         if !res.status().is_success() {
             if let Ok(body) = res.json::<LicensingErrorResponse>().await {
                 anyhow::bail!(body.code);
             }
-            anyhow::bail!("Licensing Backend activation request failed");
+            anyhow::bail!("{failure}");
         }
+        Ok(res.json::<T>().await?)
+    }
 
-        let data = res.json::<LicenseResponse>().await?;
-        Ok(data)
+    /// Activates a licence for this device.
+    pub async fn activate(&self, req: ActivateRequest) -> Result<LicenseResponse> {
+        self.post_for(
+            "/api/license/activate",
+            &req,
+            "Licensing Backend activation request failed",
+        )
+        .await
     }
 
     /// Validates the licence, returning current entitlement.
     pub async fn validate(&self, req: ValidateRequest) -> Result<LicenseResponse> {
-        let url = format!("{}/api/license/validate", self.base_url);
-        let builder = self.network.client().post(&url).json(&req);
-        let res = self.network.execute("licensing_backend", builder).await?;
+        let res = self.post("/api/license/validate", &req).await?;
         res.error_for_status_ref()?;
-        let data = res.json::<LicenseResponse>().await?;
-        Ok(data)
+        Ok(res.json::<LicenseResponse>().await?)
     }
 
     /// Restores a paid licence to this device (email + payment id).
     pub async fn restore(&self, req: RestoreRequest) -> Result<LicenseResponse> {
-        let url = format!("{}/api/license/restore", self.base_url);
-        let builder = self.network.client().post(&url).json(&req);
-        let res = self.network.execute("licensing_backend", builder).await?;
-        if !res.status().is_success() {
-            if let Ok(body) = res.json::<LicensingErrorResponse>().await {
-                anyhow::bail!(body.code);
-            }
-            anyhow::bail!("Licensing Backend restore request failed");
-        }
-        Ok(res.json::<LicenseResponse>().await?)
+        self.post_for(
+            "/api/license/restore",
+            &req,
+            "Licensing Backend restore request failed",
+        )
+        .await
     }
 
     /// Registers (or resumes) this device's trial with the server.
     pub async fn start_trial(&self, req: StartTrialRequest) -> Result<LicenseResponse> {
-        let url = format!("{}/api/license/start-trial", self.base_url);
-        let builder = self.network.client().post(&url).json(&req);
-        let res = self.network.execute("licensing_backend", builder).await?;
-        if !res.status().is_success() {
-            if let Ok(body) = res.json::<LicensingErrorResponse>().await {
-                anyhow::bail!(body.code);
-            }
-            anyhow::bail!("Licensing Backend start-trial request failed");
-        }
-        Ok(res.json::<LicenseResponse>().await?)
+        self.post_for(
+            "/api/license/start-trial",
+            &req,
+            "Licensing Backend start-trial request failed",
+        )
+        .await
     }
 
     /// Deactivates this device's binding.
     pub async fn deactivate(&self, req: ValidateRequest) -> Result<()> {
-        let url = format!("{}/api/license/deactivate", self.base_url);
-        let builder = self.network.client().post(&url).json(&req);
-        let res = self.network.execute("licensing_backend", builder).await?;
+        let res = self.post("/api/license/deactivate", &req).await?;
         res.error_for_status_ref()?;
         Ok(())
     }
 
     /// Creates a payment order for a purchase.
     pub async fn create_order(&self, req: CreateOrderRequest) -> Result<CreateOrderResponse> {
-        let url = format!("{}/api/billing/create-order", self.base_url);
-        let builder = self.network.client().post(&url).json(&req);
-        let res = self.network.execute("licensing_backend", builder).await?;
-        if !res.status().is_success() {
-            if let Ok(body) = res.json::<LicensingErrorResponse>().await {
-                anyhow::bail!(body.code);
-            }
-            anyhow::bail!("Order creation request failed");
-        }
-        let data = res.json::<CreateOrderResponse>().await?;
-        Ok(data)
+        self.post_for(
+            "/api/billing/create-order",
+            &req,
+            "Order creation request failed",
+        )
+        .await
     }
 }
 

@@ -501,6 +501,26 @@ pub fn get_model_path(app_dir: &Path, model_id: &str) -> Option<PathBuf> {
 
 pub const DEFAULT_ACTIVE_MODEL_ID: &str = "gemma4_12b";
 
+/// The model to run: the stored preference reconciled against the models on
+/// disk, or None if local inference is unavailable.
+pub async fn resolve_model_for(pool: &deadpool_sqlite::Pool, app_dir: &Path) -> Option<String> {
+    let stored = match pool.get().await {
+        Ok(conn) => conn
+            .interact(|c| crate::db::local_profile::get_llm_model(c))
+            .await
+            .ok()
+            .and_then(|r| r.ok())
+            .flatten(),
+        Err(_) => None,
+    };
+    let downloaded: Vec<String> = get_available_models()
+        .into_iter()
+        .filter(|m| get_model_path(app_dir, &m.id).is_some())
+        .map(|m| m.id)
+        .collect();
+    resolve_active_model(&downloaded, stored.as_deref())
+}
+
 /// Reconciles the stored model preference against what is on disk.
 ///
 /// A preference naming a deleted model degrades to something available, rather

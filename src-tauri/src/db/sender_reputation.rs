@@ -136,6 +136,19 @@ pub fn update_status(conn: &Connection, id: &str, new_status: &str) -> Result<()
     Ok(())
 }
 
+/// Maps a `pending_senders` row selected as
+/// `id, domain, bank_name, classification, status, reject_count`.
+fn map_pending_sender(row: &rusqlite::Row) -> rusqlite::Result<PendingSenderRow> {
+    Ok(PendingSenderRow {
+        id: row.get(0)?,
+        domain: row.get(1)?,
+        bank_name: row.get(2)?,
+        classification: row.get(3)?,
+        status: row.get(4)?,
+        reject_count: row.get(5)?,
+    })
+}
+
 /// Domains trusted to send genuine financial mail.
 pub fn select_approved_domains(conn: &Connection) -> Result<Vec<PendingSenderRow>> {
     let mut stmt = conn.prepare(
@@ -143,16 +156,7 @@ pub fn select_approved_domains(conn: &Connection) -> Result<Vec<PendingSenderRow
          FROM pending_senders WHERE status = 'approved'",
     )?;
     let rows = stmt
-        .query_map([], |row| {
-            Ok(PendingSenderRow {
-                id: row.get(0)?,
-                domain: row.get(1)?,
-                bank_name: row.get(2)?,
-                classification: row.get(3)?,
-                status: row.get(4)?,
-                reject_count: row.get(5)?,
-            })
-        })?
+        .query_map([], map_pending_sender)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
@@ -164,16 +168,7 @@ pub fn select_pending(conn: &Connection) -> Result<Vec<PendingSenderRow>> {
          FROM pending_senders WHERE status = 'pending' ORDER BY reject_count DESC",
     )?;
     let rows = stmt
-        .query_map([], |row| {
-            Ok(PendingSenderRow {
-                id: row.get(0)?,
-                domain: row.get(1)?,
-                bank_name: row.get(2)?,
-                classification: row.get(3)?,
-                status: row.get(4)?,
-                reject_count: row.get(5)?,
-            })
-        })?
+        .query_map([], map_pending_sender)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }

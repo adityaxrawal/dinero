@@ -164,25 +164,6 @@ pub async fn merchant_cleanup_revert_correction(
         .map_err(|e| AppError::Db(e.to_string()))
 }
 
-/// Resolves which model to use, or None if local inference is unavailable.
-async fn resolve_model(pool: &Pool, app_dir: &std::path::Path) -> Option<String> {
-    let stored = match pool.get().await {
-        Ok(conn) => conn
-            .interact(|c| crate::db::local_profile::get_llm_model(c))
-            .await
-            .ok()
-            .and_then(|r| r.ok())
-            .flatten(),
-        Err(_) => None,
-    };
-    let downloaded: Vec<String> = crate::llm_manager::get_available_models()
-        .into_iter()
-        .filter(|m| crate::llm_manager::get_model_path(app_dir, &m.id).is_some())
-        .map(|m| m.id)
-        .collect();
-    crate::llm_manager::resolve_active_model(&downloaded, stored.as_deref())
-}
-
 #[tauri::command]
 /// Starts a cleanup run, reporting progress by event.
 pub async fn merchant_cleanup_start(
@@ -264,7 +245,7 @@ async fn run_cleanup(app: tauri::AppHandle, pool: Pool, run_id: String) -> anyho
         .path()
         .app_data_dir()
         .map_err(|e| anyhow::anyhow!("no app data dir: {e}"))?;
-    let model_id = resolve_model(&pool, &app_dir)
+    let model_id = crate::llm_manager::resolve_model_for(&pool, &app_dir)
         .await
         .ok_or_else(|| anyhow::anyhow!("no downloaded LLM model available"))?;
 

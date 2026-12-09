@@ -37,9 +37,11 @@ export const SEED_PLANS = [
  * Upserts the seed plans, idempotently.
  */
 async function main() {
-  for (const plan of SEED_PLANS) {
-    await prisma.plan.upsert({ where: { id: plan.id }, update: plan, create: plan });
-  }
+  await Promise.all(
+    SEED_PLANS.map((plan) =>
+      prisma.plan.upsert({ where: { id: plan.id }, update: plan, create: plan })
+    )
+  );
 }
 
 if (require.main === module) {

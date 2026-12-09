@@ -139,14 +139,16 @@ export async function activateLicense(
     );
   }
 
-  const account = await findOrCreateAccount(db, input.email);
-
   // One payment activates one account. The same account re-activating with
   // its own payment is fine; anyone else is refused. The UNIQUE column also
-  // stops two concurrent activations racing past this check.
-  const priorUse = await db.paymentProviderRecord.findFirst({
-    where: { razorpayPaymentId: input.razorpay_payment_id },
-  });
+  // stops two concurrent activations racing past this check. The prior-use
+  // lookup is keyed by payment id alone, so it runs alongside the account one.
+  const [account, priorUse] = await Promise.all([
+    findOrCreateAccount(db, input.email),
+    db.paymentProviderRecord.findFirst({
+      where: { razorpayPaymentId: input.razorpay_payment_id },
+    }),
+  ]);
   if (priorUse && priorUse.accountId !== account.id) {
     throw new LicensingApiError(
       'PAYMENT_VERIFICATION_FAILED',

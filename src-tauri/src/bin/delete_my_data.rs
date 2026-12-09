@@ -71,7 +71,8 @@ async fn main() -> anyhow::Result<()> {
     println!(
         "WARNING: Permanently delete all your data from this device:\n\
          transactions, statements, instruments, connected Gmail accounts,\n\
-         and encryption keys. This action cannot be undone."
+         and encryption keys. This action cannot be undone.\n\
+         Downloaded LLM models are kept."
     );
     println!("--------------------------------------------------");
 
@@ -110,13 +111,17 @@ async fn main() -> anyhow::Result<()> {
         None
     };
 
-    perform_account_deletion(&app_dir, pool.as_ref())
+    perform_account_deletion(&app_dir, pool.as_ref(), true)
         .await
         .map_err(|e| anyhow::anyhow!("Failed during account deletion: {:?}", e))?;
 
     println!("--------------------------------------------------");
     println!("DELETE MY DATA completed successfully.");
     println!("All local database files, backup files, and Keychain entries have been removed.");
+    println!(
+        "Downloaded LLM models were kept in {}.",
+        app_dir.join("models").display()
+    );
     println!("--------------------------------------------------");
 
     Ok(())

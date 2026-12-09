@@ -1519,12 +1519,8 @@ pub async fn send_transaction_job(
     tx: &mpsc::Sender<TransactionJob>,
     job: TransactionJob,
 ) -> anyhow::Result<()> {
-    let payload = serde_json::to_string(&job).map_err(anyhow::Error::from);
-    persist_job(pool, transaction_job_key(&job), "transaction", payload).await?;
-    if tx.send(job).await.is_err() {
-        tracing::error!("Transaction Queue closed — job kept for replay at next launch");
-    }
-    Ok(())
+    let key = transaction_job_key(&job);
+    persist_then_send(pool, tx, key, "transaction", job).await
 }
 
 /// Queues a Gmail transaction alert: the one copy shared by live polling and
@@ -1583,10 +1579,23 @@ pub async fn send_mandate_job(
     tx: &mpsc::Sender<MandateJob>,
     job: MandateJob,
 ) -> anyhow::Result<()> {
+    let key = mandate_job_key(&job);
+    persist_then_send(pool, tx, key, "mandate", job).await
+}
+
+/// Persists `job` under `key`, then queues it. A closed queue is logged, not
+/// an error: the persisted row is replayed at next launch.
+async fn persist_then_send<J: serde::Serialize>(
+    pool: &Pool,
+    tx: &mpsc::Sender<J>,
+    key: String,
+    kind: &'static str,
+    job: J,
+) -> anyhow::Result<()> {
     let payload = serde_json::to_string(&job).map_err(anyhow::Error::from);
-    persist_job(pool, mandate_job_key(&job), "mandate", payload).await?;
+    persist_job(pool, key, kind, payload).await?;
     if tx.send(job).await.is_err() {
-        tracing::error!("Mandate Queue closed — job kept for replay at next launch");
+        tracing::error!("{kind} queue closed — job kept for replay at next launch");
     }
     Ok(())
 }
