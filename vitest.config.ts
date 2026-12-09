@@ -30,7 +30,16 @@ export default defineConfig({
     globals: true,
     // Installs shared fakes (notably the Tauri IPC layer) before any test runs.
     setupFiles: ['./tests/setup.ts'],
-    exclude: ['**/node_modules/**', '**/e2e/**', '**/src-tauri/**', '**/dist/**'],
+    // licensing-backend is its own package with its own install and
+    // `pnpm test`; .claude/ holds other branches' worktrees.
+    exclude: [
+      '**/node_modules/**',
+      '**/e2e/**',
+      '**/src-tauri/**',
+      '**/dist/**',
+      'licensing-backend/**',
+      '.claude/**',
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'json'],

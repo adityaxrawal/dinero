@@ -36,7 +36,9 @@ export default defineConfig({
   },
   webServer: {
     // Playwright boots the dev server itself and waits for the URL to answer.
-    command: 'npm run dev',
+    // Vite alone: the specs mock Tauri, so `pnpm dev`'s llama runtime fetch
+    // and sidecar build are not needed.
+    command: 'pnpm exec vite',
     url: 'http://localhost:1420',
     // Locally, attach to a server the developer already has running instead of
     // starting a competing one; CI always gets a clean instance.

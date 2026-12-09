@@ -2,9 +2,9 @@ name: React CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "dev" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "dev" ]
 
 jobs:
   build-and-lint:
@@ -22,7 +22,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v3
         with:
-          version: 9
+          version: 12
       - name: Get pnpm store directory
         shell: bash
         run: |
@@ -52,5 +52,37 @@ jobs:
       # (Doc 39 §7, Doc 48 ADR-014) but no audit step actually ran.
       - name: Run pnpm audit
         run: pnpm audit --audit-level=high
-      - name: Run WCAG Accessibility Audit
-        run: npx @axe-core/cli --tags wcag2aa --exit
+      # licensing-backend is a separate package with its own lockfile.
+      - name: Licensing backend tests
+        working-directory: licensing-backend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm test
+
+  # Replaces an axe CLI step that was given no URL and so checked nothing.
+  # e2e/a11y.spec.ts runs axe (WCAG 2 AA) against the real pages.
+  e2e:
+    name: E2E and accessibility (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 12
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run Playwright
+        run: pnpm exec playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report/

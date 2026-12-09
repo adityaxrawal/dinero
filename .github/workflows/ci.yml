@@ -18,9 +18,9 @@ name: Acceptance Criteria & Risk Register Gate
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "dev" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "dev" ]
 
 jobs:
   risk-register-gate:
@@ -34,5 +34,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      # tauri.conf.json bundles binaries/llama/*, which is not in git; the
+      # build script fails on an empty glob without it.
+      - name: Fetch llama runtime
+        run: scripts/fetch-llama-runtime.sh
       - name: Run risk-register acceptance-criteria gate
         run: python3 scripts/verify_acceptance_criteria.py
