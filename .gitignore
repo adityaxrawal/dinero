@@ -95,6 +95,8 @@ implementation-log.md
 !/scripts/.placeholder_license_public.pem.sha256
 !/scripts/fetch-llama-runtime.sh
 !/scripts/check_ipc_drift.py
+!/scripts/rollback_release.sh
+!/scripts/generate_benchmark_corpus.py
 
 # ------------------------------------------------------------------------------
 # Local Tooling Output (graphify knowledge graph, audit scratch)

@@ -5,6 +5,18 @@ mod tests {
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
 
+    /// `dinero-docs/` is gitignored, so a clean checkout (CI) has none: the
+    /// checks that read it run only where it exists, as model.test.ts does.
+    fn local_docs() -> Option<PathBuf> {
+        let dir = PathBuf::from("../dinero-docs");
+        if dir.exists() {
+            Some(dir)
+        } else {
+            eprintln!("skipped: dinero-docs/ is not in this checkout");
+            None
+        }
+    }
+
     // --- 10.1 App Bundle Preparation ---
     #[test]
     fn test_app_bundle_preparation_tauri_conf() {
@@ -94,7 +106,8 @@ mod tests {
     // --- 10.2 Beta Distribution ---
     #[test]
     fn test_beta_onboarding_guide_limitations() {
-        let guide_path = PathBuf::from("../dinero-docs/guides/beta-onboarding-guide.md");
+        let Some(docs) = local_docs() else { return };
+        let guide_path = docs.join("guides/beta-onboarding-guide.md");
         let content = fs::read_to_string(guide_path).expect("Beta onboarding guide must exist");
         assert!(content.contains("Gmail"), "Must document Gmail OAuth");
         assert!(
@@ -188,7 +201,8 @@ mod tests {
     // --- 10.4 Documentation ---
     #[test]
     fn test_documentation_completeness() {
-        let docs_dir = PathBuf::from("../dinero-docs/guides");
+        let Some(docs) = local_docs() else { return };
+        let docs_dir = docs.join("guides");
 
         let user_help =
             fs::read_to_string(docs_dir.join("user-help.md")).expect("guides/user-help.md missing");
@@ -264,18 +278,18 @@ mod tests {
             "Must reference dinero-benchmarks repository"
         );
 
-        let runbook_content = fs::read_to_string(PathBuf::from(
-            "../dinero-docs/operations/internal-runbook.md",
-        ))
-        .unwrap();
-        assert!(
-            runbook_content.contains("5%") && runbook_content.contains("spot-check"),
-            "Manual review must be operationalized with a 5% spot-check"
-        );
-        assert!(
-            runbook_content.to_lowercase().contains("quarterly"),
-            "Must establish quarterly refresh cadence"
-        );
+        if let Some(docs) = local_docs() {
+            let runbook_content =
+                fs::read_to_string(docs.join("operations/internal-runbook.md")).unwrap();
+            assert!(
+                runbook_content.contains("5%") && runbook_content.contains("spot-check"),
+                "Manual review must be operationalized with a 5% spot-check"
+            );
+            assert!(
+                runbook_content.to_lowercase().contains("quarterly"),
+                "Must establish quarterly refresh cadence"
+            );
+        }
 
         let benchmark_yml = fs::read_to_string(PathBuf::from("../.github/workflows/benchmark.yml"))
             .expect("benchmark.yml missing");

@@ -36,6 +36,9 @@ enum FlowCoverage {
     /// credentials (Gmail OAuth, a real Licensing Backend) this harness
     /// cannot reproduce -- honestly reported, not faked as passing.
     RequiresLiveCredentials,
+    /// Needs the owner's private statements in `real-test-data/` (gitignored,
+    /// never committed), so it runs only where they exist -- not in CI.
+    RequiresPrivateFixture,
 }
 
 #[derive(Serialize, Clone)]
@@ -214,11 +217,19 @@ async fn test_smoke_run_writes_reviewable_artifact() {
         Ok("requires a real Gmail inbox; covered by ingestion::historical_scan's own checkpoint/resume tests, not live here".to_string())
     }));
 
-    flows.push(run_flow("pdf_statement_upload", FlowCoverage::ExercisedLocally, || {
-        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .join("real-test-data/MAILS/statements/Gmail-HDFC-Tata-Neu-Plus-Credit-Card-Statement.pdf");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("real-test-data/MAILS/statements/Gmail-HDFC-Tata-Neu-Plus-Credit-Card-Statement.pdf");
+    let pdf_coverage = if fixture.parent().is_some_and(|d| d.exists()) {
+        FlowCoverage::ExercisedLocally
+    } else {
+        FlowCoverage::RequiresPrivateFixture
+    };
+    flows.push(run_flow("pdf_statement_upload", pdf_coverage, || {
+        if pdf_coverage == FlowCoverage::RequiresPrivateFixture {
+            return Ok("real-test-data/ is not in this checkout; not run here".to_string());
+        }
         let bytes = std::fs::read(&fixture)
             .map_err(|e| anyhow::anyhow!("smoke fixture PDF missing or unreadable: {e}"))?;
         if !bytes.starts_with(b"%PDF") {
