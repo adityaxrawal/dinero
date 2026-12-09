@@ -532,3 +532,32 @@ fn promotional_subjects_are_marketing_unless_money_moved() {
         ContentClass::TransactionAlert
     );
 }
+
+/// Gap audit 2026-12-09: a card application's paperwork names the card and an
+/// income limit, which looked like "an amount and an instrument", so it was
+/// extracted as a transaction. It is a service notice; a real card
+/// transaction that mentions an application is still a transaction.
+#[test]
+fn card_application_paperwork_is_a_service_notice() {
+    let body = "Greetings from Punjab National Bank! Subject: - Your Credit Card Application \
+                Number: KW123456. We are in receipt of above credit card application for \
+                processing. Due to the reason(s) mentioned below the same has been found \
+                discrepant. Kindly share the above requested scanned documents duly \
+                self-attested. NOTE :- Form 16 will be applicable for cases with Annual \
+                income up to Rs. 5 Lakh only.";
+    assert!(ContentClassifier::has_money_signal(
+        "Discrepant Credit Card Application",
+        body
+    ));
+    assert_eq!(
+        ContentClassifier::classify("Discrepant Credit Card Application", body),
+        ContentClass::ServiceNotice
+    );
+    assert_eq!(
+        ContentClassifier::classify(
+            "Transaction alert",
+            "Rs. 1,499 has been debited from your credit card XX1234 towards your card application fee."
+        ),
+        ContentClass::TransactionAlert
+    );
+}

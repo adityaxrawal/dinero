@@ -198,6 +198,20 @@ const SERVICE_NOTICE_TERMS: &[&str] = &[
     "your device",
 ];
 
+/// Paperwork for a card or loan application. It names a card and often an
+/// income limit ("up to 5 Lakh"), which reads as a money signal, so it is
+/// matched before that signal is weighed; only ever after the transaction
+/// verbs, so a real transaction cannot land here (gap audit 2026-12-09: a PNB
+/// "Discrepant Credit Card Application" notice reached the Review Inbox).
+const APPLICATION_NOTICE_TERMS: &[&str] = &[
+    "card application",
+    "loan application",
+    "application number",
+    "found discrepant",
+    "self-attested",
+    "self attested",
+];
+
 const BALANCE_TERMS: &[&str] = &[
     "available balance",
     "available bal",
@@ -523,6 +537,10 @@ impl ContentClassifier {
             || subject_lower.contains("important notice")
         {
             return ContentClass::Noise;
+        }
+
+        if contains_any(&content, APPLICATION_NOTICE_TERMS) {
+            return ContentClass::ServiceNotice;
         }
 
         if contains_any(&content, SERVICE_NOTICE_TERMS) && !Self::has_money_signal(subject, body) {
