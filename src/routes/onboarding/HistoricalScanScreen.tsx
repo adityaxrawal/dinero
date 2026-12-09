@@ -58,7 +58,9 @@ function ScanRunning({
       {/* Total renders as an ellipsis until the backend finishes counting the
           mailbox, rather than briefly claiming a total of zero. */}
       <p className="text-xs text-muted-foreground">
-        {progress?.processed ?? 0} of {progress?.total ?? '…'} messages processed
+        {progress?.searching
+          ? `Finding emails… ${progress.total} so far`
+          : `${progress?.processed ?? 0} of ${progress?.total ?? '…'} messages processed`}
       </p>
       <Button
         variant="outline"

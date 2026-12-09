@@ -40,7 +40,6 @@ const MODELS: LlmModelInfo[] = [
     rationale: 'r1',
     gguf_url: 'u1',
     expected_sha256: 'h1',
-    tokenizer_url: null,
   },
   {
     id: 'gemma4_12b',
@@ -52,7 +51,6 @@ const MODELS: LlmModelInfo[] = [
     rationale: 'r2',
     gguf_url: 'u2',
     expected_sha256: 'h2',
-    tokenizer_url: null,
   },
 ];
 

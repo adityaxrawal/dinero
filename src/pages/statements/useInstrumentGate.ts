@@ -18,7 +18,9 @@ export function useInstrumentGate(refresh: () => void) {
 
   const [issuer, setIssuer] = useState('');
   const [masked, setMasked] = useState('');
-  const [type, setType] = useState('credit_card');
+  // No default: guessing "credit card" booked savings statements as cards
+  // (gap F11). The user picks, or picks an existing account.
+  const [type, setType] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -26,13 +28,13 @@ export function useInstrumentGate(refresh: () => void) {
     if (instrumentModalOpen) {
       setIssuer(pendingInstrumentIssuerHint || '');
       setMasked('');
-      setType('credit_card');
+      setType('');
       setError(null);
     }
   }, [instrumentModalOpen, pendingInstrumentIssuerHint]);
 
   const submit = useCallback(async () => {
-    if (!pendingInstrumentStatementId || !issuer.trim() || !masked.trim()) return;
+    if (!pendingInstrumentStatementId || !issuer.trim() || !masked.trim() || !type) return;
     setIsSubmitting(true);
     setError(null);
     try {

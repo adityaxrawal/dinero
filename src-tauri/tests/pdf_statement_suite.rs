@@ -475,6 +475,28 @@ async fn test_page_render_for_ocr_runs_in_the_sidecar() {
     );
 }
 
+/// Gap F14: the review dialog's PDF viewer asked for the password of a
+/// statement the app had already unlocked. Pdfium's save keeps the source's
+/// encryption, so "decrypted" bytes were still locked. They must not be.
+#[tokio::test]
+async fn test_decrypted_pdf_opens_without_a_password() {
+    let bytes = std::fs::read(fixture("hdfc_password_protected.pdf")).unwrap();
+    assert!(!dinero_app_lib::statements::password::is_pdf_unencrypted(&bytes).await);
+
+    let unlocked = dinero_app_lib::statements::sidecar::decrypt_pdf_in_sidecar(&bytes, "TEST1234")
+        .await
+        .expect("the fixture's password decrypts it");
+    assert!(
+        dinero_app_lib::statements::password::is_pdf_unencrypted(&unlocked).await,
+        "decrypted bytes must open with no password"
+    );
+    let (pages, _) =
+        dinero_app_lib::statements::sidecar::render_page_in_sidecar(&unlocked, None, 1)
+            .await
+            .expect("the unlocked copy renders");
+    assert!(pages >= 1);
+}
+
 /// Reconciles an observation already inserted, in one transaction: the same
 /// matching ingest_observation runs, used here on a hand-built observation.
 fn reconcile_in_transaction(
@@ -488,4 +510,52 @@ fn reconcile_in_transaction(
         });
     c.execute_batch(if result.is_ok() { "COMMIT" } else { "ROLLBACK" })?;
     result
+}
+
+/// Gap F23: a password the user enters is also tried on every other locked
+/// statement in the background. The user and that batch can reach the same
+/// statement together; only the first may stage it.
+#[tokio::test]
+async fn test_a_locked_statement_is_unlocked_only_once() {
+    use dinero_app_lib::statements::password::{try_user_password, PasswordResolutionResult};
+    let pool = migrated_pool("claim_once").await;
+    let bytes = std::fs::read(fixture("hdfc_password_protected.pdf")).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let row = db::unprocessed_statements::UnprocessedStatementRow {
+        id: id.clone(),
+        statement_source_json: "{}".to_string(),
+        failure_type: "password_required".to_string(),
+        failure_reason: "locked".to_string(),
+        status: "awaiting_password".to_string(),
+        resolved_statement_id: None,
+        created_at: None,
+        updated_at: None,
+    };
+    pool.get()
+        .await
+        .unwrap()
+        .interact(move |c| db::unprocessed_statements::insert_unprocessed_statement(c, &row))
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        try_user_password(&id, "wrong", &bytes, &pool)
+            .await
+            .unwrap(),
+        PasswordResolutionResult::WrongPassword,
+        "a wrong password claims nothing"
+    );
+    assert_eq!(
+        try_user_password(&id, "TEST1234", &bytes, &pool)
+            .await
+            .unwrap(),
+        PasswordResolutionResult::UnlockedWithUserInput
+    );
+    assert!(
+        try_user_password(&id, "TEST1234", &bytes, &pool)
+            .await
+            .is_err(),
+        "a second unlock of the same statement is refused"
+    );
 }

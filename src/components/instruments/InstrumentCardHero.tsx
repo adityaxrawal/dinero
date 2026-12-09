@@ -11,6 +11,7 @@ import type { InstrumentRecord } from '@/lib/ipc';
 import { getBankTheme } from './cardHero/bankTheme';
 import { billingCycleText } from './cardHero/billingCycle';
 import { CardHeader, ChipRow, BalanceRow, UtilizationGauge } from './cardHero/CardHeroParts';
+import { instrumentFigure } from './instrumentFigure';
 
 interface InstrumentCardHeroProps {
   instrument: InstrumentRecord;
@@ -22,7 +23,8 @@ export default function InstrumentCardHero({ instrument }: InstrumentCardHeroPro
   const [copied, setCopied] = useState(false);
 
   const theme = getBankTheme(instrument.issuer_name);
-  const balance = instrument.current_balance ?? 0;
+  const figure = instrumentFigure(instrument);
+  const balance = figure.amount ?? 0;
   const absBalance = Math.abs(balance);
 
   /** Copies the masked identifier. */
@@ -58,6 +60,7 @@ export default function InstrumentCardHero({ instrument }: InstrumentCardHeroPro
       <BalanceRow
         instrument={instrument}
         absBalance={absBalance}
+        figure={figure}
         isNegative={balance < 0}
         copied={copied}
         onCopy={handleCopyIdentifier}

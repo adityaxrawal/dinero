@@ -381,10 +381,11 @@ async fn upload_one_statement(
         let period =
             crate::statements::duplicate_check::extract_billing_period_from_filename(&filename);
         log_duplicate_skipped_audit(&filename, period.as_ref(), pool_ref).await;
-        events::emit(
-            events::DUPLICATE_REJECTED,
-            serde_json::json!({ "reason": "duplicate_billing_cycle_filename", "filename": filename }),
-        );
+        let payload = serde_json::json!({ "reason": "duplicate_billing_cycle_filename", "filename": filename });
+        events::emit(events::DUPLICATE_REJECTED, payload.clone());
+        // Without this the window never hears of the rejection and the upload
+        // just silently does nothing.
+        app.emit(events::DUPLICATE_REJECTED, payload).ok();
         return Err(crate::error::AppError::Conflict(
             "duplicate_billing_cycle: statement cycle already imported".to_string(),
         ));
@@ -797,6 +798,22 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
 
     delete_orphaned_queued_row(Some(&draft_id), pool).await;
 
+    // When the header didn't yield them, a verified balance column gives the
+    // closing balance and the rows give the period (gap F12: an HDFC account
+    // statement staged with neither).
+    let current_balance = meta
+        .current_balance
+        .or_else(|| crate::statements::row_extractor::closing_balance(&rows));
+    let row_dates = || rows.iter().map(|r| r.transaction_date.clone());
+    let billing_period_start = meta
+        .billing_period_start
+        .clone()
+        .or_else(|| row_dates().min());
+    let billing_period_end = meta
+        .billing_period_end
+        .clone()
+        .or_else(|| row_dates().max());
+
     let rows_json = serde_json::to_string(&rows)
         .map_err(|e| anyhow::anyhow!("Failed to serialize statement rows: {}", e))?;
     let draft = crate::db::statement_drafts::StatementDraftRow {
@@ -807,11 +824,11 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
         issuer_name: Some(issuer.clone()),
         masked_identifier: Some(masked.clone()),
         instrument_type: Some(instrument_type.clone()),
-        billing_period_start: meta.billing_period_start.clone(),
-        billing_period_end: meta.billing_period_end.clone(),
+        billing_period_start,
+        billing_period_end,
         due_date: meta.due_date.clone(),
         statement_date: meta.statement_date.clone(),
-        current_balance: meta.current_balance,
+        current_balance,
         minimum_due: meta.minimum_due,
         rows_json,
         status: "pending_review".to_string(),
@@ -1014,7 +1031,19 @@ async fn commit_claimed_draft<R: tauri::Runtime>(
                     let observations =
                         build_all_observations(&stmt_id, &instrument_id, &rows, &entry_ids);
                     let stmt_id_for_obs = stmt_id.clone();
+                    // Running balance per statement entry, in rupees (gap F21:
+                    // never stored, so no transaction showed its balance).
+                    let balance_by_entry: std::collections::HashMap<&str, f64> = entry_ids
+                        .iter()
+                        .zip(rows.iter())
+                        .filter_map(|(id, r)| {
+                            r.balance_after_minor
+                                .map(|b| (id.as_str(), b as f64 / 100.0))
+                        })
+                        .collect();
                     for obs in &observations {
+                        let balance_after =
+                            balance_by_entry.get(obs.source_record_id.as_str()).copied();
                         let fmt = "%Y-%m-%d %H:%M:%S";
                         let event_time =
                             chrono::NaiveDateTime::parse_from_str(&obs.event_time, fmt)
@@ -1048,7 +1077,7 @@ async fn commit_claimed_draft<R: tauri::Runtime>(
                             original_amount_minor: None,
                             original_currency: None,
                             exchange_rate: None,
-                            balance_after_transaction: None,
+                            balance_after_transaction: balance_after,
                             timezone_at_ingestion: None,
                             fingerprint: obs.fingerprint.clone(),
                             extraction_method: Some("statement_row_parser".to_string()),
@@ -1079,6 +1108,16 @@ async fn commit_claimed_draft<R: tauri::Runtime>(
                                 e
                             )
                         })?;
+                        if let Some(balance) = balance_after {
+                            // The statement's figure is authoritative for the
+                            // transaction it matched or created.
+                            c.execute(
+                                "UPDATE transactions SET balance_after_transaction = ?1 \
+                                 WHERE id = (SELECT canonical_transaction_id \
+                                             FROM transaction_observations WHERE id = ?2)",
+                                rusqlite::params![balance, obs.id],
+                            )?;
+                        }
                     }
                     c.execute(
                         "INSERT OR IGNORE INTO unprocessed_statements \
@@ -1528,96 +1567,18 @@ pub async fn statements_submit_password(
 
     match result {
         PasswordResolutionResult::UnlockedWithUserInput => {
-            tracing::info!(
-                "Password accepted for statement_id='{}' — resuming parse pipeline",
-                statement_id
-            );
-            record_pdf_password_event(pool.inner(), &statement_id, "pdf_password_unlocked").await;
-
-            let conn = pool
-                .get()
-                .await
-                .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
-            let stmt_id_for_lookup = statement_id.clone();
-            let source_json = conn
-                .interact(move |c| {
-                    c.query_row(
-                        "SELECT statement_source_json FROM unprocessed_statements WHERE id = ?",
-                        [&stmt_id_for_lookup],
-                        |row| row.get::<_, String>(0),
-                    )
-                })
-                .await
-                .map_err(|e| crate::error::AppError::Db(e.to_string()))?
-                .map_err(|_| {
-                    crate::error::AppError::NotFound(format!(
-                        "No unprocessed statement found with statement_id='{}'",
-                        statement_id
-                    ))
-                })?;
-            let parsed: serde_json::Value = serde_json::from_str(&source_json).unwrap_or_default();
-            let filename = parsed["filename"]
-                .as_str()
-                .unwrap_or("statement.pdf")
-                .to_string();
-            let file_hash = parsed["file_hash"].as_str().unwrap_or_default().to_string();
-
-            let pipeline_result = stage_parse_pipeline(
-                &pdf_bytes,
-                &filename,
-                &file_hash,
-                pool.inner(),
-                &app,
-                None,
-                Some(&password),
-                "password_unlock",
-                Some(statement_id.clone()),
-                None,
-            )
-            .await;
-
-            match pipeline_result {
-                Ok(PipelineOutcome::Staged(draft_id)) => Ok(serde_json::json!({
-                    "status": "unlocked",
-                    "draft_id": draft_id
-                })),
-                Ok(PipelineOutcome::BlockedAwaitingInstrument(unprocessed_id)) => {
-                    let conn = pool
-                        .get()
-                        .await
-                        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
-                    let orig_id = statement_id.clone();
-                    conn.interact(move |c| {
-                        if let Err(e) = crate::db::unprocessed_statements::delete(c, &orig_id) {
-                            tracing::error!(
-                                "Failed to remove superseded unprocessed statement '{}': {}",
-                                orig_id,
-                                e
-                            );
-                        }
-                    })
-                    .await
-                    .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
-
-                    Ok(serde_json::json!({
-                        "status": "awaiting_instrument_confirmation",
-                        "statement_id": unprocessed_id
-                    }))
-                }
-                Err(e) => {
-                    tracing::error!(
-                        "statements_submit_password: pipeline failed for statement_id='{}': {}",
-                        statement_id,
-                        e
-                    );
-                    app.emit(
-                        events::PARSE_FAILED,
-                        serde_json::json!({ "reason": e.to_string(), "filename": filename }),
-                    )
-                    .ok();
-                    Err(crate::error::AppError::Unknown(e.to_string()))
-                }
-            }
+            let response =
+                stage_unlocked_statement(&statement_id, &password, &pdf_bytes, &app, pool.inner())
+                    .await?;
+            // A bank usually locks every statement of a customer the same
+            // way: try this password on the other locked ones (audit F23).
+            tauri::async_runtime::spawn(unlock_other_locked_statements(
+                statement_id,
+                password,
+                app.clone(),
+                pool.inner().clone(),
+            ));
+            Ok(response)
         }
         PasswordResolutionResult::WrongPassword => {
             tracing::warn!(
@@ -1659,6 +1620,213 @@ pub async fn statements_submit_password(
             "Unexpected password resolution outcome".to_string(),
         )),
     }
+}
+
+/// Parses a statement the user's password just opened: stages its draft, or
+/// parks it for account confirmation.
+async fn stage_unlocked_statement(
+    statement_id: &str,
+    password: &str,
+    pdf_bytes: &[u8],
+    app: &tauri::AppHandle,
+    pool: &deadpool_sqlite::Pool,
+) -> Result<serde_json::Value, crate::error::AppError> {
+    use crate::statements::events;
+    let statement_id = statement_id.to_string();
+    tracing::info!(
+        "Password accepted for statement_id='{}' — resuming parse pipeline",
+        statement_id
+    );
+    record_pdf_password_event(pool, &statement_id, "pdf_password_unlocked").await;
+
+    let conn = pool
+        .get()
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+    let stmt_id_for_lookup = statement_id.clone();
+    let source_json = conn
+        .interact(move |c| {
+            c.query_row(
+                "SELECT statement_source_json FROM unprocessed_statements WHERE id = ?",
+                [&stmt_id_for_lookup],
+                |row| row.get::<_, String>(0),
+            )
+        })
+        .await
+        .map_err(|e| crate::error::AppError::Db(e.to_string()))?
+        .map_err(|_| {
+            crate::error::AppError::NotFound(format!(
+                "No unprocessed statement found with statement_id='{}'",
+                statement_id
+            ))
+        })?;
+    let parsed: serde_json::Value = serde_json::from_str(&source_json).unwrap_or_default();
+    let filename = parsed["filename"]
+        .as_str()
+        .unwrap_or("statement.pdf")
+        .to_string();
+    let file_hash = parsed["file_hash"].as_str().unwrap_or_default().to_string();
+
+    let pipeline_result = stage_parse_pipeline(
+        pdf_bytes,
+        &filename,
+        &file_hash,
+        pool,
+        app,
+        None,
+        Some(password),
+        "password_unlock",
+        Some(statement_id.clone()),
+        None,
+    )
+    .await;
+
+    match pipeline_result {
+        Ok(PipelineOutcome::Staged(draft_id)) => Ok(serde_json::json!({
+            "status": "unlocked",
+            "draft_id": draft_id
+        })),
+        Ok(PipelineOutcome::BlockedAwaitingInstrument(unprocessed_id)) => {
+            let conn = pool
+                .get()
+                .await
+                .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+            let orig_id = statement_id.clone();
+            conn.interact(move |c| {
+                if let Err(e) = crate::db::unprocessed_statements::delete(c, &orig_id) {
+                    tracing::error!(
+                        "Failed to remove superseded unprocessed statement '{}': {}",
+                        orig_id,
+                        e
+                    );
+                }
+            })
+            .await
+            .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
+
+            Ok(serde_json::json!({
+                "status": "awaiting_instrument_confirmation",
+                "statement_id": unprocessed_id
+            }))
+        }
+        Err(e) => {
+            tracing::error!(
+                "statements_submit_password: pipeline failed for statement_id='{}': {}",
+                statement_id,
+                e
+            );
+            // The password claimed it (status 'resolved'); without this a
+            // statement that then fails to parse left the queue with no draft.
+            // A duplicate cycle is done with, so it stays resolved.
+            if !e.to_string().starts_with("duplicate_billing_cycle") {
+                let (id, reason) = (statement_id.clone(), e.to_string());
+                if let Ok(conn) = pool.get().await {
+                    let _ = conn
+                        .interact(move |c| {
+                            c.execute(
+                                "UPDATE unprocessed_statements SET status = 'failed', \
+                                 failure_type = 'parse_failed', failure_reason = ?2, \
+                                 updated_at = datetime('now') WHERE id = ?1",
+                                rusqlite::params![id, reason],
+                            )
+                        })
+                        .await;
+                }
+            }
+            app.emit(
+                events::PARSE_FAILED,
+                serde_json::json!({ "reason": e.to_string(), "filename": filename }),
+            )
+            .ok();
+            Err(crate::error::AppError::Unknown(e.to_string()))
+        }
+    }
+}
+
+/// Serialises background statement batches (re-parse all, a password tried
+/// on every locked statement), so two batches never stage one file twice.
+static STATEMENT_BATCH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Tries a password that just opened one statement on every other statement
+/// still waiting for one, and stages each it opens (audit F23). Quiet: a
+/// statement it doesn't open keeps waiting, with no prompt and no counted
+/// attempt. Progress goes out as `statement_reparse_progress` with
+/// `source: "password"`.
+async fn unlock_other_locked_statements(
+    opened_id: String,
+    password: String,
+    app: tauri::AppHandle,
+    pool: deadpool_sqlite::Pool,
+) {
+    use crate::ipc::events::{emit_event, AppEvent};
+    use crate::statements::password::{try_user_password, PasswordResolutionResult};
+
+    let _batch = STATEMENT_BATCH.lock().await;
+    let Ok(app_data_dir) = app.path().app_data_dir() else {
+        return;
+    };
+    let Ok(conn) = pool.get().await else { return };
+    let Ok(Ok(rows)) = conn
+        .interact(|c| crate::db::unprocessed_statements::select_actionable(c))
+        .await
+    else {
+        return;
+    };
+    drop(conn);
+    let locked: Vec<String> = rows
+        .into_iter()
+        .filter(|r| r.status == "awaiting_password" && r.id != opened_id)
+        .map(|r| r.id)
+        .collect();
+    let total = locked.len();
+    if total == 0 {
+        return;
+    }
+
+    let mut opened = 0usize;
+    for (index, id) in locked.iter().enumerate() {
+        // An incident pause stops statement imports mid-batch too (review P5).
+        if crate::security::incident_response::assert_ingestion_allowed().is_err() {
+            tracing::warn!("password batch: ingestion paused, stopping");
+            break;
+        }
+        let _ = emit_event(
+            &app,
+            AppEvent::StatementReparseProgress,
+            serde_json::json!({
+                "processed": index, "total": total, "current": id,
+                "done": false, "source": "password",
+            }),
+        );
+        let Ok(Some(bytes)) = crate::statements::pdf_storage::read_pdf(&app_data_dir, id) else {
+            continue;
+        };
+        // Claims the statement (status → resolved) only if the password opens it.
+        if !matches!(
+            try_user_password(id, &password, &bytes, &pool).await,
+            Ok(PasswordResolutionResult::UnlockedWithUserInput)
+        ) {
+            continue;
+        }
+        match stage_unlocked_statement(id, &password, &bytes, &app, &pool).await {
+            Ok(_) => opened += 1,
+            Err(e) => tracing::warn!("password batch: statement_id='{}' failed: {}", id, e),
+        }
+    }
+
+    tracing::info!(
+        "password batch: opened {} of {} other locked statements",
+        opened,
+        total
+    );
+    let _ = emit_event(
+        &app,
+        AppEvent::StatementReparseProgress,
+        serde_json::json!({
+            "processed": total, "total": total, "parsed": opened,
+            "still_locked": total - opened, "done": true, "source": "password",
+        }),
+    );
 }
 
 async fn record_pdf_password_event(pool: &deadpool_sqlite::Pool, statement_id: &str, action: &str) {
@@ -1862,20 +2030,11 @@ pub async fn statements_reparse_all(
     // Statement imports pause with the rest of ingestion (review P5).
     crate::security::incident_response::assert_ingestion_allowed()?;
 
-    static REPARSE_RUNNING: std::sync::atomic::AtomicBool =
-        std::sync::atomic::AtomicBool::new(false);
-    if REPARSE_RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return Err(crate::error::AppError::Validation(
-            "A re-parse is already running.".to_string(),
-        ));
-    }
-    struct RunningGuard;
-    impl Drop for RunningGuard {
-        fn drop(&mut self) {
-            REPARSE_RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-    let _guard = RunningGuard;
+    let _batch = STATEMENT_BATCH.try_lock().map_err(|_| {
+        crate::error::AppError::Validation(
+            "Statements are already being re-parsed or unlocked.".to_string(),
+        )
+    })?;
 
     let conn = pool
         .get()
@@ -4951,6 +5110,7 @@ mod tests {
                     reference_id: None,
                     row_index: 0,
                     llm_extracted: false,
+                    balance_after_minor: None,
                 }])
                 .unwrap(),
                 status: "pending_review".to_string(),
@@ -4989,6 +5149,7 @@ mod tests {
             reference_id: None,
             row_index: 0,
             llm_extracted: false,
+            balance_after_minor: None,
         }]
     }
 

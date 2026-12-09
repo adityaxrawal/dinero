@@ -71,3 +71,46 @@ describe('ReviewableSection', () => {
     expect(screen.queryByRole('button', { name: /Review/ })).not.toBeInTheDocument();
   });
 });
+
+describe('queue labels (gap F5)', () => {
+  it('reads the backend statement code out for people', async () => {
+    const { readableStatementName } = await import('@/components/statements/queue/queueGroups');
+    expect(readableStatementName('IDFCFIRSTBANKXXXX7556NOV2026')).toBe(
+      'IDFCFIRST Bank ••7556 · Nov 2026'
+    );
+    expect(readableStatementName('HDFCBANKJUN2026')).toBe('HDFC Bank · Jun 2026');
+    expect(readableStatementName('statement.pdf')).toBe('statement.pdf');
+  });
+
+  it('drops a badge the group heading already says and words the rest', async () => {
+    const { failureBadge } = await import('@/components/statements/queue/queueGroups');
+    expect(failureBadge('password_required', 'awaiting_password')).toBeNull();
+    expect(failureBadge('parse_failed', 'failed')).toBe('Could not be read');
+    expect(failureBadge('some_new_kind', 'failed')).toBe('some new kind');
+  });
+});
+
+describe('locked statements by bank (gap F23)', () => {
+  it('groups by the bank in the statement code, else the sender, in first-seen order', async () => {
+    const { byIssuer } = await import('@/components/statements/queue/queueGroups');
+    const entry = (id: string, display_name: string | null, sender?: string) => ({
+      statement_id: id,
+      filename: `${id}.pdf`,
+      display_name,
+      failure_type: 'password_required',
+      failure_reason: null,
+      ...(sender ? { sender } : {}),
+    });
+    const groups = byIssuer([
+      entry('a', 'HDFCBANKXXXX4691SEP2026'),
+      entry('b', null, '"SBI Card" <statements@sbicard.com>'),
+      entry('c', 'HDFCBANKOCT2026'),
+      entry('d', null),
+    ]);
+    expect(groups.map(([bank, items]) => [bank, items.map((i) => i.statement_id)])).toEqual([
+      ['HDFC Bank', ['a', 'c']],
+      ['SBI Card', ['b']],
+      ['Other', ['d']],
+    ]);
+  });
+});

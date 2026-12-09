@@ -181,6 +181,17 @@ describe('GlobalStateContext scan cancellation + timing', () => {
     expect(getScanStatusMock).toHaveBeenCalledWith('gmail_test');
   });
 
+  it('says on mount that a scan stopped part-way, instead of looking idle (gap F1)', async () => {
+    getScanStatusMock.mockResolvedValue({
+      ...NOT_STARTED,
+      status: 'paused',
+      processed: 120,
+      total: 723,
+    });
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId('scan-status').textContent).toBe('error'));
+  });
+
   it('follows a scan the backend started on its own', async () => {
     renderProvider();
     await waitFor(() => expect(listenHandlers['scan_progress']).toBeDefined());

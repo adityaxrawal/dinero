@@ -50,10 +50,17 @@ export default function Instruments() {
   }, [instruments, searchQuery, selectedFilter]);
 
   const groups = useMemo(() => {
-    return INSTRUMENT_TYPES.map((t) => ({
-      ...t,
-      items: filteredInstruments.filter((i) => i.instrument_type === t.value),
-    })).filter((g) => g.items.length > 0);
+    const known = new Set<string>(INSTRUMENT_TYPES.map((t) => t.value));
+    // Anything of a type this list doesn't know still shows, under "Other".
+    const other = filteredInstruments.filter((i) => !known.has(i.instrument_type));
+    return [
+      ...INSTRUMENT_TYPES.map((t) => ({
+        value: t.value as string,
+        label: t.label as string,
+        items: filteredInstruments.filter((i) => i.instrument_type === t.value),
+      })),
+      { value: 'other', label: 'Other', items: other },
+    ].filter((g) => g.items.length > 0);
   }, [filteredInstruments]);
 
   const selectedInst = useMemo(

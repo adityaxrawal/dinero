@@ -954,7 +954,7 @@ async fn process_layer6_job(job: Layer6Job, pool: &Pool) -> Layer6Done {
                     crate::db::unassigned_transactions::update_reason(
                         c,
                         &unassigned_id,
-                        "not_a_transaction",
+                        crate::db::ignored_messages::AI_NOT_A_TRANSACTION,
                     )?;
                     crate::db::unassigned_transactions::update_status(
                         c,
@@ -1069,10 +1069,14 @@ async fn record_ai_result(pool: &Pool, job: &Layer6Job, booked: bool) {
                     "needs_review",
                     format!("Local AI read a {bank} email: needs review"),
                 ),
-                (false, Some((_, reason))) if reason == "not_a_transaction" => (
-                    "skipped",
-                    format!("Local AI read a {bank} email: skipped, not a transaction"),
-                ),
+                (false, Some((_, reason)))
+                    if reason == crate::db::ignored_messages::AI_NOT_A_TRANSACTION =>
+                {
+                    (
+                        "skipped",
+                        format!("Local AI read a {bank} email: skipped, not a transaction"),
+                    )
+                }
                 _ => return Ok(()),
             };
             crate::db::activity_log::append(
@@ -3664,6 +3668,7 @@ mod dispatch_tests {
                 recipient_email: None,
                 recipient_domain: None,
                 rfc822_message_id: None,
+                gmail_message_id: None,
                 bank_name: None,
             },
         )

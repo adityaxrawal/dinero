@@ -1,11 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { API } from '@/lib/ipc';
 import { queryKeys } from '@/lib/queryKeys';
-import {
-  snapshotTransactionQueries,
-  rollbackTransactionQueries,
-  patchTransactionInCaches,
-} from './optimisticTransactionPatch';
 
 /**
  * Attach a tag to a transaction, creating the tag if it does not yet exist.
@@ -15,8 +10,9 @@ import {
  * name causes a create. Matching is case-insensitive, which prevents "Travel"
  * and "travel" from becoming two separate tags.
  *
- * The update is optimistic -- the tag appears immediately and is rolled back if
- * the backend rejects it.
+ * The update is optimistic -- the tag appears immediately in the transaction's
+ * tag list (the only place tags are shown; list rows never carry them) and is
+ * rolled back if the backend rejects it.
  */
 export function useAddTransactionTag() {
   const queryClient = useQueryClient();
@@ -36,29 +32,24 @@ export function useAddTransactionTag() {
       return tagId;
     },
     onMutate: async ({ transactionId, tagName }) => {
-      // In-flight refetches are cancelled first; one landing mid-update would
+      // An in-flight refetch is cancelled first; one landing mid-update would
       // overwrite the optimistic patch with pre-mutation server data.
-      await queryClient.cancelQueries({ queryKey: queryKeys.transactions.all() });
-      const snapshot = snapshotTransactionQueries(queryClient);
+      const key = queryKeys.transactions.tags(transactionId);
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<string[]>(key);
 
       const trimmed = tagName.trim();
-      patchTransactionInCaches(queryClient, transactionId, (tx) => {
-        const currentTags = tx.tags ?? [];
-        // Already present: return the record unchanged so the reference is
-        // stable and no needless re-render is triggered.
-        if (currentTags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
-          return tx;
-        }
-        return {
-          ...tx,
-          tags: [...currentTags, trimmed],
-        };
-      });
-
-      return { snapshot };
+      const current = previous ?? [];
+      // Already present: leave the cache alone so nothing re-renders.
+      if (!current.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
+        queryClient.setQueryData<string[]>(key, [...current, trimmed]);
+      }
+      return { previous };
     },
-    onError: (_err, _vars, context) => {
-      if (context) rollbackTransactionQueries(queryClient, context.snapshot);
+    onError: (_err, { transactionId }, context) => {
+      if (context) {
+        queryClient.setQueryData(queryKeys.transactions.tags(transactionId), context.previous);
+      }
     },
     // Three separate invalidations, because a tag addition touches three
     // things: this transaction's tags, the global tag list (which may have

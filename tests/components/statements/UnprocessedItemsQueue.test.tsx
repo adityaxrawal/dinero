@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import UnprocessedItemsQueue from '@/components/statements/UnprocessedItemsQueue';
 
 const toast = vi.fn();
@@ -14,7 +14,12 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
 vi.mock('@/lib/GlobalStateContext', () => ({
   useGlobalState: () => ({ openReviewModal, openInstrumentModal }),
 }));
-vi.mock('@/hooks/useIpcListen', () => ({ useIpcListen: () => {} }));
+let emitProgress: ((p: unknown) => void) | undefined;
+vi.mock('@/hooks/useIpcListen', () => ({
+  useIpcListen: (_event: string, handler: (p: unknown) => void) => {
+    emitProgress = handler;
+  },
+}));
 vi.mock('@/hooks/queries/useUnprocessedStatements', () => ({
   useUnprocessedStatements: () => ({ data: groups }),
 }));
@@ -72,11 +77,30 @@ describe('UnprocessedItemsQueue', () => {
     );
   });
 
+  // F23: a password the user entered is tried on the other locked statements;
+  // the bar says so, and the result is reported once it is done.
+  it('shows the password batch and reports how many it opened', () => {
+    renderQueue();
+    act(() => emitProgress?.({ processed: 1, total: 4, done: false, source: 'password' }));
+    expect(
+      screen.getByRole('progressbar', { name: 'Trying your password on locked statements' })
+    ).toBeInTheDocument();
+    expect(screen.getByText('Trying your password: 1 of 4 locked statements')).toBeInTheDocument();
+
+    act(() =>
+      emitProgress?.({ processed: 4, total: 4, parsed: 3, done: true, source: 'password' })
+    );
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'That password opened 3 more statements' })
+    );
+  });
+
   // Each group is a labelled section, so the aria-label is the stable handle.
   it('groups an item under its status section', () => {
     renderQueue();
     expect(screen.getByLabelText('Needs a password')).toBeInTheDocument();
-    expect(screen.getByText('HDFCBANKXXXX1234JUN2026')).toBeInTheDocument();
+    expect(screen.getByText('HDFC Bank ••1234 · Jun 2026')).toBeInTheDocument();
   });
 
   it('hides groups that have no items', () => {
@@ -87,7 +111,7 @@ describe('UnprocessedItemsQueue', () => {
 
   it('prefers the derived name and shows the filename underneath', () => {
     renderQueue();
-    expect(screen.getByText('HDFCBANKXXXX1234JUN2026')).toBeInTheDocument();
+    expect(screen.getByText('HDFC Bank ••1234 · Jun 2026')).toBeInTheDocument();
     expect(screen.getByText('statement.pdf')).toBeInTheDocument();
   });
 

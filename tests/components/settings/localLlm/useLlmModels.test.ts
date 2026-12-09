@@ -41,7 +41,6 @@ const HEAVY = {
   tag: 'large',
   gguf_url: 'https://example.test/large.gguf',
   expected_sha256: 'abc',
-  tokenizer_url: 'https://example.test/tok.json',
 } as LlmModelInfo;
 const onHardware = vi.fn(() => 4);
 

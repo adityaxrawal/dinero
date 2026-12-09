@@ -9,6 +9,7 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
 const instrument = (over: Partial<InstrumentRecord> = {}): InstrumentRecord => ({
   id: 'inst_1',
   instrument_type: 'credit_card',
+  activity_net: 0,
   issuer_name: 'HDFC Bank',
   masked_identifier: '8841',
   status: 'active',
@@ -76,9 +77,23 @@ describe('InstrumentCardHero', () => {
     expect(screen.getByText('₹1,500.00')).toBeTruthy();
   });
 
-  it('labels a bank account balance as available rather than spent', () => {
+  it('labels a reported bank account balance as a balance rather than spent', () => {
     render(<InstrumentCardHero instrument={instrument({ instrument_type: 'bank_account' })} />);
-    expect(screen.getByText('Available Balance')).toBeTruthy();
+    expect(screen.getByText('Balance')).toBeTruthy();
+  });
+
+  it('shows no figure for a bank account whose balance was never reported', () => {
+    render(
+      <InstrumentCardHero
+        instrument={instrument({
+          instrument_type: 'bank_account',
+          current_balance: null,
+          activity_net: 5000,
+        })}
+      />
+    );
+    expect(screen.getByText('Balance not reported')).toBeTruthy();
+    expect(screen.queryByText(/5,000/)).toBeNull();
   });
 
   it('copies the identifier and confirms with a toast', () => {

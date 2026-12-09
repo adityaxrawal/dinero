@@ -1,5 +1,5 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
-import type { TransactionsPage, TransactionRecord } from '@/lib/ipc';
+import type { TransactionsPage } from '@/lib/ipc';
 import { queryKeys } from '@/lib/queryKeys';
 
 /**
@@ -60,23 +60,6 @@ function _updateTransactionCaches(
       };
     }
   );
-}
-
-/**
- * Rewrite one transaction wherever it appears, leaving the rest untouched.
- *
- * The patch callback receives the current record and returns its replacement,
- * which lets callers express edits in terms of the existing value.
- */
-export function patchTransactionInCaches(
-  queryClient: QueryClient,
-  transactionId: string,
-  patch: (tx: TransactionRecord) => TransactionRecord
-) {
-  _updateTransactionCaches(queryClient, (page) => ({
-    ...page,
-    records: page.records.map((r) => (r.id === transactionId ? patch(r) : r)),
-  }));
 }
 
 /**

@@ -47,6 +47,10 @@ pub struct EmailMetadata {
     /// before it existed still load.
     #[serde(default)]
     pub rfc822_message_id: Option<String>,
+    /// The Gmail message id, when known. Stored on a statement that waits for
+    /// a password so a cancelled scan's rollback can find it (gap F4).
+    #[serde(default)]
+    pub gmail_message_id: Option<String>,
     /// The bank Gate 1 verified this sender as. Used only as a pre-filled hint
     /// when a statement from this email shows no issuer (audit F8-1/P3-K);
     /// the user still confirms it.
@@ -480,6 +484,7 @@ impl MessageProcessor {
             recipient_email,
             recipient_domain,
             rfc822_message_id,
+            gmail_message_id: None,
             bank_name: Some(current_bank_name.clone()),
         };
 
@@ -1037,7 +1042,9 @@ impl MessageProcessor {
 
     /// Writes a balance-only alert's balance onto the account it names.
     /// Only an existing account matched on type, issuer and masked number is
-    /// updated; nothing is created or guessed. Best effort: a failure only
+    /// updated; nothing is created or guessed. An alert older than the balance
+    /// already held is ignored, so a historical scan reading mail out of order
+    /// can't roll the balance back (gap F20). Best effort: a failure only
     /// costs the balance, never the scan.
     pub(crate) async fn record_balance_update(
         pool: &Pool,
@@ -1052,15 +1059,21 @@ impl MessageProcessor {
         ) else {
             return;
         };
+        let as_of = obs
+            .event_time
+            .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+            .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string());
         let Ok(conn) = pool.get().await else { return };
         let _ = conn
             .interact(move |c| -> anyhow::Result<()> {
                 if let Some(id) =
                     crate::db::instruments::find_instrument_by_key(c, &kind, &issuer, &masked)?
                 {
-                    c.execute(
-                        "UPDATE instruments SET current_balance = ?2, updated_at = CURRENT_TIMESTAMP WHERE id = ?1",
-                        rusqlite::params![id, balance],
+                    crate::db::instruments::set_reported_balance(
+                        c,
+                        &id,
+                        balance,
+                        as_of.as_deref(),
                     )?;
                 }
                 Ok(())

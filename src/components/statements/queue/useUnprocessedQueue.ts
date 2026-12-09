@@ -23,7 +23,17 @@ export function useUnprocessedQueue(onEnterPassword: (statementId: string) => vo
   const reparseAll = useReparseAllStatements();
   const [progress, setProgress] = useState<StatementReparseProgress | null>(null);
 
-  useIpcListen<StatementReparseProgress>('statement_reparse_progress', setProgress);
+  useIpcListen<StatementReparseProgress>('statement_reparse_progress', (p) => {
+    setProgress(p);
+    // A password the user entered, tried on the other locked statements (F23).
+    if (p.done && p.source === 'password' && (p.parsed ?? 0) > 0) {
+      const n = p.parsed ?? 0;
+      toast({
+        title: `That password opened ${n} more statement${n === 1 ? '' : 's'}`,
+        description: 'Find them under Ready to review, or Needs account details.',
+      });
+    }
+  });
 
   const reviewable = groups?.awaiting_review ?? [];
   const actionable = groups

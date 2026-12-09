@@ -135,6 +135,7 @@ mod tests {
             reference_id: None,
             row_index: 0,
             llm_extracted: false,
+            balance_after_minor: None,
         }
     }
 

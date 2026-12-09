@@ -18,6 +18,10 @@ pub struct StatementRow {
     pub reference_id: Option<String>,
     pub row_index: usize,
     pub llm_extracted: bool,
+    /// The running balance printed after this row, in minor units, when the
+    /// statement has a balance column whose chain was verified.
+    #[serde(default)]
+    pub balance_after_minor: Option<i64>,
 }
 
 /// Extracts transaction rows from a parsed statement.
@@ -284,6 +288,9 @@ fn parse_universal(pages: &[ParsedPage]) -> Vec<StatementRow> {
     let re_row = row_regex();
 
     let mut rows = Vec::new();
+    // Every money figure on each row's line, in order: the input to the
+    // balance-chain pass below.
+    let mut figures: Vec<Vec<i64>> = Vec::new();
 
     for page in pages {
         let lines: Vec<&str> = page.text.lines().map(|l| l.trim()).collect();
@@ -323,10 +330,142 @@ fn parse_universal(pages: &[ParsedPage]) -> Vec<StatementRow> {
                 reference_id: extract_reference_id(&desc),
                 row_index: rows.len(),
                 llm_extracted: false,
+                balance_after_minor: None,
             });
+            let date_end = caps.name("date").map_or(0, |m| m.end());
+            figures.push(money_figures(&line[date_end..]));
         }
     }
+    apply_balance_chain(&mut rows, &figures, opening_balance(pages));
     rows
+}
+
+/// Every money figure ("1,234.56") on a line, as minor units, in order.
+fn money_figures(line: &str) -> Vec<i64> {
+    static FIGURE: OnceLock<Regex> = OnceLock::new();
+    FIGURE
+        .get_or_init(|| {
+            Regex::new(r"(?:^|[\s(])(\d[\d,]*\.\d{2})\b").expect("static regex must compile")
+        })
+        .captures_iter(line)
+        .filter_map(|c| parse_amount_minor(c.get(1)?.as_str()))
+        .collect()
+}
+
+/// The statement's opening balance, when it prints one: the first figure on
+/// the "Opening Balance" line, or on the line after it when that line is a
+/// row of column headings (HDFC's statement summary).
+fn opening_balance(pages: &[ParsedPage]) -> Option<i64> {
+    let lines: Vec<&str> = pages.iter().flat_map(|p| p.text.lines()).collect();
+    let at = lines
+        .iter()
+        .position(|l| l.to_ascii_lowercase().contains("opening balance"))?;
+    money_figures(lines[at]).first().copied().or_else(|| {
+        lines
+            .get(at + 1)
+            .and_then(|next| money_figures(next).first().copied())
+    })
+}
+
+/// Reads a balance column, when the statement has one.
+///
+/// On a bank-account statement each row ends with its amount and then the
+/// running balance, and consecutive balances differ by exactly that amount.
+/// Where that chain holds for most rows (in either listing order), the amount
+/// is the second-to-last figure and the direction is whichever way the balance
+/// moved; the row also gets its balance. Statements without a balance column,
+/// or whose two figures mean something else (a card's foreign amount), fail
+/// the check and keep the per-line reading.
+fn apply_balance_chain(rows: &mut [StatementRow], figures: &[Vec<i64>], opening: Option<i64>) {
+    let pairs: Vec<Option<(i64, i64)>> = figures
+        .iter()
+        .map(|f| (f.len() >= 2).then(|| (f[f.len() - 2], f[f.len() - 1])))
+        .collect();
+    let moved = |before: i64, after: i64, amount: i64| -> Option<&'static str> {
+        if after - before == amount {
+            Some("credit")
+        } else if before - after == amount {
+            Some("debit")
+        } else {
+            None
+        }
+    };
+    // The balance before row i: the previous row's when listed oldest first,
+    // the next row's when listed newest first.
+    let before = |i: usize, oldest_first: bool| -> Option<i64> {
+        let j = if oldest_first {
+            i.checked_sub(1)?
+        } else {
+            i + 1
+        };
+        pairs.get(j).copied().flatten().map(|(_, bal)| bal)
+    };
+    let verified = |oldest_first: bool| -> usize {
+        (0..pairs.len())
+            .filter(|&i| {
+                let (Some((amount, bal)), Some(prev)) = (pairs[i], before(i, oldest_first)) else {
+                    return false;
+                };
+                moved(prev, bal, amount).is_some()
+            })
+            .count()
+    };
+    let (up, down) = (verified(true), verified(false));
+    let oldest_first = up >= down;
+    let best = up.max(down);
+    let candidates = pairs.iter().filter(|p| p.is_some()).count();
+    if best < 2 || best * 10 < candidates.saturating_sub(1) * 6 {
+        return;
+    }
+
+    let first = if oldest_first {
+        0
+    } else {
+        pairs.len().saturating_sub(1)
+    };
+    for (i, row) in rows.iter_mut().enumerate() {
+        let Some((amount, bal)) = pairs[i] else {
+            continue;
+        };
+        let prev = before(i, oldest_first).or(if i == first { opening } else { None });
+        row.amount_minor = amount;
+        row.balance_after_minor = Some(bal);
+        if let Some(direction) = prev.and_then(|p| moved(p, bal, amount)) {
+            row.direction = direction.to_string();
+        }
+        row.merchant_raw = merchant_column(&strip_trailing_figures(&row.merchant_raw));
+    }
+}
+
+/// Drops the amount, value-date and reference columns a description swallowed
+/// when the balance (not the amount) ended the line.
+fn strip_trailing_figures(description: &str) -> String {
+    static TRAILING: OnceLock<Regex> = OnceLock::new();
+    TRAILING
+        .get_or_init(|| {
+            Regex::new(r"(?:\s+(?:\d[\d,]*\.\d{2}|\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|\d{10,}))+\s*$")
+                .expect("static regex must compile")
+        })
+        .replace(description, "")
+        .trim()
+        .to_string()
+}
+
+/// The closing balance: the newest row's running balance, when the statement
+/// had a verified balance column.
+pub fn closing_balance(rows: &[StatementRow]) -> Option<i64> {
+    let with_balance: Vec<&StatementRow> = rows
+        .iter()
+        .filter(|r| r.balance_after_minor.is_some())
+        .collect();
+    let (first, last) = (with_balance.first()?, with_balance.last()?);
+    // Newest first when the dates run backwards.
+    let newest = if first.transaction_date > last.transaction_date {
+        first
+    } else {
+        last
+    };
+    newest.balance_after_minor
 }
 
 /// Recovers a description wrapped onto the neighbouring line.
@@ -669,6 +808,77 @@ mod tests {
         }
     }
 
+    /// A bank-account statement ends each row with the amount and the running
+    /// balance. The amount is the second-to-last figure, and the direction is
+    /// whatever makes the balance chain add up (gap F12: the parser used to
+    /// book the balance as a debit). Figures from the owner's HDFC ••4691
+    /// statement truth file.
+    #[test]
+    fn bank_statement_amount_and_direction_come_from_the_balance_chain() {
+        let text = "Statement of account\n\
+            Date Narration Chq./Ref.No. Value Dt Withdrawal Amt. Deposit Amt. Closing Balance\n\
+            01/09/26 UPI-ISHITA RAWAL-ishurawal98-1@okaxis 0000624424652698 01/09/26 2,192.00 12,17,268.44\n\
+            01/09/26 RTGS Dr-NESF0000333-RAWAL ADITYA HDFCR52026090153372380 01/09/26 11,71,488.00 45,780.44\n\
+            01/09/26 UPI-ADITYA RAWAL-8127696200@jupiteraxis 0000549167962446 01/09/26 14,000.00 31,780.44\n\
+            01/09/26 UPI-CRED Club-cred.club@axisb 0000661009361746 01/09/26 10,750.00 21,030.44\n\
+            30/09/26 A2AINT01-THEMATHCOMPANY PRIVATE LIMITED 0000000000000000 30/09/26 1,18,855.00 1,39,885.44\n\
+            STATEMENT SUMMARY\n\
+            Opening Balance Dr Count Cr Count Debits Credits Closing Bal\n\
+            12,15,076.44 3 2 11,96,238.00 1,21,047.00 1,39,885.44\n";
+        let rows = extract_rows(&[make_page(text)]).unwrap();
+        let got: Vec<(i64, &str, Option<i64>)> = rows
+            .iter()
+            .map(|r| (r.amount_minor, r.direction.as_str(), r.balance_after_minor))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (219_200, "credit", Some(121_726_844)),
+                (117_148_800, "debit", Some(4_578_044)),
+                (1_400_000, "debit", Some(3_178_044)),
+                (1_075_000, "debit", Some(2_103_044)),
+                (11_885_500, "credit", Some(13_988_544)),
+            ]
+        );
+        assert_eq!(closing_balance(&rows), Some(13_988_544));
+        assert!(
+            !rows[0].merchant_raw.contains("2,192.00"),
+            "the amount column is not part of the merchant: {}",
+            rows[0].merchant_raw
+        );
+    }
+
+    /// Newest-first statements chain the other way round.
+    #[test]
+    fn bank_statement_listed_newest_first_still_chains() {
+        let text = "05/09/26 UPI-BMTC 320.00 9,701.14\n\
+            02/09/26 UPI-BROKENTUSK PAYOUT 0.01 10,021.14\n\
+            01/09/26 FT CCIL CLEARING 1.00 10,021.13\n\
+            01/09/26 UPI-CRED CLUB 11,010.31 10,020.13\n";
+        let rows = extract_rows(&[make_page(text)]).unwrap();
+        let dirs: Vec<&str> = rows.iter().map(|r| r.direction.as_str()).collect();
+        assert_eq!(&dirs[..3], &["debit", "credit", "credit"]);
+        assert_eq!(rows[0].amount_minor, 32_000);
+        assert_eq!(
+            closing_balance(&rows),
+            Some(970_114),
+            "newest row's balance"
+        );
+    }
+
+    /// Two figures that do not form a balance chain (a card statement's
+    /// foreign amount and INR amount) keep the old reading: last figure.
+    #[test]
+    fn two_figures_without_a_balance_chain_keep_the_last_figure() {
+        let text = "12/06/26 NETFLIX USD 12.00 1,020.00 Dr\n\
+            14/06/26 SPOTIFY USD 3.00 255.00 Dr\n\
+            20/06/26 GITHUB USD 4.00 340.00 Dr\n";
+        let rows = extract_rows(&[make_page(text)]).unwrap();
+        let amounts: Vec<i64> = rows.iter().map(|r| r.amount_minor).collect();
+        assert_eq!(amounts, vec![102_000, 25_500, 34_000]);
+        assert!(rows.iter().all(|r| r.balance_after_minor.is_none()));
+    }
+
     #[test]
     fn test_statement_row_json_round_trip() {
         let row = StatementRow {
@@ -680,6 +890,7 @@ mod tests {
             reference_id: Some("REF123".to_string()),
             row_index: 0,
             llm_extracted: false,
+            balance_after_minor: None,
         };
         let json = serde_json::to_string(&row).unwrap();
         let back: StatementRow = serde_json::from_str(&json).unwrap();

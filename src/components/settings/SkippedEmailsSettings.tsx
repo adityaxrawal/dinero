@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
 import { formatMoney } from '@/lib/formatMoney';
 import { API } from '@/lib/ipc';
+import { queryKeys } from '@/lib/queryKeys';
 import { getErrorToast } from '@/lib/errorMapping';
 import LoadError from '@/components/common/LoadError';
 
@@ -25,6 +26,7 @@ function reasonLabel(reason: string): string {
   if (reason.startsWith('Typo-squatted')) return 'Look-alike of a bank address';
   if (reason === 'Unknown sender domain') return 'Sender not on the bank list';
   if (reason === 'gate1_verified_noise') return "This sender doesn't send transactions";
+  if (reason === 'not_a_transaction') return 'Local AI: not a transaction';
   const kind = reason.match(/^gate2a?_reject_(\w+)$/)?.[1];
   const KINDS: Record<string, string> = {
     Otp: 'One-time password',
@@ -67,15 +69,22 @@ export default function SkippedEmailsSettings() {
       .finally(() => setTrusting(null));
   };
 
-  const markMissed = (messageId: string) =>
+  // An email the local AI dismissed was already read: it goes straight back
+  // to the Review Inbox. A gate skip is read again on the next scan.
+  const markMissed = (messageId: string, gate: string | null) =>
     API.skippedEmails
       .markTransaction(messageId)
       .then(() => {
         queryClient.invalidateQueries({ queryKey: SKIPPED_KEY });
+        if (gate === 'ai') {
+          queryClient.invalidateQueries({ queryKey: queryKeys.reconciliation.unassigned() });
+        }
         toast({
           title: 'Marked as a transaction',
           description:
-            'The next scan reads it again as a transaction. If it still cannot be read, it goes to the Review Inbox.',
+            gate === 'ai'
+              ? 'It is back in the Review Inbox for you to check and save.'
+              : 'The next scan reads it again as a transaction. If it still cannot be read, it goes to the Review Inbox.',
         });
       })
       .catch((err) => toast({ variant: 'destructive', ...getErrorToast(err) }));
@@ -139,7 +148,7 @@ export default function SkippedEmailsSettings() {
                   size="sm"
                   variant="ghost"
                   className="shrink-0 h-7 text-[11px]"
-                  onClick={() => markMissed(e.message_id)}
+                  onClick={() => markMissed(e.message_id, e.gate)}
                 >
                   This was a transaction
                 </Button>

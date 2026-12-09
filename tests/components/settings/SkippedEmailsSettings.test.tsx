@@ -42,6 +42,16 @@ vi.mock('@/lib/ipc', () => ({
             skipped_at: null,
             preview: null,
           },
+          {
+            message_id: 'd',
+            sender_domain: 'jupiter.money',
+            bank_name: 'Jupiter',
+            subject: 'Your statement is ready',
+            reason: 'not_a_transaction',
+            gate: 'ai',
+            skipped_at: null,
+            preview: null,
+          },
         ]),
       trustSender: (...a: unknown[]) => trustSender(...a),
       markTransaction: (...a: unknown[]) => markTransaction(...a),
@@ -82,8 +92,15 @@ describe('SkippedEmailsSettings', () => {
     renderIt();
     await screen.findByText('OTP for Zomato');
     const marks = screen.getAllByRole('button', { name: 'This was a transaction' });
-    expect(marks).toHaveLength(3);
+    expect(marks).toHaveLength(4);
     fireEvent.click(marks[2]);
     await waitFor(() => expect(markTransaction).toHaveBeenCalledWith('c'));
+  });
+
+  it('lists emails the local AI dismissed, without offering to trust the sender (F9)', async () => {
+    renderIt();
+    expect(await screen.findByText('Your statement is ready')).toBeInTheDocument();
+    expect(screen.getByText(/Local AI: not a transaction/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Trust this sender' })).toHaveLength(1);
   });
 });

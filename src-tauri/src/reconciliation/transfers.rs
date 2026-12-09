@@ -328,7 +328,9 @@ pub fn is_holder(printed: Option<&str>, names: &[String]) -> bool {
 
 fn mark_own(conn: &Connection, id: &str) -> Result<()> {
     conn.execute(
-        "UPDATE transactions SET counterparty_kind = 'own_account', updated_at = CURRENT_TIMESTAMP
+        "UPDATE transactions SET counterparty_kind = 'own_account',
+                category_id = COALESCE(category_id, 'cat_transfers'),
+                updated_at = CURRENT_TIMESTAMP
          WHERE id = ?1",
         [id],
     )?;
@@ -339,6 +341,7 @@ fn link_pair(conn: &Connection, a: &str, b: &str) -> Result<()> {
     let group = uuid::Uuid::new_v4().to_string();
     conn.execute(
         "UPDATE transactions SET transfer_group_id = ?1, counterparty_kind = 'own_account',
+                category_id = COALESCE(category_id, 'cat_transfers'),
                 updated_at = CURRENT_TIMESTAMP
          WHERE id IN (?2, ?3)",
         params![group, a, b],

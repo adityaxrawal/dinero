@@ -5,6 +5,7 @@ import { AlertCircle, Check, Copy, Wifi } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { InstrumentRecord } from '@/lib/ipc';
 import { formatMoney, toMinor } from '@/lib/formatMoney';
+import type { InstrumentFigure } from '../instrumentFigure';
 
 /** Issuer and nickname across the top of the card. */
 export function CardHeader({
@@ -68,31 +69,37 @@ export function ChipRow({ cycleText }: { cycleText: string | null }) {
 export function BalanceRow({
   instrument,
   absBalance,
+  figure,
   isNegative,
   copied,
   onCopy,
 }: {
   instrument: InstrumentRecord;
   absBalance: number;
+  figure: InstrumentFigure;
   isNegative: boolean;
   copied: boolean;
   onCopy: () => void;
 }) {
   const fullId =
     instrument.full_identifier || `•••• •••• •••• ${instrument.masked_identifier || '••••'}`;
-  const balanceLabel =
-    instrument.instrument_type === 'credit_card' ? 'Current Spent / Balance' : 'Available Balance';
 
   return (
     <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-4 relative z-10">
       <div>
         <span className="text-[11px] font-bold uppercase tracking-wider text-white/60 block mb-1">
-          {balanceLabel}
+          {figure.label}
         </span>
         <div className="flex items-baseline gap-1.5">
           <span className="text-3xl md:text-4xl font-black font-mono tracking-tight text-white">
-            {isNegative ? '−' : ''}
-            {formatMoney(toMinor(absBalance), 'INR')}
+            {figure.amount == null ? (
+              '—'
+            ) : (
+              <>
+                {isNegative ? '−' : ''}
+                {formatMoney(toMinor(absBalance), 'INR')}
+              </>
+            )}
           </span>
         </div>
       </div>

@@ -21,6 +21,7 @@ vi.mock('@/components/instruments/InstrumentInspector', () => ({
 const inst = (over: Partial<InstrumentRecord> = {}): InstrumentRecord => ({
   id: 'i1',
   instrument_type: 'credit_card',
+  activity_net: 0,
   issuer_name: 'HDFC Bank',
   masked_identifier: '8841',
   status: 'active',

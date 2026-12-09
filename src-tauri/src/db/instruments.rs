@@ -129,6 +129,29 @@ pub fn get_instrument(conn: &Connection, id: &str) -> Result<Option<InstrumentsR
     }
 }
 
+/// Records a balance the bank reported for an instrument (minor units),
+/// with the moment it was true (ISO-8601, date or date-time).
+///
+/// Kept only when it is at least as new as the balance already held: mail and
+/// statements arrive out of order during a historical scan, and the newest
+/// balance is the account's current one (gap F20). A balance with no date only
+/// fills an empty one.
+pub fn set_reported_balance(
+    conn: &Connection,
+    instrument_id: &str,
+    balance_minor: i64,
+    as_of: Option<&str>,
+) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE instruments SET current_balance = ?2, balance_as_of = ?3, \
+             updated_at = CURRENT_TIMESTAMP \
+         WHERE id = ?1 AND ( \
+             current_balance IS NULL \
+             OR (?3 IS NOT NULL AND (balance_as_of IS NULL OR balance_as_of <= ?3)))",
+        params![instrument_id, balance_minor, as_of],
+    )
+}
+
 /// Looks up an instrument by its natural key: type, issuer and masked identifier.
 ///
 /// This is the attribution path used during ingestion. All three parts are
@@ -686,11 +709,54 @@ mod tests {
                 is_deleted          INTEGER NOT NULL DEFAULT 0,
                 full_identifier     TEXT,
                 billing_cycle_day   INTEGER,
+                balance_as_of       TEXT,
                 UNIQUE (type, issuer_name, masked_identifier)
             );",
         )
         .expect("Failed to create instruments table");
         conn
+    }
+
+    /// Gap F20: a historical scan reads mail out of order. An older balance
+    /// must not replace a newer one; an undated one only fills a gap.
+    #[test]
+    fn reported_balance_is_only_replaced_by_a_newer_one() {
+        let conn = setup_test_db();
+        conn.execute(
+            "INSERT INTO instruments (id, type, issuer_name, masked_identifier) \
+             VALUES ('i', 'bank_account', 'HDFC Bank', '4691')",
+            [],
+        )
+        .unwrap();
+        let held = |c: &Connection| -> (Option<i64>, Option<String>) {
+            c.query_row(
+                "SELECT current_balance, balance_as_of FROM instruments WHERE id = 'i'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        };
+
+        set_reported_balance(&conn, "i", 500, None).unwrap();
+        assert_eq!(held(&conn), (Some(500), None), "fills an empty balance");
+
+        set_reported_balance(&conn, "i", 13_988_544, Some("2026-09-30")).unwrap();
+        set_reported_balance(&conn, "i", 121_726_844, Some("2026-09-01T10:00:00")).unwrap();
+        assert_eq!(
+            held(&conn),
+            (Some(13_988_544), Some("2026-09-30".into())),
+            "older ignored"
+        );
+
+        set_reported_balance(&conn, "i", 7, None).unwrap();
+        assert_eq!(
+            held(&conn).0,
+            Some(13_988_544),
+            "undated never overwrites a dated one"
+        );
+
+        set_reported_balance(&conn, "i", 970_114, Some("2026-10-05T09:00:00")).unwrap();
+        assert_eq!(held(&conn).0, Some(970_114), "newer replaces");
     }
 
     #[test]

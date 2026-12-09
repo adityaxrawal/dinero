@@ -7,13 +7,14 @@ import type { InstrumentRecord } from '@/lib/ipc';
 import type { PortfolioMetrics } from './portfolioMetrics';
 import { formatMoney, toMinor } from '@/lib/formatMoney';
 
-export type CategoryFilter = 'all' | 'credit_card' | 'bank_account' | 'upi_vpa';
+export type CategoryFilter = 'all' | 'credit_card' | 'bank_account' | 'upi_vpa' | 'wallet';
 
 const PILLS: { id: CategoryFilter; label: string; icon: React.ReactNode }[] = [
   { id: 'all', label: 'All', icon: <Wallet className="w-3 h-3" /> },
   { id: 'credit_card', label: 'Cards', icon: <CreditCard className="w-3 h-3" /> },
   { id: 'bank_account', label: 'Banks', icon: <Landmark className="w-3 h-3" /> },
   { id: 'upi_vpa', label: 'UPI', icon: <Smartphone className="w-3 h-3" /> },
+  { id: 'wallet', label: 'Wallets', icon: <Wallet className="w-3 h-3" /> },
 ];
 
 /** Count shown in the header pill. */
@@ -67,6 +68,11 @@ export default function InstrumentsSidebarHeader({
           <span className="font-bold text-emerald-ink text-xs">
             {formatMoney(toMinor(metrics.totalBankBalance), 'INR')}
           </span>
+          {metrics.banksWithoutBalance > 0 && (
+            <span className="block text-[10px] text-emerald-ink/85 font-sans">
+              {metrics.banksWithoutBalance} without a reported balance
+            </span>
+          )}
         </div>
         <div className="h-6 w-[1px] bg-emerald-ink/15" />
         <div className="text-right">

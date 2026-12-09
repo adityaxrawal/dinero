@@ -48,6 +48,7 @@ const asMock = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 const instrument = (over: Partial<InstrumentRecord> = {}): InstrumentRecord => ({
   id: 'inst1',
   instrument_type: 'credit_card',
+  activity_net: 0,
   issuer_name: 'HDFC Bank',
   masked_identifier: '8841',
   status: 'active',

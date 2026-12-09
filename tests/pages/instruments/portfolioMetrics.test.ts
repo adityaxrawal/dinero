@@ -9,6 +9,7 @@ const inst = (over: Partial<InstrumentRecord>): InstrumentRecord =>
     issuer_name: 'HDFC',
     masked_identifier: '1234',
     status: 'active',
+    activity_net: 0,
     ...over,
   }) as InstrumentRecord;
 
@@ -16,6 +17,7 @@ describe('portfolioMetrics', () => {
   it('returns zeroes for an empty portfolio', () => {
     expect(portfolioMetrics([])).toEqual({
       totalBankBalance: 0,
+      banksWithoutBalance: 0,
       totalCreditSpent: 0,
       totalCreditLimit: 0,
       count: 0,
@@ -42,9 +44,19 @@ describe('portfolioMetrics', () => {
     expect(got.totalCreditLimit).toBe(150000);
   });
 
-  it('treats a missing balance as zero', () => {
-    const got = portfolioMetrics([inst({ instrument_type: 'bank_account' })]);
+  it('leaves an unreported bank balance out of the total and counts it', () => {
+    // A net of imported transactions is not a balance (gap F19).
+    const got = portfolioMetrics([inst({ instrument_type: 'bank_account', activity_net: 98775 })]);
     expect(got.totalBankBalance).toBe(0);
+    expect(got.banksWithoutBalance).toBe(1);
+  });
+
+  it('uses imported card spend when no outstanding was reported, never a net refund', () => {
+    const got = portfolioMetrics([
+      inst({ instrument_type: 'credit_card', activity_net: 3104 }),
+      inst({ instrument_type: 'credit_card', activity_net: -10313 }),
+    ]);
+    expect(got.totalCreditSpent).toBe(3104);
   });
 
   it('skips a credit card with no stated limit', () => {

@@ -74,7 +74,16 @@ async fn intake_attachment<R: Runtime>(
         })
     });
     let password = match crate::statements::password::resolve_statement_password(
-        &stmt_id, &pdf_bytes, filename, msg_id, pool, app, email_meta,
+        &stmt_id,
+        &pdf_bytes,
+        filename,
+        &file_hash,
+        pool,
+        app,
+        email_meta.map(|mut m| {
+            m.gmail_message_id = Some(msg_id.to_string());
+            m
+        }),
     )
     .await?
     {

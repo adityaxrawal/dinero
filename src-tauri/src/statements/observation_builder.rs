@@ -96,6 +96,7 @@ mod tests {
             reference_id: Some("REF123".to_string()),
             row_index: 0,
             llm_extracted: false,
+            balance_after_minor: None,
         }
     }
 

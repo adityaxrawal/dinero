@@ -382,6 +382,10 @@ struct ScanProgressPayload {
     /// counted as non_financial and shown as "Ignored".
     sent_to_review: usize,
     error_message: Option<String>,
+    /// Still listing the mailbox: `total` is a running count of emails found
+    /// so far, not the scan's size (gap F7: the UI showed "0 / 396" then
+    /// "0 / 723" as if the job were growing).
+    searching: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -691,6 +695,7 @@ pub(crate) async fn start_historical_scan<R: tauri::Runtime>(
                 pending_enrichment: 0,
                 sent_to_review: 0,
                 error_message: Some(e.to_string()),
+                searching: false,
             };
             record_scan_activity(&pool, crate::db::activity_log::SCAN_FAILED, &failed).await;
             let _ = crate::ipc::events::emit_event(
@@ -849,6 +854,7 @@ async fn run_scan<R: tauri::Runtime>(
                             pending_enrichment: 0,
                             sent_to_review: 0,
                             error_message: None,
+                            searching: true,
                         },
                     );
                 })
@@ -974,6 +980,7 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
             pending_enrichment: state.pending_enrichment,
             sent_to_review: state.sent_to_review,
             error_message: None,
+            searching: false,
         },
     );
 
@@ -1338,6 +1345,7 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
                     pending_enrichment: state.pending_enrichment,
                     sent_to_review: state.sent_to_review,
                     error_message: None,
+                    searching: false,
                 },
             );
         }
@@ -1503,6 +1511,7 @@ pub async fn run_scan_batches<R: tauri::Runtime>(
         pending_enrichment: state.pending_enrichment,
         sent_to_review: state.sent_to_review,
         error_message: storage_lost.then(|| crate::db::health::STORAGE_LOST_MESSAGE.to_string()),
+        searching: false,
     };
     let (outcome, event) = if was_cancelled {
         (

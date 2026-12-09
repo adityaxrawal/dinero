@@ -35,7 +35,7 @@ export default function ScanProgressPanel({
   const elapsedSeconds =
     scanStartedAt != null ? ((scanFinishedAt ?? now) - scanStartedAt) / 1000 : null;
   const etaSeconds =
-    scanStatus === 'running' && scanProgress
+    scanStatus === 'running' && scanProgress && !scanProgress.searching
       ? estimateEtaSeconds(scanProgress.processed, scanProgress.total, elapsedSeconds ?? 0)
       : null;
   const percent =

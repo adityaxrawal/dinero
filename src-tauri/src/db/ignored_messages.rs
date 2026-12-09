@@ -9,6 +9,13 @@ use rusqlite::{params, Connection};
 
 pub const IGNORED_MESSAGE_TTL_DAYS: i64 = 30;
 
+/// Review reason the local AI's "not a transaction" verdict leaves on the
+/// dismissed entry.
+pub const AI_NOT_A_TRANSACTION: &str = "not_a_transaction";
+
+/// Review reason for an AI-dismissed email the user says was a transaction.
+pub const USER_MARKED_TRANSACTION: &str = "user_marked_transaction";
+
 #[derive(Debug, Clone)]
 pub struct IgnoredMessageRow {
     pub id: String,
@@ -82,13 +89,32 @@ pub fn insert(conn: &Connection, row: &IgnoredMessageRow) -> Result<()> {
     Ok(())
 }
 
-/// Recently ignored messages, so a rescan can skip them cheaply.
+/// Recently skipped emails, newest first: the gates' ignore records plus the
+/// emails the local AI judged "not a transaction" in the last
+/// `IGNORED_MESSAGE_TTL_DAYS` days (gate `ai`). Those are dismissed Review
+/// Inbox entries rather than ignore records, so without them Skipped emails
+/// disagreed with Recent activity (audit F9). An AI row's `id` is its review
+/// entry's id.
 pub fn select_recent(conn: &Connection, limit: i64) -> Result<Vec<IgnoredMessageRow>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT id, message_id, bank_name, reason, subject, snippet, created_at, expires_at, \
                 sender_domain, gate \
-         FROM ignored_messages ORDER BY created_at DESC LIMIT ?1",
-    )?;
+         FROM ignored_messages \
+         UNION ALL \
+         SELECT u.id, o.source_message_id, json_extract(o.raw_payload_json, '$.bank'), u.reason, \
+                json_extract(o.raw_payload_json, '$.subject'), \
+                substr(json_extract(o.raw_payload_json, '$.body'), 1, 240), \
+                u.created_at, datetime(u.created_at, '+{ttl} days'), \
+                json_extract(o.raw_payload_json, '$.sender_domain'), 'ai' \
+         FROM unassigned_transactions u \
+         JOIN transaction_observations o ON o.id = u.observation_id \
+         WHERE u.status = 'ignored' AND u.reason = '{AI_NOT_A_TRANSACTION}' \
+           AND o.source_message_id IS NOT NULL \
+           AND u.created_at >= datetime('now', '-{ttl} days') \
+           AND o.source_message_id NOT IN (SELECT message_id FROM ignored_messages) \
+         ORDER BY created_at DESC LIMIT ?1",
+        ttl = IGNORED_MESSAGE_TTL_DAYS,
+    ))?;
     let rows = stmt
         .query_map(params![limit], |r| {
             Ok(IgnoredMessageRow {
@@ -125,8 +151,9 @@ pub fn readmit_sender(conn: &Connection, sender_domain: &str) -> Result<usize> {
 
 /// "I missed this": the user says a skipped email was a transaction. Keeps it
 /// as a private fixture and re-admits that one email for the next scan, which
-/// then reads it as a transaction. Returns the skip it replaces, or None when
-/// the email is no longer listed.
+/// then reads it as a transaction; an email the local AI dismissed is reopened
+/// in the Review Inbox instead. Returns the skip it replaces, or None when the
+/// email is no longer listed.
 pub fn mark_missed(conn: &Connection, message_id: &str) -> Result<Option<IgnoredMessageRow>> {
     let Some(row) = select_recent(conn, i64::MAX)?
         .into_iter()
@@ -139,6 +166,20 @@ pub fn mark_missed(conn: &Connection, message_id: &str) -> Result<Option<Ignored
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![row.message_id, row.sender_domain, row.gate, row.reason, row.subject, row.snippet],
     )?;
+    if row.gate.as_deref() == Some("ai") {
+        // The email was read and is still held as a dismissed review entry:
+        // reopen it for the user to book, unless the observation already has
+        // an open entry (one open entry per observation, audit C-3).
+        conn.execute(
+            "UPDATE unassigned_transactions SET status = 'open', reason = ?2 \
+             WHERE id = ?1 AND status = 'ignored' AND NOT EXISTS ( \
+                 SELECT 1 FROM unassigned_transactions o \
+                 WHERE o.observation_id = unassigned_transactions.observation_id \
+                   AND o.status = 'open')",
+            params![row.id, USER_MARKED_TRANSACTION],
+        )?;
+        return Ok(Some(row));
+    }
     conn.execute(
         "DELETE FROM processed_messages WHERE message_id = ?1 AND decision LIKE 'rejected:%'",
         params![message_id],
@@ -233,6 +274,68 @@ mod tests {
     }
 
     use super::*;
+
+    /// An email the local AI dismissed is listed with the gates' skips, so
+    /// Skipped emails agrees with Recent activity (audit F9); marking it as a
+    /// transaction reopens its review entry rather than waiting for a rescan.
+    #[test]
+    fn ai_dismissed_emails_are_listed_and_reopen_when_marked() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        let gate_row = IgnoredMessageRow::new("m_gate", None, "gate2_reject_Otp", "OTP", "otp")
+            .with_source(Some("hdfcbank.net"), "content");
+        insert(&conn, &gate_row).unwrap();
+        conn.execute(
+            "INSERT INTO transaction_observations (id, source_pipeline, source_record_id, \
+                 source_message_id, raw_payload_json) \
+             VALUES ('obs_ai', 'gmail_transaction', 'm_ai', 'm_ai', ?1)",
+            [serde_json::json!({
+                "body": "Your statement is ready",
+                "subject": "Statement ready",
+                "sender_domain": "jupiter.money",
+                "bank": "Jupiter",
+            })
+            .to_string()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO unassigned_transactions (id, observation_id, reason, status) \
+             VALUES ('u_ai', 'obs_ai', 'not_a_transaction', 'ignored')",
+            [],
+        )
+        .unwrap();
+
+        let rows = select_recent(&conn, 10).unwrap();
+        assert_eq!(rows.len(), 2, "one skip of each kind");
+        let ai = rows.iter().find(|r| r.message_id == "m_ai").unwrap();
+        assert_eq!(ai.gate.as_deref(), Some("ai"));
+        assert_eq!(ai.subject.as_deref(), Some("Statement ready"));
+        assert_eq!(ai.sender_domain.as_deref(), Some("jupiter.money"));
+        assert_eq!(ai.bank_name.as_deref(), Some("Jupiter"));
+
+        assert!(mark_missed(&conn, "m_ai").unwrap().is_some());
+        let (status, reason): (String, String) = conn
+            .query_row(
+                "SELECT status, reason FROM unassigned_transactions WHERE id = 'u_ai'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (status.as_str(), reason.as_str()),
+            ("open", USER_MARKED_TRANSACTION)
+        );
+        assert!(is_marked_missed(&conn, "m_ai").unwrap());
+        let left: Vec<String> = select_recent(&conn, 10)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.message_id)
+            .collect();
+        assert_eq!(
+            left,
+            vec!["m_gate".to_string()],
+            "a reopened email is no longer skipped"
+        );
+    }
 
     #[test]
     fn insert_and_select_recent_round_trips() {

@@ -26,7 +26,16 @@ function EmptyQueue() {
 }
 
 /** Progress for a bulk re-parse. */
-function ReparseProgress({ processed, total }: { processed: number; total: number }) {
+function ReparseProgress({
+  processed,
+  total,
+  password,
+}: {
+  processed: number;
+  total: number;
+  /** Trying a password the user entered on the other locked statements (F23). */
+  password: boolean;
+}) {
   const percent = total > 0 ? Math.round((processed / total) * 100) : 0;
   return (
     <div className={PANEL}>
@@ -36,7 +45,7 @@ function ReparseProgress({ processed, total }: { processed: number; total: numbe
         aria-valuenow={percent}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-label="Re-parse progress"
+        aria-label={password ? 'Trying your password on locked statements' : 'Re-parse progress'}
       >
         <div
           className="h-full rounded-full bg-emerald-ink transition-all duration-300"
@@ -44,7 +53,9 @@ function ReparseProgress({ processed, total }: { processed: number; total: numbe
         />
       </div>
       <p className="mt-2 text-[13px] text-emerald-ink/85">
-        {processed} of {total} checked
+        {password
+          ? `Trying your password: ${processed} of ${total} locked statements`
+          : `${processed} of ${total} checked`}
       </p>
     </div>
   );
@@ -84,7 +95,11 @@ export default function UnprocessedItemsQueue({ onEnterPassword }: UnprocessedIt
       </div>
 
       {progress && !progress.done && (
-        <ReparseProgress processed={progress.processed} total={progress.total} />
+        <ReparseProgress
+          processed={progress.processed}
+          total={progress.total}
+          password={progress.source === 'password'}
+        />
       )}
 
       {queue.reviewable.length > 0 && <ReviewableSection items={queue.reviewable} />}

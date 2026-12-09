@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronUp,
   Pencil,
+  Hash,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { cn, channelLabel } from '@/lib/utils';
@@ -269,6 +270,13 @@ function MetaChipRow({
         <MetaChip>
           <ArrowLeftRight className="w-3 h-3 text-emerald-ink/85" />
           {channelLabel(tx.channel)}
+        </MetaChip>
+      )}
+      {tx.reference_id && (
+        <MetaChip>
+          <Hash className="w-3 h-3 text-emerald-ink/85" aria-hidden="true" />
+          <span className="sr-only">Reference </span>
+          <span className="font-mono">{tx.reference_id}</span>
         </MetaChip>
       )}
       {isForeignCurrency && (

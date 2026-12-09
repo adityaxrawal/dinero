@@ -139,18 +139,24 @@ async fn update_instrument_bill_fields(
     let due_date = meta.due_date.clone();
     let minimum_due = meta.minimum_due;
     let current_balance = meta.current_balance;
+    let as_of = meta.statement_date.clone();
 
     let conn = pool.get().await?;
-    conn.interact(move |c| {
-        c.execute(
+    conn.interact(move |c| -> rusqlite::Result<usize> {
+        let n = c.execute(
             "UPDATE instruments \
              SET statement_due_date = ?, \
                  minimum_due = ?, \
-                 current_balance = ?, \
                  updated_at = datetime('now') \
              WHERE id = ?",
-            rusqlite::params![due_date, minimum_due, current_balance, inst_id],
-        )
+            rusqlite::params![due_date, minimum_due, inst_id],
+        )?;
+        // A bill without a balance no longer blanks the held one, and an older
+        // bill no longer replaces a newer balance (gap F20).
+        if let Some(balance) = current_balance {
+            crate::db::instruments::set_reported_balance(c, &inst_id, balance, as_of.as_deref())?;
+        }
+        Ok(n)
     })
     .await
     .map_err(|e| anyhow::anyhow!("DB interact error (update_instrument_bill_fields): {}", e))??;

@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 export const FIELD_INPUT =
   'h-9 text-[13px] font-semibold bg-[#F3EBDD]/80 border-emerald-ink/15 text-emerald-ink focus-visible:ring-1 focus-visible:ring-emerald-ink/30 rounded-xl';
 export const FIELD_SELECT =
-  'h-9 text-[13px] font-bold bg-[#F3EBDD]/80 border-emerald-ink/15 text-emerald-ink focus:ring-1 focus:ring-emerald-ink/30 rounded-xl';
+  'h-9 text-[13px] font-bold bg-[#F3EBDD]/80 border-emerald-ink/15 text-emerald-ink focus:ring-1 focus:ring-emerald-ink/30 rounded-xl data-[placeholder]:text-emerald-ink/85';
 const FIELD_LABEL = 'text-[11px] font-bold uppercase tracking-wider text-emerald-ink/85';
 
 /** Card wrapper for a group of instrument fields. */

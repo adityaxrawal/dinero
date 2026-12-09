@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { UnprocessedStatementEntry } from '@/lib/ipc';
 import { useGlobalState } from '@/lib/GlobalStateContext';
-import { GROUPS, entryLabel, type GroupKey } from './queueGroups';
+import { GROUPS, byIssuer, entryLabel, failureBadge, type GroupKey } from './queueGroups';
 import type { useUnprocessedQueue } from './useUnprocessedQueue';
 
 type Queue = ReturnType<typeof useUnprocessedQueue>;
@@ -85,11 +85,12 @@ function EntryRow({
   groupKey: GroupKey;
 }) {
   const name = entryLabel(item);
+  const badge = failureBadge(item.failure_type, groupKey);
 
   return (
     <div className="flex items-center justify-between gap-3 p-4">
       <div className="min-w-0">
-        <p className="truncate font-mono text-[13px] font-medium text-emerald-ink">{name}</p>
+        <p className="truncate text-[13px] font-medium text-emerald-ink">{name}</p>
         {item.display_name && item.filename && (
           <p className="truncate text-xs text-emerald-ink/80">{item.filename}</p>
         )}
@@ -98,12 +99,12 @@ function EntryRow({
         )}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {item.failure_type && (
+        {badge && (
           <Badge
             variant="outline"
             className="hidden border-emerald-ink/20 text-xs text-emerald-ink/85 sm:inline-flex"
           >
-            {item.failure_type}
+            {badge}
           </Badge>
         )}
         <Button
@@ -131,6 +132,33 @@ function EntryRow({
   );
 }
 
+/** A list of queue entries. */
+function EntryList({
+  items,
+  action,
+  queue,
+  groupKey,
+}: {
+  items: UnprocessedStatementEntry[];
+  action: string;
+  queue: Queue;
+  groupKey: GroupKey;
+}) {
+  return (
+    <div className="divide-y divide-emerald-ink/5">
+      {items.map((item) => (
+        <EntryRow
+          key={item.statement_id}
+          item={item}
+          action={action}
+          queue={queue}
+          groupKey={groupKey}
+        />
+      ))}
+    </div>
+  );
+}
+
 /** Groups the queue by the action each entry needs. */
 export function ActionableGroups({ queue }: { queue: Queue }) {
   const { groups } = queue;
@@ -149,17 +177,24 @@ export function ActionableGroups({ queue }: { queue: Queue }) {
               count={items.length}
               hint={group.hint}
             />
-            <div className="divide-y divide-emerald-ink/5">
-              {items.map((item) => (
-                <EntryRow
-                  key={item.statement_id}
-                  item={item}
-                  action={group.action}
-                  queue={queue}
-                  groupKey={group.key}
-                />
-              ))}
-            </div>
+            {group.key === 'awaiting_password' ? (
+              // One bank's statements together: one password usually opens them all (F23).
+              byIssuer(items).map(([issuer, bankItems]) => (
+                <div key={issuer}>
+                  <h4 className="border-b border-emerald-ink/5 px-4 pt-3 pb-1 text-xs font-semibold text-emerald-ink/85">
+                    {issuer} ({bankItems.length})
+                  </h4>
+                  <EntryList
+                    items={bankItems}
+                    action={group.action}
+                    queue={queue}
+                    groupKey={group.key}
+                  />
+                </div>
+              ))
+            ) : (
+              <EntryList items={items} action={group.action} queue={queue} groupKey={group.key} />
+            )}
           </section>
         );
       })}

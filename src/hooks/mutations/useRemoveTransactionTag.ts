@@ -1,11 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { API } from '@/lib/ipc';
 import { queryKeys } from '@/lib/queryKeys';
-import {
-  snapshotTransactionQueries,
-  rollbackTransactionQueries,
-  patchTransactionInCaches,
-} from './optimisticTransactionPatch';
 
 /**
  * Detach a tag from a transaction.
@@ -31,18 +26,18 @@ export function useRemoveTransactionTag() {
       await API.transactions.removeTag(transactionId, tag.id);
     },
     onMutate: async ({ transactionId, tagName }) => {
-      await queryClient.cancelQueries({ queryKey: queryKeys.transactions.all() });
-      const snapshot = snapshotTransactionQueries(queryClient);
-
-      patchTransactionInCaches(queryClient, transactionId, (tx) => ({
-        ...tx,
-        tags: (tx.tags ?? []).filter((t) => t.toLowerCase() !== tagName.toLowerCase()),
-      }));
-
-      return { snapshot };
+      const key = queryKeys.transactions.tags(transactionId);
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<string[]>(key);
+      queryClient.setQueryData<string[]>(key, (old) =>
+        (old ?? []).filter((t) => t.toLowerCase() !== tagName.toLowerCase())
+      );
+      return { previous };
     },
-    onError: (_err, _vars, context) => {
-      if (context) rollbackTransactionQueries(queryClient, context.snapshot);
+    onError: (_err, { transactionId }, context) => {
+      if (context) {
+        queryClient.setQueryData(queryKeys.transactions.tags(transactionId), context.previous);
+      }
     },
     onSuccess: (_data, { transactionId }) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.transactions.tags(transactionId) });

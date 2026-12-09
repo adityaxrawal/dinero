@@ -20,6 +20,7 @@ const REASON_TITLE: Record<string, string> = {
   instrument_archived: 'Archived Payment Instrument',
   unverified_sender: 'Sender You Approved (Not Verified)',
   new_bank_address: 'New Address for a Known Bank',
+  user_marked_transaction: 'You Marked This as a Transaction',
   gate3_failed: 'Mandatory Field Gate Failed',
 };
 
@@ -102,6 +103,11 @@ const REASON_GUIDANCE: Record<string, ReasonGuidance> = {
     description:
       'This came from an address of a bank Dinero knows that it has not seen before. Gmail confirmed the bank sent it, so it was read, but the first transaction from a new address is never booked automatically.',
     tip: 'Check the details against the email below and save it. Saving it trusts this address, so its next alerts are booked automatically.',
+  },
+  user_marked_transaction: {
+    description:
+      'The local AI judged this email not to be a transaction, and you marked it as one from Skipped emails.',
+    tip: 'Fill in or check the fields from the email below, then save.',
   },
   instrument_archived: {
     description:

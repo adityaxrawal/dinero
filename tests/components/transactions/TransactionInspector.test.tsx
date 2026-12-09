@@ -143,6 +143,11 @@ describe('TransactionInspector', () => {
       expect(screen.getByDisplayValue('450.5')).toBeTruthy();
     });
 
+    it('shows the bank reference number', () => {
+      renderInspector();
+      expect(screen.getByText('REF123')).toBeInTheDocument();
+    });
+
     it('is hidden while loading', () => {
       form = baseForm({ isLoading: true, tx: undefined });
       renderInspector();

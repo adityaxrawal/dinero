@@ -194,6 +194,14 @@ fn compute_cluster_explanation(members: &[ClusterMember]) -> String {
     }
 }
 
+/// An instrument as the UI sees it: every stored field, plus what its imported
+/// transactions add up to.
+///
+/// `current_balance` is only ever a balance the bank reported (statement or
+/// alert); it is `None` when none was. `activity_net` is the net of the
+/// transactions imported so far -- for a card, spending minus payments and
+/// refunds; for anything else, money in minus money out. The two are kept apart
+/// because a 90-day net flow is not a balance, and showing it as one misled.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct InstrumentRecord {
     pub id: String,
@@ -201,11 +209,50 @@ pub struct InstrumentRecord {
     pub issuer_name: String,
     pub masked_identifier: String,
     pub status: String,
+    /// Rupees.
     pub current_balance: Option<f64>,
+    /// Rupees.
+    pub activity_net: f64,
+    /// Rupees.
     pub credit_limit: Option<f64>,
     pub full_identifier: Option<String>,
     pub billing_cycle_day: Option<u8>,
     pub bank_ifsc: Option<String>,
+    pub nickname: Option<String>,
+    pub network: Option<String>,
+    pub account_type: Option<String>,
+    pub upi_vpa: Option<String>,
+    pub rewards_summary: Option<String>,
+    pub statement_due_date: Option<String>,
+    /// Minor units (paise), as stored.
+    pub minimum_due: Option<i64>,
+}
+
+impl InstrumentRecord {
+    /// Builds the record from a stored row; money columns are stored in paise.
+    pub fn from_row(row: crate::db::instruments::InstrumentsRow, activity_net_minor: i64) -> Self {
+        let rupees = |paise: i64| paise as f64 / 100.0;
+        Self {
+            id: row.id,
+            instrument_type: row.r#type,
+            issuer_name: row.issuer_name,
+            masked_identifier: row.masked_identifier,
+            status: row.status,
+            current_balance: row.current_balance.map(rupees),
+            activity_net: rupees(activity_net_minor),
+            credit_limit: row.credit_limit.map(rupees),
+            full_identifier: row.full_identifier,
+            billing_cycle_day: row.billing_cycle_day,
+            bank_ifsc: row.bank_ifsc,
+            nickname: row.nickname,
+            network: row.network,
+            account_type: row.account_type,
+            upi_vpa: row.upi_vpa,
+            rewards_summary: row.rewards_summary,
+            statement_due_date: row.statement_due_date.map(|d| d.to_string()),
+            minimum_due: row.minimum_due,
+        }
+    }
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -330,8 +377,12 @@ fn build_filter_clause(
         args.push(Box::new(direction.clone()));
     }
     if let Some(category_id) = &filters.category_id {
-        clauses.push("category_id = ?".to_string());
-        args.push(Box::new(category_id.clone()));
+        if category_id == UNCATEGORIZED {
+            clauses.push("category_id IS NULL".to_string());
+        } else {
+            clauses.push("category_id = ?".to_string());
+            args.push(Box::new(category_id.clone()));
+        }
     }
     if let Some(status) = &filters.status {
         clauses.push("status = ?".to_string());
@@ -669,70 +720,34 @@ pub fn do_fetch_cluster_detail(
     }))
 }
 
-/// Lists instruments with their balances.
+/// Lists instruments with the net of their imported transactions.
 pub fn do_fetch_instruments(conn: &Connection) -> Result<Vec<InstrumentRecord>, String> {
-    let mut stmt = conn.prepare(
-        "SELECT i.id, i.type, i.issuer_name, i.masked_identifier, i.status, i.current_balance, i.credit_limit, i.full_identifier, i.billing_cycle_day, i.bank_ifsc, \
-         (SELECT COALESCE(SUM(CASE WHEN i.type = 'credit_card' THEN CASE WHEN t.direction = 'debit' THEN COALESCE(t.amount_minor, CAST(t.amount * 100 AS INTEGER)) ELSE -COALESCE(t.amount_minor, CAST(t.amount * 100 AS INTEGER)) END ELSE CASE WHEN t.direction = 'credit' THEN COALESCE(t.amount_minor, CAST(t.amount * 100 AS INTEGER)) ELSE -COALESCE(t.amount_minor, CAST(t.amount * 100 AS INTEGER)) END END), 0) \
-          FROM transactions t WHERE t.instrument_id = i.id AND t.is_deleted = 0) AS tx_balance_minor \
-         FROM instruments i WHERE i.is_deleted = 0 ORDER BY i.issuer_name ASC"
-    ).map_err(|e| e.to_string())?;
-
-    let iter = stmt
-        .query_map([], |row| {
-            let t: Option<String> = row.get(1)?;
-            let issuer: Option<String> = row.get(2)?;
-            let masked: Option<String> = row.get(3)?;
-            let status: Option<String> = row.get(4)?;
-            let db_bal_paise: Option<i64> = match row.get::<_, i64>(5) {
-                Ok(v) => Some(v),
-                Err(_) => row.get::<_, f64>(5).ok().map(|f| f as i64),
-            };
-            let tx_bal_minor: i64 = row.get(10).unwrap_or(0);
-
-            let inst_type_str = t.as_deref().unwrap_or("credit_card");
-
-            let effective_bal = match db_bal_paise {
-                Some(p) => p as f64 / 100.0,
-                None => {
-                    if inst_type_str == "credit_card" || tx_bal_minor > 0 {
-                        tx_bal_minor as f64 / 100.0
-                    } else {
-                        0.0
-                    }
-                }
-            };
-
-            let limit: Option<f64> = match row.get(6) {
-                Ok(v) => v,
-                Err(_) => {
-                    let i: Option<i64> = row.get(6)?;
-                    i.map(|x| x as f64 / 100.0)
-                }
-            };
-            let full_id: Option<String> = row.get(7)?;
-            let billing: Option<u8> = row.get(8)?;
-            let bank_ifsc: Option<String> = row.get(9)?;
-            Ok(InstrumentRecord {
-                id: row.get(0)?,
-                instrument_type: t.unwrap_or_else(|| "Unknown".to_string()),
-                issuer_name: issuer.unwrap_or_else(|| "Unknown".to_string()),
-                masked_identifier: masked.unwrap_or_else(|| "****".to_string()),
-                status: status.unwrap_or_else(|| "active".to_string()),
-                current_balance: Some(effective_bal),
-                credit_limit: limit,
-                full_identifier: full_id,
-                billing_cycle_day: billing,
-                bank_ifsc,
-            })
-        })
+    let mut net_stmt = conn
+        .prepare(
+            "SELECT t.instrument_id, \
+                    SUM(CASE WHEN i.type = 'credit_card' \
+                             THEN CASE WHEN t.direction = 'debit' THEN t.amount_minor ELSE -t.amount_minor END \
+                             ELSE CASE WHEN t.direction = 'credit' THEN t.amount_minor ELSE -t.amount_minor END END) \
+             FROM transactions t JOIN instruments i ON i.id = t.instrument_id \
+             WHERE t.is_deleted = 0 AND t.amount_minor IS NOT NULL \
+             GROUP BY t.instrument_id",
+        )
+        .map_err(|e| e.to_string())?;
+    let nets: std::collections::HashMap<String, i64> = net_stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
         .map_err(|e| e.to_string())?;
 
-    let mut res = Vec::new();
-    for r in iter {
-        res.push(r.map_err(|e| e.to_string())?);
-    }
-    Ok(res)
+    let mut rows = crate::db::instruments::get_all_instruments(conn).map_err(|e| e.to_string())?;
+    rows.sort_by(|a, b| a.issuer_name.cmp(&b.issuer_name));
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let net = nets.get(&row.id).copied().unwrap_or(0);
+            InstrumentRecord::from_row(row, net)
+        })
+        .collect())
 }
 
 /// Assembles the debug screen's metrics.
@@ -1265,17 +1280,13 @@ fn month_bounds(month: &str) -> Result<(String, String), String> {
     Ok((format!("{} 00:00:00", start), format!("{} 00:00:00", end)))
 }
 
-pub fn do_fetch_category_spend(
-    conn: &Connection,
-    month: &str,
-) -> Result<Vec<CategorySpend>, String> {
-    let (start, end) = month_bounds(month)?;
-    let mut stmt = conn
-        .prepare(
-            "SELECT c.id, c.name, COALESCE(SUM(t.amount_minor), 0), c.monthly_budget_minor
-             FROM categories c
-             LEFT JOIN transactions t ON t.category_id = c.id
-                 AND t.direction = 'debit' AND t.is_deleted = 0
+/// The category id the transactions filter and the dashboard use for
+/// transactions with no category.
+pub const UNCATEGORIZED: &str = "uncategorized";
+
+/// Which transactions count as spending in a month (`t`, bounds ?1..?2):
+/// settled INR debits that are not a transfer between your own accounts.
+const SPEND_FILTER: &str = "t.direction = 'debit' AND t.is_deleted = 0
                  AND t.best_event_time >= ?1 AND t.best_event_time < ?2
                  AND t.id NOT IN (
                      SELECT m.canonical_transaction_id FROM reconciliation_cluster_members m
@@ -1284,11 +1295,25 @@ pub fn do_fetch_category_spend(
                  )
                  AND COALESCE(t.counterparty_kind, '') != 'own_account'
                  AND COALESCE(t.channel, '') != 'internal_transfer'
-                 AND COALESCE(t.currency, 'INR') = 'INR'
+                 AND COALESCE(t.currency, 'INR') = 'INR'";
+
+/// Spend per category for a month, plus an "Uncategorized" entry when any
+/// spend has no category: without it the chart's slices didn't add up to the
+/// month's spend (most imported transactions start uncategorized).
+pub fn do_fetch_category_spend(
+    conn: &Connection,
+    month: &str,
+) -> Result<Vec<CategorySpend>, String> {
+    let (start, end) = month_bounds(month)?;
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT c.id, c.name, COALESCE(SUM(t.amount_minor), 0), c.monthly_budget_minor
+             FROM categories c
+             LEFT JOIN transactions t ON t.category_id = c.id AND {SPEND_FILTER}
              WHERE c.is_deleted = 0
              GROUP BY c.id
-             ORDER BY c.name ASC",
-        )
+             ORDER BY c.name ASC"
+        ))
         .map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map(params![start, end], |row| {
@@ -1313,6 +1338,26 @@ pub fn do_fetch_category_spend(
     let mut results = Vec::new();
     for row in rows {
         results.push(row.map_err(|e| e.to_string())?);
+    }
+    let uncategorized_minor: i64 = conn
+        .query_row(
+            &format!(
+                "SELECT COALESCE(SUM(t.amount_minor), 0) FROM transactions t
+                 WHERE t.category_id IS NULL AND {SPEND_FILTER}"
+            ),
+            params![start, end],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if uncategorized_minor > 0 {
+        results.push(CategorySpend {
+            category_id: UNCATEGORIZED.to_string(),
+            name: "Uncategorized".to_string(),
+            total_spend: uncategorized_minor as f64 / 100.0,
+            monthly_budget: None,
+            utilization_pct: 0.0,
+            currency: "INR".to_string(),
+        });
     }
     Ok(results)
 }
@@ -2963,6 +3008,15 @@ fn array_to_thresholds(arr: &[f64]) -> SpendingLimitThresholds {
     }
 }
 
+/// Whether a category is spending, and so can carry a budget. Money in
+/// (Income and its children: Salary, Interest/Dividends) and moves between
+/// your own accounts (Transfers) are not spending (gap F8: the budgets page
+/// offered a monthly limit on Salary).
+fn is_spending_category(id: &str, parent_id: Option<&str>) -> bool {
+    const NOT_SPENDING: [&str; 2] = ["cat_income", "cat_transfers"];
+    !NOT_SPENDING.contains(&id) && !parent_id.is_some_and(|p| NOT_SPENDING.contains(&p))
+}
+
 #[tauri::command]
 pub async fn fetch_spending_limits(
     pool: State<'_, deadpool_sqlite::Pool>,
@@ -2992,6 +3046,7 @@ pub async fn fetch_spending_limits(
         let category_rows = crate::db::categories::select_all(c).map_err(|e| e.to_string())?;
         let categories = category_rows
             .into_iter()
+            .filter(|cat| is_spending_category(&cat.id, cat.parent_id.as_deref()))
             .map(|cat| CategoryBudget {
                 name: cat.name,
                 budget: cat.monthly_budget_minor.map(|m| m as f64 / 100.0).unwrap_or(0.0),
@@ -3448,10 +3503,8 @@ pub async fn instruments_create(
         .await
         .map_err(|e| crate::error::AppError::Db(e.to_string()))?;
     conn.interact(move |c| {
-        let id = uuid::Uuid::new_v4().to_string();
-
         let row = crate::db::instruments::InstrumentsRow {
-            id: id.clone(),
+            id: uuid::Uuid::new_v4().to_string(),
             r#type: payload.instrument_type.clone(),
             issuer_name: payload.issuer_name.clone(),
             masked_identifier: payload.masked_identifier.clone(),
@@ -3480,18 +3533,7 @@ pub async fn instruments_create(
             )
         })?;
 
-        Ok(InstrumentRecord {
-            id,
-            instrument_type: payload.instrument_type,
-            issuer_name: payload.issuer_name,
-            masked_identifier: payload.masked_identifier,
-            status: "active".to_string(),
-            current_balance: None,
-            credit_limit: None,
-            full_identifier: payload.full_identifier,
-            billing_cycle_day: payload.billing_cycle_day,
-            bank_ifsc: payload.bank_ifsc,
-        })
+        Ok(InstrumentRecord::from_row(row, 0))
     })
     .await
     .map_err(|e| crate::error::AppError::Unknown(e.to_string()))?
@@ -3599,10 +3641,10 @@ pub async fn instruments_update(
             }
         }
         if let Some(bal) = payload.current_balance {
-            row.current_balance = Some((bal * 100.0) as i64);
+            row.current_balance = Some((bal * 100.0).round() as i64);
         }
         if let Some(min_due) = payload.minimum_due {
-            row.minimum_due = Some((min_due * 100.0) as i64);
+            row.minimum_due = Some((min_due * 100.0).round() as i64);
         }
         if let Some(date_str) = payload.statement_due_date {
             row.statement_due_date = if date_str.trim().is_empty() {
@@ -4072,6 +4114,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 
+    #[test]
+    fn budgets_leave_out_income_and_transfers() {
+        assert!(is_spending_category("cat_food", None));
+        assert!(is_spending_category("cat_food_coffee", Some("cat_food")));
+        assert!(!is_spending_category("cat_income", None));
+        assert!(!is_spending_category(
+            "cat_income_salary",
+            Some("cat_income")
+        ));
+        assert!(!is_spending_category("cat_transfers", None));
+    }
+
     #[tokio::test]
     async fn test_spending_limits_round_trip_persists_categories() {
         let temp_dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
@@ -4136,6 +4190,46 @@ mod tests {
         );
     }
 
+    /// The list returns stored money in rupees, keeps a reported balance apart
+    /// from the imported-transaction net, and carries every editable field.
+    #[tokio::test]
+    async fn instruments_list_reports_real_balance_limit_and_all_fields() {
+        let dir = std::env::temp_dir().join(format!("dinero_inst_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pool = crate::db::init_db(dir.join("t.db")).await.unwrap();
+        let conn = pool.get().await.unwrap();
+        let list = conn
+            .interact(|c| {
+                c.execute_batch(
+                    "INSERT INTO instruments (id, type, issuer_name, masked_identifier, status, credit_limit, nickname, network, minimum_due, is_deleted) \
+                     VALUES ('card', 'credit_card', 'HDFC', '0364', 'active', 10000000, 'Daily card', 'RuPay', 150000, 0); \
+                     INSERT INTO instruments (id, type, issuer_name, masked_identifier, status, is_deleted) \
+                     VALUES ('bank', 'bank_account', 'Slice', '6969', 'active', 0); \
+                     INSERT INTO transactions (id, instrument_id, direction, amount_minor, currency, is_deleted) \
+                     VALUES ('t1', 'card', 'debit', 50000, 'INR', 0), ('t2', 'card', 'credit', 80000, 'INR', 0), \
+                            ('t3', 'bank', 'credit', 9877527, 'INR', 0);",
+                )
+                .unwrap();
+                do_fetch_instruments(c).unwrap()
+            })
+            .await
+            .unwrap();
+        let card = list.iter().find(|i| i.id == "card").unwrap();
+        assert_eq!(
+            card.credit_limit,
+            Some(100_000.0),
+            "paise read back as rupees"
+        );
+        assert_eq!(card.current_balance, None, "no balance was ever reported");
+        assert_eq!(card.activity_net, -300.0, "a net refund is not spending");
+        assert_eq!(card.nickname.as_deref(), Some("Daily card"));
+        assert_eq!(card.network.as_deref(), Some("RuPay"));
+        assert_eq!(card.minimum_due, Some(150_000));
+        let bank = list.iter().find(|i| i.id == "bank").unwrap();
+        assert_eq!(bank.current_balance, None, "inflows are not a balance");
+        assert_eq!(bank.activity_net, 98_775.27);
+    }
+
     fn setup_db() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute(
@@ -4145,12 +4239,20 @@ mod tests {
                 issuer_name TEXT, 
                 masked_identifier TEXT, 
                 status TEXT, 
-                current_balance REAL,
-                credit_limit REAL,
+                current_balance INTEGER,
+                credit_limit INTEGER,
                 full_identifier TEXT,
                 billing_cycle_day INTEGER,
                 statement_due_date TEXT,
                 bank_ifsc TEXT,
+                network TEXT,
+                minimum_due INTEGER,
+                account_type TEXT,
+                upi_vpa TEXT,
+                nickname TEXT,
+                rewards_summary TEXT,
+                created_at DATETIME,
+                updated_at DATETIME,
                 is_deleted INTEGER DEFAULT 0
             )",
             [],
@@ -4659,7 +4761,7 @@ mod tests {
         ).unwrap();
 
         conn.execute(
-            "INSERT INTO instruments (id, issuer_name) VALUES ('inst_1', 'HDFC Bank')",
+            "INSERT INTO instruments (id, type, issuer_name, masked_identifier, status) VALUES ('inst_1', 'credit_card', 'HDFC Bank', '4021', 'active')",
             [],
         )
         .unwrap();
@@ -4919,6 +5021,36 @@ mod tests {
 
         assert_eq!(food.total_spend, 425.0);
         assert_eq!(food.name, "Food & Dining");
+    }
+
+    #[test]
+    fn category_spend_includes_uncategorized_so_slices_add_up() {
+        let conn = crate::db::test_helpers::setup_test_db();
+        conn.execute("PRAGMA foreign_keys = OFF;", []).unwrap();
+        let now = chrono::Utc::now().naive_utc();
+        let month = format!("{}-{:02}", now.date().year(), now.date().month());
+        let event_time = now.format("%Y-%m-%d %H:%M:%S").to_string();
+        for (id, cat, amt, kind) in [
+            ("t1", Some("cat_food"), 1000, None),
+            ("t2", None, 2500, None),
+            ("t3", None, 9900, Some("own_account")),
+        ] {
+            conn.execute(
+                "INSERT INTO transactions (id, direction, best_event_time, amount_minor, category_id, counterparty_kind, is_deleted) \
+                 VALUES (?1, 'debit', ?2, ?3, ?4, ?5, 0)",
+                params![id, event_time, amt, cat, kind],
+            )
+            .unwrap();
+        }
+
+        let categories = do_fetch_category_spend(&conn, &month).unwrap();
+        let unc = categories
+            .iter()
+            .find(|c| c.category_id == UNCATEGORIZED)
+            .expect("uncategorized spend must be listed");
+        assert_eq!(unc.total_spend, 25.0, "own-account transfer is not spend");
+        let total: f64 = categories.iter().map(|c| c.total_spend).sum();
+        assert_eq!(total, 35.0);
     }
 
     #[test]

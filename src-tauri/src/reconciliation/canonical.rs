@@ -54,6 +54,23 @@ fn original_amount(conn: &Connection, obs: &IncomingObservation) -> (Option<i64>
     .unwrap_or((None, None))
 }
 
+/// The category a new transaction starts in when who it was with already
+/// says what it is: money to or from your own account is a Transfer, a credit
+/// from an employer is Salary. Everything else waits for a merchant rule, the
+/// AI or the user (gap: 160 of 235 imported transactions were uncategorized,
+/// salary and self-transfers among them).
+pub(crate) fn default_category(
+    counterparty_kind: Option<&str>,
+    channel: Option<&str>,
+    direction: &str,
+) -> Option<&'static str> {
+    match (counterparty_kind, channel, direction) {
+        (Some("own_account"), _, _) | (_, Some("internal_transfer"), _) => Some("cat_transfers"),
+        (Some("employer"), _, "credit") => Some("cat_income_salary"),
+        _ => None,
+    }
+}
+
 pub fn create_canonical_transaction(conn: &Connection, obs: &IncomingObservation) -> Result<()> {
     let tx_id = Uuid::new_v4().to_string();
     let (original_amount_minor, original_currency) = original_amount(conn, obs);
@@ -112,7 +129,12 @@ pub fn create_canonical_transaction(conn: &Connection, obs: &IncomingObservation
         parent_transaction_id: None,
         transaction_subtype: None,
         emi_group_id: None,
-        category_id: None,
+        category_id: default_category(
+            obs.counterparty_kind.as_deref(),
+            obs.channel.as_deref(),
+            &obs.direction,
+        )
+        .map(str::to_string),
         channel: obs.channel.clone(),
         counterparty_kind: obs.counterparty_kind.clone(),
         counterparty_vpa: obs.counterparty_vpa.clone(),
@@ -418,4 +440,31 @@ pub fn apply_match_precedence_and_link(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod default_category_tests {
+    use super::default_category;
+
+    #[test]
+    fn transfers_and_salary_start_categorized_and_the_rest_do_not() {
+        assert_eq!(
+            default_category(Some("own_account"), Some("rtgs"), "debit"),
+            Some("cat_transfers")
+        );
+        assert_eq!(
+            default_category(Some("unknown"), Some("internal_transfer"), "credit"),
+            Some("cat_transfers")
+        );
+        assert_eq!(
+            default_category(Some("employer"), None, "credit"),
+            Some("cat_income_salary")
+        );
+        assert_eq!(default_category(Some("employer"), None, "debit"), None);
+        assert_eq!(
+            default_category(Some("merchant"), Some("upi"), "debit"),
+            None
+        );
+        assert_eq!(default_category(None, None, "debit"), None);
+    }
 }

@@ -9,17 +9,38 @@ import type { DraftMetadataInput } from '@/lib/ipc';
 type DateField = 'dueDate' | 'statementDate' | 'billingPeriodStart' | 'billingPeriodEnd';
 type MoneyField = 'currentBalance' | 'minimumDue';
 
-const DATE_FIELDS: { id: string; label: string; field: DateField }[] = [
-  { id: 'rm-due', label: 'Due date', field: 'dueDate' },
-  { id: 'rm-billing-date', label: 'Billing date', field: 'statementDate' },
-  { id: 'rm-period-start', label: 'Billing cycle start', field: 'billingPeriodStart' },
-  { id: 'rm-period-end', label: 'Billing cycle end', field: 'billingPeriodEnd' },
-];
+interface FieldSpec<F> {
+  id: string;
+  label: string;
+  field: F;
+}
 
-const MONEY_FIELDS: { id: string; label: string; field: MoneyField }[] = [
-  { id: 'rm-balance', label: 'Current balance (₹)', field: 'currentBalance' },
-  { id: 'rm-min-due', label: 'Minimum due (₹)', field: 'minimumDue' },
-];
+/**
+ * The fields a statement of this kind actually has. A bank account has no due
+ * date or minimum due, and its period isn't a billing cycle (gap F13: the form
+ * showed card fields for an HDFC savings statement).
+ */
+function fieldsFor(instrumentType: string) {
+  const isCard = instrumentType === 'credit_card';
+  const dates: FieldSpec<DateField>[] = isCard
+    ? [
+        { id: 'rm-due', label: 'Due date', field: 'dueDate' },
+        { id: 'rm-billing-date', label: 'Statement date', field: 'statementDate' },
+        { id: 'rm-period-start', label: 'Billing cycle start', field: 'billingPeriodStart' },
+        { id: 'rm-period-end', label: 'Billing cycle end', field: 'billingPeriodEnd' },
+      ]
+    : [
+        { id: 'rm-period-start', label: 'Period from', field: 'billingPeriodStart' },
+        { id: 'rm-period-end', label: 'Period to', field: 'billingPeriodEnd' },
+      ];
+  const money: FieldSpec<MoneyField>[] = isCard
+    ? [
+        { id: 'rm-balance', label: 'Outstanding (₹)', field: 'currentBalance' },
+        { id: 'rm-min-due', label: 'Minimum due (₹)', field: 'minimumDue' },
+      ]
+    : [{ id: 'rm-balance', label: 'Closing balance (₹)', field: 'currentBalance' }];
+  return { isCard, dates, money };
+}
 
 /** Editable statement metadata within the review dialog. */
 export default function DraftMetadataForm({
@@ -29,6 +50,7 @@ export default function DraftMetadataForm({
   metadata: DraftMetadataInput;
   onChange: (next: DraftMetadataInput) => void;
 }) {
+  const { isCard, dates, money } = fieldsFor(metadata.instrumentType);
   return (
     <div className="grid grid-cols-2 gap-3">
       <div>
@@ -40,7 +62,9 @@ export default function DraftMetadataForm({
         />
       </div>
       <div>
-        <Label htmlFor="rm-card">Card number (last 4)</Label>
+        <Label htmlFor="rm-card">
+          {isCard ? 'Card number (last 4)' : 'Account number (last 4)'}
+        </Label>
         <Input
           id="rm-card"
           value={metadata.maskedIdentifier}
@@ -48,7 +72,7 @@ export default function DraftMetadataForm({
         />
       </div>
 
-      {DATE_FIELDS.map(({ id, label, field }) => (
+      {dates.map(({ id, label, field }) => (
         <div key={id}>
           <Label htmlFor={id}>{label}</Label>
           <DatePicker
@@ -60,7 +84,7 @@ export default function DraftMetadataForm({
         </div>
       ))}
 
-      {MONEY_FIELDS.map(({ id, label, field }) => (
+      {money.map(({ id, label, field }) => (
         <div key={id}>
           <Label htmlFor={id}>{label}</Label>
           <Input

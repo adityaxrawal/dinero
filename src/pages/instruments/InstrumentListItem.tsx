@@ -5,6 +5,8 @@ import { instrumentIcon } from '@/components/instruments/instrumentTypes';
 import { cn } from '@/lib/utils';
 import type { InstrumentRecord } from '@/lib/ipc';
 import { formatMoney, toMinor } from '@/lib/formatMoney';
+import { instrumentFigure } from '@/components/instruments/instrumentFigure';
+import { instrumentTail } from '@/components/instruments/instrumentLabels';
 
 /** One instrument in the list, with balance and cycle summary. */
 export default function InstrumentListItem({
@@ -16,8 +18,8 @@ export default function InstrumentListItem({
   isSelected: boolean;
   onSelect: () => void;
 }) {
-  const bal = inst.current_balance ?? 0;
-  const isNeg = bal < 0;
+  const figure = instrumentFigure(inst);
+  const isNeg = (figure.amount ?? 0) < 0;
 
   return (
     <button
@@ -54,7 +56,7 @@ export default function InstrumentListItem({
               isSelected ? 'text-champagne' : 'text-emerald-ink/85'
             )}
           >
-            ••{inst.masked_identifier}
+            {instrumentTail(inst)}
           </span>
         </div>
       </div>
@@ -66,7 +68,15 @@ export default function InstrumentListItem({
             isSelected ? 'text-white' : isNeg ? 'text-red-700' : 'text-emerald-ink'
           )}
         >
-          {formatMoney(toMinor(Math.abs(bal)), 'INR')}
+          {figure.amount == null ? '—' : formatMoney(toMinor(Math.abs(figure.amount)), 'INR')}
+        </span>
+        <span
+          className={cn(
+            'text-[10px] block',
+            isSelected ? 'text-champagne/80' : 'text-emerald-ink/85'
+          )}
+        >
+          {figure.label}
         </span>
       </div>
     </button>

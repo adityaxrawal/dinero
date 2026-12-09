@@ -30,7 +30,10 @@ export default function ScanStatusLine({
       {STATUS_ICON[scanStatus]}
       <span className={scanStatus === 'error' ? 'text-red-600' : 'text-emerald-ink'}>
         {STATUS_MESSAGE[scanStatus] ?? 'Scan failed.'}
-        {scanProgress && ` (${scanProgress.processed} / ${scanProgress.total})`}
+        {scanProgress &&
+          (scanProgress.searching
+            ? ` Finding emails… ${scanProgress.total} so far`
+            : ` (${scanProgress.processed} / ${scanProgress.total})`)}
       </span>
     </div>
   );

@@ -97,8 +97,22 @@ describe('StatementReviewModal once staged', () => {
     render(<StatementReviewModal />);
     expect(await screen.findByLabelText('Bank name')).toHaveValue('HDFC');
     expect(screen.getByLabelText('Card number (last 4)')).toHaveValue('4321');
-    expect(screen.getByLabelText('Current balance (₹)')).toHaveValue(2500.5);
+    expect(screen.getByLabelText('Outstanding (₹)')).toHaveValue(2500.5);
     expect(screen.getByLabelText('Minimum due (₹)')).toHaveValue(1200);
+  });
+
+  it('shows a bank account statement its own fields, not card ones', async () => {
+    // Gap F13: an HDFC savings statement was reviewed as if it were a card.
+    asMock(API.statements.getDraft).mockResolvedValue({
+      ...DRAFT,
+      instrument_type: 'bank_account',
+    });
+    render(<StatementReviewModal />);
+    expect(await screen.findByLabelText('Account number (last 4)')).toHaveValue('4321');
+    expect(screen.getByLabelText('Closing balance (₹)')).toHaveValue(2500.5);
+    expect(screen.getByText('Period from')).toBeInTheDocument();
+    expect(screen.queryByText('Due date')).toBeNull();
+    expect(screen.queryByLabelText('Minimum due (₹)')).toBeNull();
   });
 
   it('lists the extracted rows in major units', async () => {

@@ -10,6 +10,10 @@ import { useGlobalState } from '@/lib/GlobalStateContext';
 
 vi.mock('@/lib/GlobalStateContext', () => ({ useGlobalState: vi.fn() }));
 vi.mock('@/lib/ipc', () => ({ API: { statements: { confirmInstrument: vi.fn() } } }));
+let instruments: Array<Record<string, unknown>> = [];
+vi.mock('@/hooks/queries/useInstrumentsList', () => ({
+  useInstrumentsList: () => ({ data: instruments }),
+}));
 
 const asMock = (fn: unknown) => fn as ReturnType<typeof vi.fn>;
 const closeInstrumentModal = vi.fn();
@@ -31,6 +35,7 @@ function mockState(over: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  instruments = [];
   mockState();
 });
 
@@ -58,7 +63,7 @@ describe('InstrumentGateDialog', () => {
     ).toBeInTheDocument();
   });
 
-  it('keeps Confirm disabled until both issuer and last-4 are filled', async () => {
+  it('keeps Confirm disabled until issuer, last-4 and type are filled', async () => {
     mockState({ pendingInstrumentIssuerHint: '' });
     render(<Harness />);
     const confirm = await screen.findByRole('button', {
@@ -70,7 +75,39 @@ describe('InstrumentGateDialog', () => {
     expect(confirm).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText(/Last 4 Digits/), { target: { value: '4321' } });
-    expect(confirm).toBeEnabled();
+    // Gap F11: no type is assumed; a savings statement must not become a card.
+    expect(confirm).toBeDisabled();
+  });
+
+  it('offers the existing card and bank accounts, not UPI handles', async () => {
+    instruments = [
+      {
+        id: 'a',
+        instrument_type: 'bank_account',
+        issuer_name: 'HDFC Bank',
+        masked_identifier: '4691',
+      },
+      {
+        id: 'b',
+        instrument_type: 'upi_vpa',
+        issuer_name: 'Jupiter',
+        masked_identifier: 'me@jupiter',
+      },
+    ];
+    render(<Harness />);
+    expect(await screen.findByText('One of your accounts')).toBeInTheDocument();
+  });
+
+  it('refuses to submit without a chosen type', async () => {
+    const { result } = renderHook(() => useInstrumentGate(refresh));
+    act(() => {
+      result.current.setIssuer('HDFC');
+      result.current.setMasked('4691');
+    });
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(API.statements.confirmInstrument).not.toHaveBeenCalled();
   });
 
   it('strips non-digits out of the last-4 field', async () => {
@@ -104,6 +141,7 @@ describe('useInstrumentGate.submit', () => {
     act(() => {
       result.current.setIssuer('  Axis  ');
       result.current.setMasked(' 4321 ');
+      result.current.setType('credit_card');
     });
     await act(async () => {
       await result.current.submit();
@@ -125,6 +163,7 @@ describe('useInstrumentGate.submit', () => {
     act(() => {
       result.current.setIssuer('Axis');
       result.current.setMasked('4321');
+      result.current.setType('credit_card');
     });
     await act(async () => {
       await result.current.submit();
@@ -138,6 +177,7 @@ describe('useInstrumentGate.submit', () => {
     act(() => {
       result.current.setIssuer('Axis');
       result.current.setMasked('4321');
+      result.current.setType('credit_card');
     });
     await act(async () => {
       await result.current.submit();

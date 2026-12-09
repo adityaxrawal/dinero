@@ -20,6 +20,10 @@ const PDF_KEY_DOMAIN_LABEL: &[u8] = b"dinero-pdf-password-key-v1";
 
 const NONCE_LEN: usize = 12;
 
+/// Error text when a statement was already opened (by the user or by a
+/// password tried on every locked statement).
+pub const STATEMENT_ALREADY_UNLOCKED: &str = "This statement is already unlocked";
+
 #[derive(Debug, PartialEq)]
 pub enum PasswordResolutionResult {
     NotEncrypted,
@@ -374,9 +378,12 @@ async fn create_awaiting_password_row(
     email_meta: Option<&crate::ingestion::message_processor::EmailMetadata>,
 ) -> Result<()> {
     let stmt_id = statement_id.to_string();
+    // `file_hash` is the PDF's sha256 (duplicate detection); the Gmail message
+    // id is kept apart, for cancelled-scan rollback.
     let mut source_json_obj = serde_json::json!({
         "file_hash": file_hash,
         "filename": filename,
+        "message_id": email_meta.and_then(|m| m.gmail_message_id.as_deref()),
     });
 
     if let Some(meta) = email_meta {
@@ -425,18 +432,25 @@ pub async fn try_user_password(
     );
 
     if try_pdfium_unlock(pdf_bytes, password).await {
+        // Claims the statement: a background batch trying the same password
+        // (audit F23) and the user may reach it together, and only one of
+        // them may stage it.
         let stmt_id = statement_id.to_string();
         let conn = pool.get().await?;
-        conn.interact(move |c| {
-            c.execute(
-                "UPDATE unprocessed_statements \
-                 SET status = 'resolved', updated_at = datetime('now') \
-                 WHERE id = ?",
-                [&stmt_id],
-            )
-        })
-        .await
-        .map_err(|e| anyhow!("DB interact error (resolve unprocessed): {}", e))??;
+        let claimed = conn
+            .interact(move |c| {
+                c.execute(
+                    "UPDATE unprocessed_statements \
+                     SET status = 'resolved', updated_at = datetime('now') \
+                     WHERE id = ? AND status != 'resolved'",
+                    [&stmt_id],
+                )
+            })
+            .await
+            .map_err(|e| anyhow!("DB interact error (resolve unprocessed): {}", e))??;
+        if claimed == 0 {
+            return Err(anyhow!(STATEMENT_ALREADY_UNLOCKED));
+        }
 
         tracing::info!(
             "User-entered password correct for statement_id='{}'",

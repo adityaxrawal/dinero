@@ -377,13 +377,21 @@ pub fn write_statement_row_sync(
         "UPDATE instruments SET \
              statement_due_date = COALESCE(?2, statement_due_date), \
              minimum_due = COALESCE(?3, minimum_due), \
-             current_balance = COALESCE(?4, current_balance), \
-             rewards_summary = COALESCE(?5, rewards_summary), \
-             billing_cycle_day = COALESCE(billing_cycle_day, ?6), \
+             rewards_summary = COALESCE(?4, rewards_summary), \
+             billing_cycle_day = COALESCE(billing_cycle_day, ?5), \
              updated_at = CURRENT_TIMESTAMP \
              WHERE id = ?1",
-        rusqlite::params![inst_id, due, min_due, cur_bal, rewards, cycle_day],
+        rusqlite::params![inst_id, due, min_due, rewards, cycle_day],
     )?;
+    if let Some(balance) = cur_bal {
+        // True as of the statement date (else the period end), and only kept
+        // if no newer balance is already held (gap F20).
+        let as_of = stmt_date
+            .as_deref()
+            .filter(|d| *d != "1970-01-01")
+            .or(Some(bpe.as_str()).filter(|d| *d != "1970-01-01"));
+        crate::db::instruments::set_reported_balance(c, &inst_id, balance, as_of)?;
+    }
 
     Ok(())
 }

@@ -195,8 +195,19 @@ export function useScanState() {
       // event that already arrived wins over this snapshot.
       try {
         const status = await API.ingestion.getScanStatus(primaryAccountId);
-        if (cancelled || status.status !== 'in_progress' || scanStatusRef.current === 'running')
+        if (cancelled || scanStatusRef.current === 'running') return;
+        if (status.status === 'paused' || status.status === 'failed') {
+          // Gap F1: a scan that stopped part-way (app quit, network, crash)
+          // used to load as a blank "idle", so nothing said the mailbox was
+          // only partly read. The backend resumes it on the next start.
+          setScanStatus('error');
+          setScanError(
+            `The last scan stopped after ${status.processed} of ${status.total} emails. ` +
+              'Start the scan again to pick up where it left off.'
+          );
           return;
+        }
+        if (status.status !== 'in_progress') return;
         adoptRunning({
           account_id: primaryAccountId,
           processed: status.processed,

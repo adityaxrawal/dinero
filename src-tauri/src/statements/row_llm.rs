@@ -130,6 +130,7 @@ pub fn validate(raw_output: &str, page_text: &str, start_index: usize) -> Vec<St
             reference_id: extract_reference_id(description),
             row_index: start_index + out.len(),
             llm_extracted: true,
+            balance_after_minor: None,
         });
     }
     out

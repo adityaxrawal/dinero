@@ -296,6 +296,8 @@ export interface StatementReparseProgress {
   bytes_expired?: number;
   failed?: number;
   done: boolean;
+  /** 'password': a password the user entered, tried on every other locked statement (F23). */
+  source?: 'password';
 }
 
 interface UnprocessedStatementGroups {
@@ -337,7 +339,7 @@ interface SkippedEmail {
   bank_name: string | null;
   subject: string | null;
   reason: string;
-  /** 'sender' (Gate 1) or 'content' (Gate 2). */
+  /** 'sender' (Gate 1), 'content' (Gate 2) or 'ai' (the local AI judged it not a transaction). */
   gate: string | null;
   skipped_at: string | null;
   /** For a rejected sender: the amount and direction the email seems to record (F6.2). */
@@ -456,7 +458,6 @@ export interface TransactionRecord {
   direction: string | null;
   category: string;
   status: string;
-  tags?: string[];
   source_mix: string | null;
   instrument_id: string | null;
   /** The payment rail: 'upi', 'imps', 'neft', 'pos' ... */
@@ -591,18 +592,22 @@ export interface InstrumentRecord {
   issuer_name: string;
   masked_identifier: string;
   status: string;
-  current_balance?: number;
-  credit_limit?: number;
-  full_identifier?: string;
-  billing_cycle_day?: number;
-  bank_ifsc?: string;
-  nickname?: string;
-  network?: string;
-  account_type?: string;
-  upi_vpa?: string;
-  rewards_summary?: string;
-  statement_due_date?: string;
-  minimum_due?: number;
+  /** Rupees; only a balance the bank reported (statement or alert), else null. */
+  current_balance?: number | null;
+  /** Rupees; net of imported transactions (card: spend − payments; else: in − out). */
+  activity_net: number;
+  credit_limit?: number | null;
+  full_identifier?: string | null;
+  billing_cycle_day?: number | null;
+  bank_ifsc?: string | null;
+  nickname?: string | null;
+  network?: string | null;
+  account_type?: string | null;
+  upi_vpa?: string | null;
+  rewards_summary?: string | null;
+  statement_due_date?: string | null;
+  /** Minor units (paise). */
+  minimum_due?: number | null;
 }
 
 export interface DebugMetrics {
@@ -664,7 +669,6 @@ export interface LlmModelInfo {
   rationale: string;
   gguf_url: string;
   expected_sha256: string;
-  tokenizer_url: string | null;
 }
 
 export interface LlmHardwareInfo {
@@ -1480,4 +1484,6 @@ export interface ScanProgressPayload {
   /** Emails filed to the Review Inbox for the user to finish. */
   sent_to_review: number;
   error_message?: string | null;
+  /** Still listing the mailbox: `total` is the count found so far, not the scan's size. */
+  searching?: boolean;
 }

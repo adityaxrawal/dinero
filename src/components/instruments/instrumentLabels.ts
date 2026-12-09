@@ -47,3 +47,18 @@ export function getInstrumentSubtitle(inst?: {
   }
   return typeLabel;
 }
+
+/**
+ * The short identifier shown after the issuer: "••1234" for digits, a UPI id
+ * as-is, and the type label when no identifier was ever read (never a bare
+ * "••").
+ */
+export function instrumentTail(inst: {
+  instrument_type: string;
+  masked_identifier?: string | null;
+}): string {
+  const id = inst.masked_identifier?.trim() ?? '';
+  if (!id) return instrumentTypeLabel(inst.instrument_type);
+  if (id.includes('@')) return id;
+  return `••${id}`;
+}

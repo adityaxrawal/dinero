@@ -88,6 +88,11 @@ describe('Transactions list', () => {
     expect(screen.getAllByText('Today')).toHaveLength(1);
   });
 
+  it('names the card by issuer and last digits, not the issuer alone', () => {
+    render(<Transactions />);
+    expect(screen.getByText(/HDFC Bank ••8841/)).toBeInTheDocument();
+  });
+
   it('selects a transaction on click', () => {
     render(<Transactions />);
     fireEvent.click(screen.getByText('Swiggy'));

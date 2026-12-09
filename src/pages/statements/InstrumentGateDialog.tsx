@@ -24,9 +24,15 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useGlobalState } from '@/lib/GlobalStateContext';
+import { useInstrumentsList } from '@/hooks/queries/useInstrumentsList';
+import { instrumentTypeLabel } from '@/components/instruments/instrumentTypes';
+import { instrumentTail } from '@/components/instruments/instrumentLabels';
 import type { useInstrumentGate } from './useInstrumentGate';
 
 type Gate = ReturnType<typeof useInstrumentGate>;
+
+/** The account kinds a statement can belong to. */
+const STATEMENT_TYPES = ['credit_card', 'bank_account'] as const;
 
 /**
  * Asks which instrument an unattributable statement belongs to.
@@ -41,6 +47,10 @@ export default function InstrumentGateDialog({ gate }: { gate: Gate }) {
     pendingInstrumentReason,
     closeInstrumentModal,
   } = useGlobalState();
+  const { data: instruments = [] } = useInstrumentsList();
+  const existing = instruments.filter((i) =>
+    (STATEMENT_TYPES as readonly string[]).includes(i.instrument_type)
+  );
 
   return (
     <Dialog
@@ -68,6 +78,33 @@ export default function InstrumentGateDialog({ gate }: { gate: Gate }) {
         </DialogHeader>
 
         <div className="py-2 space-y-4">
+          {existing.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="instrument-existing">One of your accounts</Label>
+              <Select
+                value=""
+                onValueChange={(id) => {
+                  const inst = existing.find((i) => i.id === id);
+                  if (!inst) return;
+                  gate.setIssuer(inst.issuer_name);
+                  gate.setMasked(inst.masked_identifier ?? '');
+                  gate.setType(inst.instrument_type);
+                  gate.setError(null);
+                }}
+              >
+                <SelectTrigger id="instrument-existing">
+                  <SelectValue placeholder="Pick an account, or fill in below" />
+                </SelectTrigger>
+                <SelectContent>
+                  {existing.map((i) => (
+                    <SelectItem key={i.id} value={i.id}>
+                      {i.issuer_name} {instrumentTail(i)} · {instrumentTypeLabel(i.instrument_type)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="instrument-issuer">Issuer / Bank Name</Label>
             <Input
@@ -99,11 +136,14 @@ export default function InstrumentGateDialog({ gate }: { gate: Gate }) {
             <Label htmlFor="instrument-type">Account Type</Label>
             <Select value={gate.type} onValueChange={gate.setType}>
               <SelectTrigger id="instrument-type">
-                <SelectValue />
+                <SelectValue placeholder="Card or bank account?" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="credit_card">Credit Card</SelectItem>
-                <SelectItem value="bank_account">Bank Account</SelectItem>
+                {STATEMENT_TYPES.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {instrumentTypeLabel(t)}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -125,7 +165,7 @@ export default function InstrumentGateDialog({ gate }: { gate: Gate }) {
           </Button>
           <Button
             onClick={gate.submit}
-            disabled={!gate.issuer.trim() || !gate.masked.trim() || gate.isSubmitting}
+            disabled={!gate.issuer.trim() || !gate.masked.trim() || !gate.type || gate.isSubmitting}
             aria-label="Confirm statement instrument details"
           >
             {gate.isSubmitting ? 'Processing…' : 'Confirm & Continue'}

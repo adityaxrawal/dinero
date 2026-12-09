@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react';
 import type { useTransactionsFeed } from './useTransactionsFeed';
 import TransactionRow from './TransactionRow';
 import LoadError from '@/components/common/LoadError';
+import { instrumentTail } from '@/components/instruments/instrumentLabels';
 
 type Feed = ReturnType<typeof useTransactionsFeed>;
 type Transaction = Feed['transactions'][number];
@@ -16,7 +17,10 @@ interface TransactionFeedListProps {
   selectedTxId: string | null;
   onSelect: (id: string) => void;
   categoryNameById: Map<string, string>;
-  instrumentById: Map<string, { issuer_name: string }>;
+  instrumentById: Map<
+    string,
+    { issuer_name: string; instrument_type: string; masked_identifier?: string | null }
+  >;
 }
 
 /** Loads the next page as the user reaches the end. */
@@ -84,12 +88,14 @@ export default function TransactionFeedList({
   }
 
   /** Builds the props for one row, including selection state. */
-  const rowProps = (tx: Transaction) => ({
-    categoryName: categoryNameById.get(tx.category) || tx.category || 'Uncategorized',
-    instrumentName: tx.instrument_id
-      ? instrumentById.get(tx.instrument_id)?.issuer_name
-      : undefined,
-  });
+  const rowProps = (tx: Transaction) => {
+    const inst = tx.instrument_id ? instrumentById.get(tx.instrument_id) : undefined;
+    return {
+      categoryName: categoryNameById.get(tx.category) || tx.category || 'Uncategorized',
+      // Issuer plus type or last digits, so two cards of one bank are told apart.
+      instrumentName: inst ? `${inst.issuer_name} ${instrumentTail(inst)}` : undefined,
+    };
+  };
 
   return (
     <div className="flex flex-col gap-3">

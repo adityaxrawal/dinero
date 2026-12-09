@@ -87,10 +87,13 @@ export function useStatementPasswordPrompt(onUnlocked: () => void) {
         );
       }
     } catch (error: unknown) {
+      const text = errorText(error).toLowerCase();
       setPasswordError(
-        errorText(error).toLowerCase().includes('session has expired')
+        text.includes('session has expired')
           ? 'Session expired. Please re-upload the file.'
-          : wrongPasswordMessage(statementDetails?.display_name ?? statementDetails?.filename)
+          : text.includes('already unlocked')
+            ? 'A password you entered already opened this statement. Find it under Ready to review.'
+            : wrongPasswordMessage(statementDetails?.display_name ?? statementDetails?.filename)
       );
     } finally {
       setIsSubmitting(false);

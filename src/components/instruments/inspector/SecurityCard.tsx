@@ -48,9 +48,10 @@ export default function SecurityCard({ fields, setField, onSave }: InstrumentFor
 
       {isCard && (
         <LabeledField label="Card Network">
-          <Select value={fields.network || 'Visa'} onValueChange={(v) => setField('network', v)}>
+          {/* Empty shows the placeholder: an unread network is unknown, not Visa. */}
+          <Select value={fields.network} onValueChange={(v) => setField('network', v)}>
             <SelectTrigger aria-label="Card Network" className={FIELD_SELECT}>
-              <SelectValue placeholder="Select network" />
+              <SelectValue placeholder="Not known — select" />
             </SelectTrigger>
             <SelectContent>
               {NETWORKS.map(([value, label]) => (
@@ -65,12 +66,9 @@ export default function SecurityCard({ fields, setField, onSave }: InstrumentFor
 
       {fields.instrumentType === 'bank_account' && (
         <LabeledField label="Account Subtype">
-          <Select
-            value={fields.accountType || 'Savings'}
-            onValueChange={(v) => setField('accountType', v)}
-          >
+          <Select value={fields.accountType} onValueChange={(v) => setField('accountType', v)}>
             <SelectTrigger aria-label="Account Subtype" className={FIELD_SELECT}>
-              <SelectValue placeholder="Select account type" />
+              <SelectValue placeholder="Not known — select" />
             </SelectTrigger>
             <SelectContent>
               {ACCOUNT_TYPES.map(([value, label]) => (

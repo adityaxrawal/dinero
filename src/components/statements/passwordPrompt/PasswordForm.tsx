@@ -1,20 +1,22 @@
 /**
  * Password entry form, with attempt feedback.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Lock, AlertTriangle, Eye, EyeOff } from 'lucide-react';
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { useStatementPasswordPrompt } from './useStatementPasswordPrompt';
+import { passwordHint } from './passwordHint';
 
 type Prompt = ReturnType<typeof useStatementPasswordPrompt>;
 
 /** Password entry form, with attempt feedback. */
 export default function PasswordForm({ prompt }: { prompt: Prompt }) {
   const [showPassword, setShowPassword] = useState(false);
-  const { password, passwordError, isSubmitting, submitPassword } = prompt;
+  const { password, passwordError, isSubmitting, submitPassword, statementDetails } = prompt;
+  const hint = useMemo(() => passwordHint(statementDetails), [statementDetails]);
 
   return (
     <div className="p-8 flex flex-col h-full overflow-y-auto bg-background min-w-0">
@@ -30,8 +32,8 @@ export default function PasswordForm({ prompt }: { prompt: Prompt }) {
           id="password-dialog-desc"
           className="text-sm mt-2 text-muted-foreground leading-relaxed"
         >
-          The uploaded statement is encrypted. Please provide the PDF password to continue
-          processing.
+          The statement is encrypted. Enter its PDF password to continue. Dinero also tries it on
+          your other locked statements.
         </DialogDescription>
       </DialogHeader>
 
@@ -41,6 +43,11 @@ export default function PasswordForm({ prompt }: { prompt: Prompt }) {
             <Label htmlFor="pdf-password" className="text-sm font-medium text-foreground">
               PDF Password
             </Label>
+            {hint && (
+              <p id="password-hint" className="text-xs leading-relaxed text-muted-foreground">
+                From the bank's email: “{hint}”
+              </p>
+            )}
             <div className="relative">
               <Input
                 id="pdf-password"
@@ -53,7 +60,11 @@ export default function PasswordForm({ prompt }: { prompt: Prompt }) {
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && submitPassword()}
                 aria-invalid={!!passwordError}
-                aria-describedby={passwordError ? 'password-error' : undefined}
+                aria-describedby={
+                  [hint && 'password-hint', passwordError && 'password-error']
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
                 autoFocus
                 className="h-11 pr-10 border-input focus-visible:ring-ring transition-shadow"
               />

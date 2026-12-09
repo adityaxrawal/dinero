@@ -85,6 +85,7 @@ const REVIEW_REASON_LABEL: Record<string, string> = {
   instrument_archived: 'Archived card',
   unverified_sender: 'Unverified sender',
   new_bank_address: 'New bank address',
+  user_marked_transaction: 'Marked by you',
 };
 
 export function reviewReasonLabel(reason: string): string {
