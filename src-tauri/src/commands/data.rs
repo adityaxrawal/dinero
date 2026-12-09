@@ -979,7 +979,7 @@ pub async fn settings_delete_account(
         crate::error::AppError::Io(format!("Failed to resolve app data directory: {}", e))
     })?;
 
-    perform_account_deletion(&app_dir, Some(pool.inner())).await?;
+    perform_account_deletion(&app_dir, Some(pool.inner()), false).await?;
 
     app.restart();
 }
@@ -989,9 +989,13 @@ pub async fn settings_delete_account(
 /// Irreversible, and deliberately thorough: the encrypted database, its backups,
 /// stored statements and keychain entries all go. Leaving any one behind would
 /// make the deletion a false promise.
+///
+/// `keep_models` leaves downloaded LLM models (`models/`) in place; only the
+/// `delete_my_data` CLI sets it, so a developer wipe does not force a re-download.
 pub async fn perform_account_deletion(
     app_dir: &std::path::Path,
     pool: Option<&deadpool_sqlite::Pool>,
+    keep_models: bool,
 ) -> Result<(), crate::error::AppError> {
     if let Some(pool) = pool {
         crate::licensing::gate::assert_write_allowed(pool).await?;
@@ -1037,7 +1041,7 @@ pub async fn perform_account_deletion(
     }
     crate::llama_sidecar::shutdown().await;
 
-    wipe_app_data_dir(app_dir);
+    wipe_app_data_dir(app_dir, keep_models);
 
     tracing::info!("account_deletion_completed: local wipe finished");
 
@@ -1046,13 +1050,16 @@ pub async fn perform_account_deletion(
 
 /// Removes everything in the app data directory (database, backups, statements,
 /// logs, scan logs, downloaded models, markers), so the next launch is a first
-/// launch. The directory itself stays.
-pub fn wipe_app_data_dir(app_dir: &std::path::Path) {
+/// launch. The directory itself stays, and so does `models/` when `keep_models`.
+pub fn wipe_app_data_dir(app_dir: &std::path::Path, keep_models: bool) {
     let Ok(entries) = std::fs::read_dir(app_dir) else {
         return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
+        if keep_models && entry.file_name() == "models" {
+            continue;
+        }
         let removed = if path.is_dir() {
             std::fs::remove_dir_all(&path)
         } else {
@@ -1165,7 +1172,7 @@ mod delete_account_tests {
         std::fs::create_dir_all(app_dir.join("logs")).unwrap();
         std::fs::write(app_dir.join("logs").join("a.md"), b"log").unwrap();
 
-        let result = perform_account_deletion(&app_dir, None).await;
+        let result = perform_account_deletion(&app_dir, None, false).await;
         assert!(result.is_ok());
 
         assert!(!db_path.exists());
@@ -1174,6 +1181,30 @@ mod delete_account_tests {
             0,
             "a deletion leaves nothing in the app data directory"
         );
+        let _ = std::fs::remove_dir_all(&app_dir);
+    }
+
+    #[tokio::test]
+    async fn test_perform_account_deletion_can_keep_downloaded_models() {
+        use super::perform_account_deletion;
+        let app_dir =
+            std::env::temp_dir().join(format!("dinero_keep_models_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(app_dir.join("models")).unwrap();
+        std::fs::write(app_dir.join("models").join("m.gguf"), b"model").unwrap();
+        std::fs::write(app_dir.join("finance.db"), b"db_data").unwrap();
+        std::fs::create_dir_all(app_dir.join("logs")).unwrap();
+
+        perform_account_deletion(&app_dir, None, true)
+            .await
+            .unwrap();
+
+        let left: Vec<_> = std::fs::read_dir(&app_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left, vec!["models"], "only the models folder survives");
+        assert!(app_dir.join("models").join("m.gguf").exists());
         let _ = std::fs::remove_dir_all(&app_dir);
     }
 }

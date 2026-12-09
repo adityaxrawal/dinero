@@ -129,7 +129,7 @@ pub async fn recovery_reset_app_data(app: tauri::AppHandle) -> Result<(), crate:
     let app_dir = app.path().app_data_dir().map_err(|e| {
         crate::error::AppError::Io(format!("Failed to resolve app data directory: {}", e))
     })?;
-    crate::commands::data::perform_account_deletion(&app_dir, None).await?;
+    crate::commands::data::perform_account_deletion(&app_dir, None, false).await?;
     app.restart();
 }
 
