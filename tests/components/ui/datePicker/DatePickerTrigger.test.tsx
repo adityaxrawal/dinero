@@ -30,12 +30,19 @@ describe('DatePickerTrigger', () => {
   });
 
   it('labels itself from the placeholder unless given an explicit label', () => {
-    const { unmount } = render(<DatePickerTrigger {...base} />);
+    const { unmount } = render(<DatePickerTrigger {...base} value="" />);
     expect(screen.getByRole('button')).toHaveAttribute('aria-label', 'Select date');
     unmount();
 
-    render(<DatePickerTrigger {...base} ariaLabel="Due date" />);
+    render(<DatePickerTrigger {...base} value="" ariaLabel="Due date" />);
     expect(screen.getByRole('button')).toHaveAttribute('aria-label', 'Due date');
+  });
+
+  it('announces the chosen date, not just the placeholder (gap F6)', () => {
+    render(<DatePickerTrigger {...base} ariaLabel="Start date" />);
+    const name = screen.getByRole('button').getAttribute('aria-label') ?? '';
+    expect(name.startsWith('Start date, ')).toBe(true);
+    expect(name).toMatch(/2026/);
   });
 
   it('opens on click and on Enter or Space', () => {

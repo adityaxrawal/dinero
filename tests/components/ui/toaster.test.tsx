@@ -5,11 +5,8 @@ import { Toaster } from '@/components/ui/toaster';
 let toasts: Array<Record<string, unknown>> = [];
 
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toasts }) }));
-vi.mock('react-router-dom', () => ({
-  Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
-    <a href={to}>{children}</a>
-  ),
-}));
+// No react-router mock on purpose: the Toaster is mounted outside the
+// RouterProvider, so it must render a route action without router context.
 
 beforeEach(() => {
   toasts = [];
@@ -46,7 +43,7 @@ describe('Toaster', () => {
     ];
     render(<Toaster />);
     const link = screen.getByText('Open Settings').closest('a');
-    expect(link).toHaveAttribute('href', '/settings');
+    expect(link).toHaveAttribute('href', '#/settings');
   });
 
   it('falls back to a custom action element when no route is given', () => {

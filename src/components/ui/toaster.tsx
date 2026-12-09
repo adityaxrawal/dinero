@@ -6,9 +6,12 @@
  * Mounted once near the root. Subscribes to the toast store and renders whatever
  * it currently holds, so any code anywhere can raise a toast by calling
  * `toast()` without needing a reference to this component.
+ *
+ * It is mounted outside the RouterProvider (so toasts also show on screens that
+ * render before the router), which is why links are plain hash hrefs: a
+ * react-router <Link> here has no router context and crashes the whole app.
  */
 import { useToast } from '@/hooks/use-toast';
-import { Link } from 'react-router-dom';
 import {
   Toast,
   ToastClose,
@@ -48,7 +51,7 @@ export function Toaster() {
             </div>
             {actionTo && actionLabel ? (
               <ToastAction altText={actionLabel} asChild>
-                <Link to={actionTo}>{actionLabel}</Link>
+                <a href={`#${actionTo}`}>{actionLabel}</a>
               </ToastAction>
             ) : onAction && actionLabel ? (
               <ToastAction altText={actionLabel} onClick={onAction}>

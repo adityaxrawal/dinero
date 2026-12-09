@@ -1,9 +1,11 @@
 /**
- * Renders a date in the app's compact house style, e.g. "3rd Feb 26'".
+ * Renders a date in the app's compact house style, e.g. "3rd Feb '26".
  *
  * Deliberately not `toLocaleDateString` -- the ordinal day suffix and the
- * trailing-apostrophe two-digit year are a bespoke presentation format that no
- * locale produces, and it must render identically on every machine.
+ * apostrophe-abbreviated year ('26) are a presentation format that no locale
+ * produces, and it must render identically on every machine. The apostrophe
+ * stands for the dropped century, so it leads the digits (owner decision
+ * 2026-12-09; it used to trail them).
  */
 export function formatCustomDate(dateString: string): string {
   const d = new Date(dateString);
@@ -23,5 +25,5 @@ export function formatCustomDate(dateString: string): string {
   // host locale, keeping the format stable across machines.
   const month = d.toLocaleString('en-US', { month: 'short' });
   const year = d.getFullYear().toString().slice(-2);
-  return `${getOrdinal(day)} ${month} ${year}'`;
+  return `${getOrdinal(day)} ${month} '${year}`;
 }

@@ -66,7 +66,14 @@ export default function DatePickerTrigger({
       id={id}
       tabIndex={disabled ? -1 : 0}
       role="button"
-      aria-label={ariaLabel || placeholder}
+      // The chosen date is part of the name: with the placeholder alone a
+      // screen reader announced "Select start date" after a date was picked
+      // (gap F6, found driving the app through the accessibility API).
+      aria-label={
+        value
+          ? `${ariaLabel || placeholder}, ${formatDisplayDate(value)}`
+          : ariaLabel || placeholder
+      }
       aria-expanded={isOpen}
       onClick={onToggle}
       onKeyDown={(e) => {

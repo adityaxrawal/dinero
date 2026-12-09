@@ -74,7 +74,7 @@ describe('summarizeClusterDiff', () => {
     const candidateA = makeMember({ date: '2026-05-25' });
     const candidateB = makeMember({ date: '2026-05-27' });
     expect(summarizeClusterDiff(reference, [candidateA, candidateB])).toBe(
-      "Only differs on: Date (25th May 26' vs 27th May 26')"
+      "Only differs on: Date (25th May '26 vs 27th May '26)"
     );
   });
 
