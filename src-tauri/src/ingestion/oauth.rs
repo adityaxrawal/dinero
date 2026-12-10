@@ -14,8 +14,8 @@ use deadpool_sqlite::Pool;
 #[cfg(not(debug_assertions))]
 use keyring::Entry;
 use oauth2::{
-    basic::BasicClient, AuthUrl, AuthorizationCode, ClientId, CsrfToken, PkceCodeChallenge,
-    RedirectUrl, RefreshToken, Scope, TokenResponse, TokenUrl,
+    basic::BasicClient, AuthUrl, AuthorizationCode, ClientId, CsrfToken, EndpointNotSet,
+    EndpointSet, PkceCodeChallenge, RedirectUrl, RefreshToken, Scope, TokenResponse, TokenUrl,
 };
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -364,20 +364,27 @@ pub struct TokenStore {
 /// PKCE is the correct choice for a desktop app: there is no server to hold a
 /// client secret, and the challenge binds the authorisation code to this specific
 /// request, so an intercepted code is useless on its own.
-pub fn get_oauth_client(redirect_port: u16) -> Result<BasicClient> {
-    Ok(BasicClient::new(
-        ClientId::new(GOOGLE_CLIENT_ID.to_string()),
-        GOOGLE_CLIENT_SECRET.map(|s| oauth2::ClientSecret::new(s.to_string())),
-        AuthUrl::new("https://accounts.google.com/o/oauth2/v2/auth".to_string())?,
-        Some(TokenUrl::new(
+pub fn get_oauth_client(redirect_port: u16) -> Result<GoogleOAuthClient> {
+    let client = BasicClient::new(ClientId::new(GOOGLE_CLIENT_ID.to_string()))
+        .set_auth_uri(AuthUrl::new(
+            "https://accounts.google.com/o/oauth2/v2/auth".to_string(),
+        )?)
+        .set_token_uri(TokenUrl::new(
             "https://oauth2.googleapis.com/token".to_string(),
-        )?),
-    )
-    .set_redirect_uri(RedirectUrl::new(format!(
-        "http://127.0.0.1:{}",
-        redirect_port
-    ))?))
+        )?)
+        .set_redirect_uri(RedirectUrl::new(format!(
+            "http://127.0.0.1:{}",
+            redirect_port
+        ))?);
+    Ok(match GOOGLE_CLIENT_SECRET {
+        Some(secret) => client.set_client_secret(oauth2::ClientSecret::new(secret.to_string())),
+        None => client,
+    })
 }
+
+/// The OAuth client with its authorisation and token endpoints set.
+pub type GoogleOAuthClient =
+    BasicClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointSet>;
 
 const OAUTH_CALLBACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
@@ -676,10 +683,18 @@ pub async fn start_oauth_flow_async(app: AppHandle, pool: Pool, profile_id: i64)
         client
             .exchange_code(AuthorizationCode::new(code))
             .set_pkce_verifier(pkce_verifier)
-            .request_async(|req| audited_oauth_http_client(pool.clone(), req)),
+            .request_async(&|req| audited_oauth_http_client(pool.clone(), req)),
     )
     .await
-    .context("Timed out exchanging OAuth authorization code for a token")??;
+    .context("Timed out exchanging OAuth authorization code for a token")?
+    // Google's error text reaches the UI and logs through AppError::Auth;
+    // pass on only the fixed category, as the refresh path does.
+    .map_err(|e| {
+        anyhow::anyhow!(
+            "OAuth code exchange failed: {}",
+            classify_refresh_error(&e.to_string())
+        )
+    })?;
 
     let access_token = token_result.access_token().secret().clone();
     let refresh_token = token_result.refresh_token().map(|t| t.secret().clone());
@@ -945,40 +960,25 @@ async fn mark_account_degraded_async<R: tauri::Runtime>(
 ///
 /// The token exchange and refresh used oauth2's own client, so they bypassed
 /// the network activity log that every other outbound call is recorded in
-/// (ADR-024, review M7). oauth2 4.x speaks http 0.2 types and reqwest 0.12
-/// http 1.x, so headers and status are converted by value.
+/// (ADR-024, review M7). oauth2 and reqwest share the http 1.x types, so the
+/// method, headers and status pass straight through.
 async fn audited_oauth_http_client(
     pool: Pool,
     request: oauth2::HttpRequest,
 ) -> Result<oauth2::HttpResponse, reqwest::Error> {
     let network = crate::network_client::NetworkClient::new(pool);
-    let method = reqwest::Method::from_bytes(request.method.as_str().as_bytes())
-        .unwrap_or(reqwest::Method::POST);
-    let mut builder = network
+    let (parts, body) = request.into_parts();
+    let builder = network
         .client()
-        .request(method, request.url.as_str())
-        .body(request.body);
-    for (name, value) in request.headers.iter() {
-        builder = builder.header(name.as_str(), value.as_bytes());
-    }
+        .request(parts.method, parts.uri.to_string())
+        .headers(parts.headers)
+        .body(body);
     let response = network.execute("google_oauth", builder).await?;
-    let status_code = oauth2::http::StatusCode::from_u16(response.status().as_u16())
-        .unwrap_or(oauth2::http::StatusCode::INTERNAL_SERVER_ERROR);
-    let mut headers = oauth2::http::HeaderMap::new();
-    for (name, value) in response.headers() {
-        if let (Ok(name), Ok(value)) = (
-            oauth2::http::HeaderName::from_bytes(name.as_str().as_bytes()),
-            oauth2::http::HeaderValue::from_bytes(value.as_bytes()),
-        ) {
-            headers.append(name, value);
-        }
-    }
-    let body = response.bytes().await?.to_vec();
-    Ok(oauth2::HttpResponse {
-        status_code,
-        headers,
-        body,
-    })
+    let mut converted = oauth2::HttpResponse::new(Vec::new());
+    *converted.status_mut() = response.status();
+    *converted.headers_mut() = response.headers().clone();
+    *converted.body_mut() = response.bytes().await?.to_vec();
+    Ok(converted)
 }
 
 /// Returns a valid access token, refreshing it if expired.
@@ -1051,7 +1051,7 @@ async fn refresh_token_store<R: tauri::Runtime>(
         OAUTH_TOKEN_REQUEST_TIMEOUT,
         client
             .exchange_refresh_token(&RefreshToken::new(refresh_token))
-            .request_async(|req| audited_oauth_http_client(pool.clone(), req)),
+            .request_async(&|req| audited_oauth_http_client(pool.clone(), req)),
     )
     .await;
     match refresh_result {
@@ -1264,26 +1264,20 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let pool = crate::db::init_db(dir.join("t.db")).await.unwrap();
 
-        let mut headers = oauth2::http::HeaderMap::new();
-        headers.insert(
-            oauth2::http::header::CONTENT_TYPE,
-            oauth2::http::HeaderValue::from_static("application/x-www-form-urlencoded"),
-        );
-        let response = audited_oauth_http_client(
-            pool.clone(),
-            oauth2::HttpRequest {
-                url: url::Url::parse(&format!("{}/token", server.url())).unwrap(),
-                method: oauth2::http::Method::POST,
-                headers,
-                body: b"grant_type=refresh_token".to_vec(),
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(response.status_code.as_u16(), 400);
-        assert_eq!(response.body, br#"{"error":"invalid_grant"}"#.to_vec());
+        let request = oauth2::http::Request::post(format!("{}/token", server.url()))
+            .header(
+                oauth2::http::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(b"grant_type=refresh_token".to_vec())
+            .unwrap();
+        let response = audited_oauth_http_client(pool.clone(), request)
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 400);
+        assert_eq!(response.body(), &br#"{"error":"invalid_grant"}"#.to_vec());
         assert_eq!(
-            response.headers.get("content-type").unwrap(),
+            response.headers().get("content-type").unwrap(),
             "application/json"
         );
         mock.assert_async().await;
@@ -1335,6 +1329,43 @@ mod tests {
         assert!(!reason_indicates_invalid_token(
             "refresh_request_failed: unauthorized"
         ));
+    }
+
+    /// A revoked grant must reach the classifier as invalid_grant, so the dead
+    /// token is deleted and the user is asked to reconnect. oauth2 4.x
+    /// displayed a server error without its code, so this came out as
+    /// unknown_error and the app retried a dead token forever.
+    #[tokio::test]
+    async fn revoked_refresh_token_is_classified_invalid_grant() {
+        let mut server = mockito::Server::new_async().await;
+        let _mock = server
+            .mock("POST", "/token")
+            .with_status(400)
+            .with_header("content-type", "application/json")
+            .with_body(
+                r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#,
+            )
+            .create_async()
+            .await;
+        let dir = std::env::temp_dir().join(format!("dinero_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pool = crate::db::init_db(dir.join("t.db")).await.unwrap();
+
+        let client = get_oauth_client(0)
+            .unwrap()
+            .set_token_uri(TokenUrl::new(format!("{}/token", server.url())).unwrap());
+        let err = client
+            .exchange_refresh_token(&RefreshToken::new("dead".to_string()))
+            .request_async(&|req| audited_oauth_http_client(pool.clone(), req))
+            .await
+            .unwrap_err();
+
+        let category = classify_refresh_error(&err.to_string());
+        assert_eq!(category, "invalid_grant");
+        assert!(reason_requires_reconnect(&format!(
+            "refresh_request_failed: {category}"
+        )));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
