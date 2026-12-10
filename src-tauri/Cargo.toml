@@ -60,7 +60,7 @@ hex = "0.4"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 sqlx = { version = "0.9.0", features = ["sqlite", "migrate", "runtime-tokio"] }
 tauri-plugin-autostart = "2"
-battery = "0.7"
+battery = { package = "starship-battery", version = "0.12" }
 unicode-security = "0.1.2"
 # Sanitizes source-email HTML for display in the password-prompt modal
 # (Doc 30 TASK-FE-012 follow-up) -- strips scripts/event-handlers/forms and,
