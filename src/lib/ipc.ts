@@ -364,6 +364,12 @@ export interface DraftRow {
   reference_id: string | null;
   row_index: number;
   llm_extracted: boolean;
+  /**
+   * What proved the amount and direction (parser audit P-12/P-14): the running
+   * balance, a Dr/Cr marker, the user, or nothing (booked as a debit until
+   * checked).
+   */
+  proof?: 'balance' | 'marker' | 'user' | 'unproven';
 }
 
 export interface StatementDraft {
@@ -378,6 +384,8 @@ export interface StatementDraft {
   statement_date: string | null;
   current_balance: number | null;
   minimum_due: number | null;
+  /** The opening balance (a card's previous balance) the statement prints (P-21). */
+  opening_balance?: number | null;
   /** No account matched when the statement was read: committing creates one. */
   new_account?: boolean;
   rows: DraftRow[];

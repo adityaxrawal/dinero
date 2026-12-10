@@ -24,6 +24,8 @@ function RowEditor({
   onRemove: () => void;
 }) {
   const n = index + 1;
+  // Nothing on the statement proved the direction (parser audit P-12).
+  const unproven = row.proof === 'unproven';
   return (
     <div className="grid grid-cols-[110px_1fr_90px_70px_28px] gap-1.5 items-center">
       <DatePicker
@@ -44,10 +46,13 @@ function RowEditor({
         aria-label={`Row ${n} amount`}
       />
       <select
-        className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+        className={`h-9 rounded-md border bg-background px-2 text-sm ${
+          unproven ? 'border-amber-500 ring-1 ring-amber-400' : 'border-input'
+        }`}
         value={row.direction}
         onChange={(e) => onUpdate('direction', e.target.value)}
-        aria-label={`Row ${n} direction`}
+        aria-label={`Row ${n} direction${unproven ? ', unproven: check against the PDF' : ''}`}
+        title={unproven ? 'Not proven by the statement: check against the PDF' : undefined}
       >
         <option value="debit">Debit</option>
         <option value="credit">Credit</option>

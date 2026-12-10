@@ -48,6 +48,7 @@ const EMPTY_ROW: DraftRow = {
   reference_id: null,
   row_index: 0,
   llm_extracted: false,
+  proof: 'user',
 };
 
 /** Draft state: loading, editing, committing, discarding. */
@@ -125,8 +126,13 @@ export function useStatementDraft() {
     setRows((prev) =>
       prev.map((row, i) => {
         if (i !== index) return row;
+        // A corrected amount or direction is the user's, not the statement's.
         if (field === 'amount_minor') {
-          return { ...row, amount_minor: Math.round(parseFloat(value || '0') * 100) };
+          const amount_minor = Math.round(parseFloat(value || '0') * 100);
+          return { ...row, amount_minor, proof: 'user' };
+        }
+        if (field === 'direction') {
+          return { ...row, direction: value as DraftRow['direction'], proof: 'user' };
         }
         return { ...row, [field]: value };
       })
@@ -215,6 +221,7 @@ export function useStatementDraft() {
     isStaged: processingProgress?.stage === 'staged' || !!draft,
     // No account matched the statement: saving creates one (parser audit P-3).
     newAccount: !!draft?.new_account,
+    openingBalance: draft?.opening_balance ?? null,
     missingPages: draft?.missing_pages ?? [],
     missedLines: (draft?.missed_lines ?? []).filter((l) => !addedMissed.has(`${l.page}:${l.text}`)),
     addMissedLine,

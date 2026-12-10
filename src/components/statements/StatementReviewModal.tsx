@@ -19,6 +19,7 @@ import { useStatementDraft } from './review/useStatementDraft';
 import DraftMetadataForm from './review/DraftMetadataForm';
 import DraftRowsEditor from './review/DraftRowsEditor';
 import MissedLinesPanel from './review/MissedLinesPanel';
+import VerificationSummary from './review/VerificationSummary';
 
 const STAGE_LABELS: Record<string, string> = {
   parsing: 'Parsing PDF…',
@@ -111,6 +112,14 @@ export default function StatementReviewModal() {
                   metadata={metadata}
                   onChange={draft.setMetadata}
                   newAccount={draft.newAccount}
+                />
+                <VerificationSummary
+                  instrumentType={metadata.instrumentType}
+                  rows={draft.rows}
+                  opening={draft.openingBalance}
+                  closing={metadata.currentBalance}
+                  missingPages={missingPages.length}
+                  missedLines={draft.missedLines.length}
                 />
                 <MissedLinesPanel lines={draft.missedLines} onAdd={draft.addMissedLine} />
                 <DraftRowsEditor
