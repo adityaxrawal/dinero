@@ -19,9 +19,30 @@ pub struct StatementRow {
     pub row_index: usize,
     pub llm_extracted: bool,
     /// The running balance printed after this row, in minor units, when the
-    /// statement has a balance column whose chain was verified.
+    /// balance chain proved this row.
     #[serde(default)]
     pub balance_after_minor: Option<i64>,
+    /// What proved the row's amount and direction (statement parser audit
+    /// P-12/P-14). Rows saved before this field read back as unproven.
+    #[serde(default)]
+    pub proof: RowProof,
+}
+
+/// What proved a statement row's amount and direction.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RowProof {
+    /// Nothing on the statement decided the direction. It is booked as a debit
+    /// until someone checks it, and the review shows it as unproven.
+    #[default]
+    Unproven,
+    /// A Dr/Cr marker or a '+' on the row's line.
+    Marker,
+    /// The running balance moved from the previous row's by exactly this
+    /// amount, in this direction.
+    Balance,
+    /// Set by the user, in review or by a correction they taught earlier.
+    User,
 }
 
 /// Extracts transaction rows from a parsed statement.
@@ -317,23 +338,38 @@ fn parse_universal(pages: &[ParsedPage]) -> Vec<StatementRow> {
                 continue;
             };
 
+            let (direction, proof) = resolve_direction(
+                caps.name("dir").map(|m| m.as_str()),
+                caps.name("sign").map(|m| m.as_str()),
+            );
             rows.push(StatementRow {
                 transaction_date,
                 merchant_raw: merchant_column(&desc),
                 amount_minor,
                 currency: "INR".to_string(),
-                direction: resolve_direction(
-                    caps.name("dir").map(|m| m.as_str()),
-                    caps.name("sign").map(|m| m.as_str()),
-                )
-                .to_string(),
+                direction: direction.to_string(),
                 reference_id: extract_reference_id(&desc),
                 row_index: rows.len(),
                 llm_extracted: false,
                 balance_after_minor: None,
+                proof,
             });
             let date_end = caps.name("date").map_or(0, |m| m.end());
             figures.push(money_figures(&line[date_end..]));
+        }
+    }
+    // A statement that marks credits and never debits leaves its debits
+    // unmarked, so there an unmarked row is a debit by the statement's own
+    // convention, not a guess.
+    let marks_credits = rows
+        .iter()
+        .any(|r| r.proof == RowProof::Marker && r.direction == "credit");
+    let marks_debits = rows
+        .iter()
+        .any(|r| r.proof == RowProof::Marker && r.direction == "debit");
+    if marks_credits && !marks_debits {
+        for row in rows.iter_mut().filter(|r| r.proof == RowProof::Unproven) {
+            row.proof = RowProof::Marker;
         }
     }
     apply_balance_chain(&mut rows, &figures, opening_balance(pages));
@@ -353,13 +389,15 @@ fn money_figures(line: &str) -> Vec<i64> {
 }
 
 /// The statement's opening balance, when it prints one: the first figure on
-/// the "Opening Balance" line, or on the line after it when that line is a
-/// row of column headings (HDFC's statement summary).
-fn opening_balance(pages: &[ParsedPage]) -> Option<i64> {
+/// the "Opening Balance" line (a card's "Previous Balance"), or on the line
+/// after it when that line is a row of column headings (HDFC's statement
+/// summary).
+pub fn opening_balance(pages: &[ParsedPage]) -> Option<i64> {
     let lines: Vec<&str> = pages.iter().flat_map(|p| p.text.lines()).collect();
-    let at = lines
-        .iter()
-        .position(|l| l.to_ascii_lowercase().contains("opening balance"))?;
+    let at = lines.iter().position(|l| {
+        let l = l.to_ascii_lowercase();
+        l.contains("opening balance") || l.contains("previous balance")
+    })?;
     money_figures(lines[at]).first().copied().or_else(|| {
         lines
             .get(at + 1)
@@ -373,7 +411,7 @@ fn opening_balance(pages: &[ParsedPage]) -> Option<i64> {
 /// running balance, and consecutive balances differ by exactly that amount.
 /// Where that chain holds for most rows (in either listing order), the amount
 /// is the second-to-last figure and the direction is whichever way the balance
-/// moved; the row also gets its balance. Statements without a balance column,
+/// moved, row by row. Statements without a balance column,
 /// or whose two figures mean something else (a card's foreign amount), fail
 /// the check and keep the per-line reading.
 fn apply_balance_chain(rows: &mut [StatementRow], figures: &[Vec<i64>], opening: Option<i64>) {
@@ -423,18 +461,49 @@ fn apply_balance_chain(rows: &mut [StatementRow], figures: &[Vec<i64>], opening:
     } else {
         pairs.len().saturating_sub(1)
     };
+    // Proved row by row (P-14). Every row takes the statement's amount column
+    // (the second-to-last figure), but only a row whose balance follows from
+    // the previous one gets that balance and the direction it moved; the rest
+    // keep the direction their line gave, and no balance.
     for (i, row) in rows.iter_mut().enumerate() {
         let Some((amount, bal)) = pairs[i] else {
             continue;
         };
-        let prev = before(i, oldest_first).or(if i == first { opening } else { None });
         row.amount_minor = amount;
-        row.balance_after_minor = Some(bal);
+        row.merchant_raw = merchant_column(&strip_trailing_figures(&row.merchant_raw));
+        let prev = before(i, oldest_first).or(if i == first { opening } else { None });
         if let Some(direction) = prev.and_then(|p| moved(p, bal, amount)) {
             row.direction = direction.to_string();
+            row.balance_after_minor = Some(bal);
+            row.proof = RowProof::Balance;
         }
-        row.merchant_raw = merchant_column(&strip_trailing_figures(&row.merchant_raw));
     }
+}
+
+/// How far a statement is from adding up (P-21): its closing figure minus
+/// what the opening figure and the rows make it. Zero means it reconciles.
+///
+/// A bank account's balance rises with credits: opening + credits − debits =
+/// closing. A card's amount due rises with debits: previous balance + debits −
+/// credits = total due. None when either figure is missing.
+pub fn reconcile(
+    instrument_type: &str,
+    rows: &[StatementRow],
+    opening: Option<i64>,
+    closing: Option<i64>,
+) -> Option<i64> {
+    let credits_raise = instrument_type != "credit_card";
+    let moved: i64 = rows
+        .iter()
+        .map(|r| {
+            if (r.direction == "credit") == credits_raise {
+                r.amount_minor
+            } else {
+                -r.amount_minor
+            }
+        })
+        .sum();
+    Some(closing? - (opening? + moved))
 }
 
 /// Drops the amount, value-date and reference columns a description swallowed
@@ -451,14 +520,14 @@ fn strip_trailing_figures(description: &str) -> String {
         .to_string()
 }
 
-/// The closing balance: the newest row's running balance, when the statement
-/// had a verified balance column.
+/// The closing balance: the newest row's running balance, when the balance
+/// chain proved that row. An older row's balance is never used: it would miss
+/// whatever came after it (P-14).
 pub fn closing_balance(rows: &[StatementRow]) -> Option<i64> {
-    let with_balance: Vec<&StatementRow> = rows
-        .iter()
-        .filter(|r| r.balance_after_minor.is_some())
-        .collect();
-    let (first, last) = (with_balance.first()?, with_balance.last()?);
+    // The rows read from the table, in listing order; the local AI's are
+    // appended after them.
+    let read: Vec<&StatementRow> = rows.iter().filter(|r| !r.llm_extracted).collect();
+    let (first, last) = (read.first()?, read.last()?);
     // Newest first when the dates run backwards.
     let newest = if first.transaction_date > last.transaction_date {
         first
@@ -501,18 +570,19 @@ fn looks_like_a_total(line: &str) -> bool {
 
 /// Resolves debit or credit from an explicit marker or a sign.
 ///
-/// The CR/DR marker is authoritative where present. Defaulting to debit is the
-/// safe direction: over-counting spending is more visible to the user, and
-/// therefore more correctable, than silently recording a charge as income.
-fn resolve_direction(marker: Option<&str>, sign: Option<&str>) -> &'static str {
+/// The CR/DR marker is authoritative where present. Without one the row is a
+/// debit, marked unproven so the review shows it needs checking (P-12):
+/// over-counting spending is more visible, and so more correctable, than
+/// silently recording a charge as income.
+fn resolve_direction(marker: Option<&str>, sign: Option<&str>) -> (&'static str, RowProof) {
     match marker.map(|m| m.to_ascii_uppercase()).as_deref() {
-        Some("CR") | Some("C") => return "credit",
-        Some("DR") | Some("D") => return "debit",
+        Some("CR") | Some("C") => return ("credit", RowProof::Marker),
+        Some("DR") | Some("D") => return ("debit", RowProof::Marker),
         _ => {}
     }
     match sign {
-        Some("+") => "credit",
-        _ => "debit",
+        Some("+") => ("credit", RowProof::Marker),
+        _ => ("debit", RowProof::Unproven),
     }
 }
 
@@ -879,6 +949,157 @@ mod tests {
         assert!(rows.iter().all(|r| r.balance_after_minor.is_none()));
     }
 
+    /// P-14: the balance chain proves rows one by one. A row that doesn't
+    /// chain gets no balance (so it can't become the closing balance) and is
+    /// left unproven, while its neighbours stay proved.
+    #[test]
+    fn a_row_the_chain_does_not_prove_gets_no_balance() {
+        let text = "Opening Balance 10,000.00\n\
+            01/09/26 UPI-SWIGGY 500.00 9,500.00\n\
+            02/09/26 UPI-ZOMATO 300.00 9,200.00\n\
+            03/09/26 SALARY CREDIT 1,000.00 10,200.00\n\
+            04/09/26 UPI-MISREAD 250.00 77,777.00\n";
+        let rows = extract_rows(&[make_page(text)]).unwrap();
+        let got: Vec<(i64, &str, Option<i64>, RowProof)> = rows
+            .iter()
+            .map(|r| {
+                (
+                    r.amount_minor,
+                    r.direction.as_str(),
+                    r.balance_after_minor,
+                    r.proof,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (50_000, "debit", Some(950_000), RowProof::Balance),
+                (30_000, "debit", Some(920_000), RowProof::Balance),
+                (100_000, "credit", Some(1_020_000), RowProof::Balance),
+                (25_000, "debit", None, RowProof::Unproven),
+            ]
+        );
+        assert_eq!(
+            closing_balance(&rows),
+            None,
+            "the newest row is unproven, so there is no proved closing balance"
+        );
+    }
+
+    /// P-12: a row's direction is proved by a Dr/Cr marker or a '+', and is
+    /// unproven (still booked as a debit until checked) without one.
+    #[test]
+    fn a_row_without_a_marker_is_unproven_not_silently_a_debit() {
+        let text = "04/07/2026    AIRTEL PAYMENTS BANK L,GURGAON      588.82 Dr\n\
+             05/07/2026    AMAZON REFUND MUMBAI              + 1,200.00\n\
+             06/07/2026    SWIGGY BANGALORE                    450.00\n";
+        let rows = extract_rows(&[make_page(text)]).unwrap();
+        let got: Vec<(&str, RowProof)> = rows
+            .iter()
+            .map(|r| (r.direction.as_str(), r.proof))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("debit", RowProof::Marker),
+                ("credit", RowProof::Marker),
+                ("debit", RowProof::Unproven),
+            ]
+        );
+    }
+
+    /// A statement that marks only its credits ('+' on HDFC cards, "Cr" on
+    /// many others) and never its debits leaves debits unmarked: there the
+    /// absence of a marker is the statement saying "debit".
+    #[test]
+    fn unmarked_rows_are_debits_where_the_statement_marks_only_credits() {
+        for text in [
+            "14/04/2026| 00:00    SWIGGY BANGALORE                  C 450.00   l\n\
+             14/04/2026| 00:00    10% Swiggy Cashback            +  C 30.30   l\n",
+            "12/06/2026    SWIGGY BANGALORE      450.00\n\
+             13/06/2026    AMAZON REFUND         1,200.00 Cr\n",
+        ] {
+            let rows = extract_rows(&[make_page(text)]).unwrap();
+            let got: Vec<(&str, RowProof)> = rows
+                .iter()
+                .map(|r| (r.direction.as_str(), r.proof))
+                .collect();
+            assert_eq!(
+                got,
+                vec![("debit", RowProof::Marker), ("credit", RowProof::Marker)],
+                "for {text}"
+            );
+        }
+    }
+
+    /// Drafts staged before rows carried a proof read back as unproven.
+    #[test]
+    fn a_row_saved_without_a_proof_reads_back_unproven() {
+        let json = r#"{"transaction_date":"2026-06-10","merchant_raw":"X","amount_minor":1,
+            "currency":"INR","direction":"debit","reference_id":null,"row_index":0,
+            "llm_extracted":false}"#;
+        let row: StatementRow = serde_json::from_str(json).unwrap();
+        assert_eq!(row.proof, RowProof::Unproven);
+    }
+
+    fn row(amount_minor: i64, direction: &str) -> StatementRow {
+        StatementRow {
+            transaction_date: "2026-09-01".to_string(),
+            merchant_raw: "X".to_string(),
+            amount_minor,
+            currency: "INR".to_string(),
+            direction: direction.to_string(),
+            reference_id: None,
+            row_index: 0,
+            llm_extracted: false,
+            balance_after_minor: None,
+            proof: RowProof::Unproven,
+        }
+    }
+
+    /// P-21: a bank statement adds up when opening + credits − debits equals
+    /// the closing balance; the gap is closing minus that.
+    #[test]
+    fn a_bank_statement_reconciles_against_its_closing_balance() {
+        let rows = vec![row(50_000, "debit"), row(100_000, "credit")];
+        assert_eq!(
+            reconcile("bank_account", &rows, Some(1_000_000), Some(1_050_000)),
+            Some(0)
+        );
+        assert_eq!(
+            reconcile("bank_account", &rows, Some(1_000_000), Some(1_060_000)),
+            Some(10_000),
+            "₹100 more on the statement than the rows explain"
+        );
+        assert_eq!(reconcile("bank_account", &rows, None, Some(1_050_000)), None);
+        assert_eq!(reconcile("bank_account", &rows, Some(1_000_000), None), None);
+    }
+
+    /// A card's total due is the previous balance + debits − credits.
+    #[test]
+    fn a_card_statement_reconciles_against_its_total_due() {
+        let rows = vec![row(50_000, "debit"), row(20_000, "credit")];
+        assert_eq!(
+            reconcile("credit_card", &rows, Some(100_000), Some(130_000)),
+            Some(0)
+        );
+        assert_eq!(
+            reconcile("credit_card", &rows, Some(100_000), Some(120_000)),
+            Some(-10_000)
+        );
+    }
+
+    /// Card statements print the opening figure as "Previous Balance".
+    #[test]
+    fn a_card_previous_balance_is_its_opening_balance() {
+        let pages = [make_page(
+            "Previous Balance  Payments/Credits  Purchases/Debits  Total Due\n\
+             12,000.00  5,000.00  3,000.00  10,000.00\n",
+        )];
+        assert_eq!(opening_balance(&pages), Some(1_200_000));
+    }
+
     #[test]
     fn test_statement_row_json_round_trip() {
         let row = StatementRow {
@@ -891,6 +1112,7 @@ mod tests {
             row_index: 0,
             llm_extracted: false,
             balance_after_minor: None,
+            proof: RowProof::Marker,
         };
         let json = serde_json::to_string(&row).unwrap();
         let back: StatementRow = serde_json::from_str(&json).unwrap();

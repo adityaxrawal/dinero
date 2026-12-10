@@ -131,6 +131,7 @@ pub fn validate(raw_output: &str, page_text: &str, start_index: usize) -> Vec<St
             row_index: start_index + out.len(),
             llm_extracted: true,
             balance_after_minor: None,
+            proof: crate::statements::row_extractor::RowProof::Unproven,
         });
     }
     out

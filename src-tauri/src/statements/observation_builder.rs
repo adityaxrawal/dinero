@@ -97,6 +97,7 @@ mod tests {
             row_index: 0,
             llm_extracted: false,
             balance_after_minor: None,
+            proof: crate::statements::row_extractor::RowProof::Unproven,
         }
     }
 

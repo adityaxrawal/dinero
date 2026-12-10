@@ -3,7 +3,7 @@
 //! Carries the same learning loop used for emails into statement parsing, so a
 //! correction the user makes once is applied automatically to later statements
 //! sharing that layout.
-use crate::statements::row_extractor::{parse_amount_minor, parse_date, StatementRow};
+use crate::statements::row_extractor::{parse_amount_minor, parse_date, RowProof, StatementRow};
 use deadpool_sqlite::Pool;
 
 /// Applies learned corrections to extracted statement rows.
@@ -63,6 +63,7 @@ pub async fn apply_learned_rules_to_rows(
                 "amount" => {
                     if let Some(v) = parse_amount_minor(captured) {
                         row.amount_minor = v;
+                        row.proof = RowProof::User;
                         row_changed = true;
                     }
                 }
@@ -80,6 +81,7 @@ pub async fn apply_learned_rules_to_rows(
                     let d = captured.to_lowercase();
                     if d == "debit" || d == "credit" {
                         row.direction = d;
+                        row.proof = RowProof::User;
                         row_changed = true;
                     }
                 }
@@ -136,6 +138,7 @@ mod tests {
             row_index: 0,
             llm_extracted: false,
             balance_after_minor: None,
+            proof: crate::statements::row_extractor::RowProof::Unproven,
         }
     }
 
