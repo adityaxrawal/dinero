@@ -798,6 +798,21 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
         .clone()
         .or_else(|| row_dates().max());
 
+    let opening_balance = crate::statements::row_extractor::opening_balance(&parse_result.pages);
+    {
+        use crate::statements::row_extractor::{reconcile, RowProof};
+        let count = |p: RowProof| rows.iter().filter(|r| r.proof == p).count();
+        // Counts and a yes/no only: no amounts in the log.
+        tracing::info!(
+            rows = rows.len(),
+            by_balance = count(RowProof::Balance),
+            by_marker = count(RowProof::Marker),
+            unproven = count(RowProof::Unproven),
+            reconciles = ?reconcile(&instrument_type, &rows, opening_balance, current_balance).map(|gap| gap == 0),
+            "Statement rows proved"
+        );
+    }
+
     let rows_json = serde_json::to_string(&rows)
         .map_err(|e| anyhow::anyhow!("Failed to serialize statement rows: {}", e))?;
     let draft = crate::db::statement_drafts::StatementDraftRow {
@@ -827,6 +842,7 @@ pub async fn stage_parse_pipeline<R: tauri::Runtime>(
         },
         network: meta.network.clone(),
         password_ciphertext: pending_password,
+        opening_balance,
     };
     let conn = pool
         .get()
@@ -2522,6 +2538,7 @@ pub async fn statements_get_draft(
         "statement_date": draft.statement_date,
         "current_balance": draft.current_balance,
         "minimum_due": draft.minimum_due,
+        "opening_balance": draft.opening_balance,
         // No account matched when it was read: committing creates one (P-3).
         "new_account": draft.instrument_id.is_none(),
         "rows": rows,
@@ -5111,6 +5128,7 @@ mod tests {
                     row_index: 0,
                     llm_extracted: false,
                     balance_after_minor: None,
+                    proof: crate::statements::row_extractor::RowProof::Unproven,
                 }])
                 .unwrap(),
                 status: "pending_review".to_string(),
@@ -5120,6 +5138,7 @@ mod tests {
                 missed_lines: None,
                 network: None,
                 password_ciphertext: None,
+                opening_balance: None,
             };
             crate::db::statement_drafts::insert(c, &row).unwrap();
         })
@@ -5152,6 +5171,7 @@ mod tests {
             row_index: 0,
             llm_extracted: false,
             balance_after_minor: None,
+            proof: crate::statements::row_extractor::RowProof::Unproven,
         }]
     }
 

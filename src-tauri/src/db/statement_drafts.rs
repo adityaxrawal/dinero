@@ -34,13 +34,17 @@ pub struct StatementDraftRow {
     /// The PDF password (encrypted) when the draft's account doesn't exist yet;
     /// it is stored for the account when the draft is committed.
     pub password_ciphertext: Option<Vec<u8>>,
+    /// The opening balance (a card's previous balance) the statement prints,
+    /// in minor units: with `current_balance` it shows whether the rows add up
+    /// (P-21).
+    pub opening_balance: Option<i64>,
 }
 
 const SELECT_COLUMNS: &str =
     "id, origin, file_hash, instrument_id, issuer_name, masked_identifier, \
      instrument_type, billing_period_start, billing_period_end, due_date, statement_date, \
      current_balance, minimum_due, rows_json, status, created_at, updated_at, missing_pages, missed_lines, \
-     network, password_ciphertext";
+     network, password_ciphertext, opening_balance";
 
 /// Maps a result row onto a draft record.
 fn row_from_sql(row: &Row) -> rusqlite::Result<StatementDraftRow> {
@@ -66,6 +70,7 @@ fn row_from_sql(row: &Row) -> rusqlite::Result<StatementDraftRow> {
         missed_lines: row.get(18)?,
         network: row.get(19)?,
         password_ciphertext: row.get(20)?,
+        opening_balance: row.get(21)?,
     })
 }
 
@@ -75,8 +80,9 @@ pub fn insert(conn: &Connection, draft: &StatementDraftRow) -> Result<()> {
         "INSERT INTO statement_drafts \
          (id, origin, file_hash, instrument_id, issuer_name, masked_identifier, instrument_type, \
           billing_period_start, billing_period_end, due_date, statement_date, current_balance, \
-          minimum_due, rows_json, status, missing_pages, missed_lines, network, password_ciphertext) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+          minimum_due, rows_json, status, missing_pages, missed_lines, network, password_ciphertext, \
+          opening_balance) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
         params![
             draft.id,
             draft.origin,
@@ -97,6 +103,7 @@ pub fn insert(conn: &Connection, draft: &StatementDraftRow) -> Result<()> {
             draft.missed_lines,
             draft.network,
             draft.password_ciphertext,
+            draft.opening_balance,
         ],
     )?;
     Ok(())
@@ -244,6 +251,7 @@ mod tests {
             missed_lines: None,
             network: None,
             password_ciphertext: None,
+            opening_balance: Some(450_000),
         }
     }
 
@@ -281,6 +289,7 @@ mod tests {
             .expect("draft must exist");
         assert_eq!(fetched.issuer_name.as_deref(), Some("HDFC"));
         assert_eq!(fetched.status, "pending_review");
+        assert_eq!(fetched.opening_balance, Some(450_000));
     }
 
     #[tokio::test]
