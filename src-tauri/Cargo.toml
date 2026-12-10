@@ -57,7 +57,7 @@ jsonwebtoken = "9"
 machine-uid = "0.5"
 bip39 = "2"
 hex = "0.4"
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 sqlx = { version = "0.9.0", features = ["sqlite", "migrate", "runtime-tokio"] }
 tauri-plugin-autostart = "2"
 battery = "0.7"

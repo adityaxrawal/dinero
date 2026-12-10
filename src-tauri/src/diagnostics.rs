@@ -246,8 +246,8 @@ pub fn generate_diagnostic_bundle(
     let zip_path = exports_dir.join(format!("dinero-diagnostic-logs-{}.zip", timestamp));
     let zip_file = std::fs::File::create(&zip_path).context("Failed to create bundle file")?;
     let mut zip = zip::ZipWriter::new(zip_file);
-    let options: zip::write::FileOptions<'_, ()> =
-        zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
 
     zip.start_file("manifest.txt", options)?;
     zip.write_all(manifest.as_bytes())?;
@@ -347,7 +347,7 @@ mod tests {
         let mut archive = zip::ZipArchive::new(file).unwrap();
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).unwrap();
-            let name = entry.name().to_string();
+            let name = entry.name().unwrap().to_string();
             let mut contents = String::new();
             std::io::Read::read_to_string(&mut entry, &mut contents).unwrap();
             scan_for_pii(&[(&name, &contents)])
