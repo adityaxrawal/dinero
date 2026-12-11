@@ -1072,8 +1072,14 @@ mod tests {
             Some(10_000),
             "₹100 more on the statement than the rows explain"
         );
-        assert_eq!(reconcile("bank_account", &rows, None, Some(1_050_000)), None);
-        assert_eq!(reconcile("bank_account", &rows, Some(1_000_000), None), None);
+        assert_eq!(
+            reconcile("bank_account", &rows, None, Some(1_050_000)),
+            None
+        );
+        assert_eq!(
+            reconcile("bank_account", &rows, Some(1_000_000), None),
+            None
+        );
     }
 
     /// A card's total due is the previous balance + debits − credits.

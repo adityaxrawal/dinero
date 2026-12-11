@@ -11,10 +11,10 @@
 //! locally, never stored in the repo: `DINERO_CORPUS_PASSWORDS="pw1;pw2"`
 //! (each is tried on each protected file).
 
+use dinero_app_lib::statements::metadata_extractor::classify_statement_instrument;
 use dinero_app_lib::statements::metadata_extractor::extract_metadata;
 use dinero_app_lib::statements::parser::parse_in_memory_with_password;
 use dinero_app_lib::statements::password::is_pdf_unencrypted;
-use dinero_app_lib::statements::metadata_extractor::classify_statement_instrument;
 use dinero_app_lib::statements::row_extractor::{
     closing_balance, extract_rows, missed_lines, opening_balance, reconcile, RowProof,
 };
