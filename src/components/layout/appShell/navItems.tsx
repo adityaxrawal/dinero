@@ -13,7 +13,6 @@ import {
   GitMerge,
   Settings,
   Activity,
-  Network,
   Gauge,
 } from 'lucide-react';
 import type { NavItem } from './SidebarItem';
@@ -60,10 +59,7 @@ export function buildNavGroups(reviewCount: number, badgePulse: boolean, stateme
 export const SYSTEM_ITEMS: NavItem[] = [
   { path: '/settings', label: 'Settings', icon: <Settings size={15} />, badge: 0 },
   ...(import.meta.env.DEV
-    ? [
-        { path: '/debug', label: 'Debug', icon: <Activity size={15} />, badge: 0 },
-        { path: '/architecture', label: 'Architecture', icon: <Network size={15} />, badge: 0 },
-      ]
+    ? [{ path: '/debug', label: 'Debug', icon: <Activity size={15} />, badge: 0 }]
     : []),
 ];
 
