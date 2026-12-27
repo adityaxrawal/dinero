@@ -32,6 +32,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
 
+      # tauri.conf.json bundles binaries/llama/*, which is gitignored and only
+      # fetched for macOS via scripts/fetch-llama-runtime.sh. Create a dummy
+      # placeholder so build.rs satisfies the resource glob on Linux when
+      # compiling the reconciliation regression test (which never starts llama).
+      - name: Satisfy llama runtime resource glob
+        run: |
+          mkdir -p src-tauri/binaries/llama
+          : > src-tauri/binaries/llama/placeholder
+
       - name: Run Reconciliation Regression Suite
         run: cargo test --test reconciliation_regression -- --nocapture
         working-directory: src-tauri

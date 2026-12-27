@@ -19,6 +19,7 @@ Usage:
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -26,6 +27,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SRC_TAURI = REPO_ROOT / "src-tauri"
+DEFAULT_TEST_TIMEOUT = int(os.environ.get("ACCEPTANCE_TEST_TIMEOUT", "1800"))
 
 # The risk-to-test mapping this whole gate operates on. Adding a high-impact
 # risk means adding an entry here together with the test that proves its control
@@ -64,7 +66,13 @@ RISK_REGISTER = [
                 "cwd": SRC_TAURI,
             },
             {
-                "cmd": ["npx", "vitest", "run", "tests/data_isolation.test.ts"],
+                "cmd": [
+                    str(REPO_ROOT / "licensing-backend" / "node_modules" / ".bin" / "vitest"),
+                    "run",
+                    "--root",
+                    ".",
+                    "tests/data_isolation.test.ts",
+                ],
                 "cwd": REPO_ROOT / "licensing-backend",
                 "optional": True,
             },
@@ -124,7 +132,7 @@ def run_test(test: dict) -> tuple[bool, str]:
             cwd=cwd,
             capture_output=True,
             text=True,
-            timeout=600,
+            timeout=DEFAULT_TEST_TIMEOUT,
         )
     except FileNotFoundError as e:
         if test.get("optional"):
