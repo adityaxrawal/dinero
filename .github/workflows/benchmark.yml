@@ -26,6 +26,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          shared-key: "linux-cargo"
 
       - name: Install Linux dependencies
         run: |

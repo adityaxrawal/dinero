@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # K6 fix: a real pre-release security-hardening gate — checks concrete,
 # previously-audited invariants rather than being a placeholder. Run from
-# release_notarize.sh and release.yml before signing/notarizing.
+# release.yml before signing/notarizing.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

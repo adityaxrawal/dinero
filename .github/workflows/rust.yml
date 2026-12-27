@@ -57,8 +57,13 @@ jobs:
         working-directory: src-tauri
 
   test:
-    name: Rust Tests (macOS)
-    runs-on: macos-latest
+    # Runs the full Rust test suite on ubuntu-latest so at most one macOS
+    # runner is ever requested at a time (lint runs first, build-check runs
+    # after lint + test). Shares the Linux cargo cache with ci.yml and
+    # benchmark.yml. macOS SDK/Tauri compilation is verified by `lint` and
+    # `build-check` on macos-latest.
+    name: Rust Tests (Linux)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
@@ -67,10 +72,17 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      # tauri.conf.json bundles binaries/llama/*, which is not in git; the
-      # build script fails on an empty glob without it.
-      - name: Fetch llama runtime
-        run: scripts/fetch-llama-runtime.sh
+          shared-key: "linux-cargo"
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      # tauri.conf.json bundles binaries/llama/*, which is gitignored and only
+      # fetched for macOS via scripts/fetch-llama-runtime.sh.
+      - name: Satisfy llama runtime resource glob
+        run: |
+          mkdir -p src-tauri/binaries/llama
+          : > src-tauri/binaries/llama/placeholder
       - name: Run cargo test
         run: cargo test --all-features
         working-directory: src-tauri
