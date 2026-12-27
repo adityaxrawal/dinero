@@ -53,7 +53,12 @@ jobs:
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
       - name: Run cargo audit
-        run: cargo audit
+        # RUSTSEC-2026-0724 affects Linux-only zbus 5.19.0, which is pinned
+        # upstream by tauri-plugin-notification 2.8.1 and tauri-plugin-opener
+        # 2.7.3 (never compiled into the macOS app). zbus 6.x is already
+        # patched to 6.9.0 in Cargo.lock. Remove this ignore once those plugins
+        # upgrade off zbus 5.x.
+        run: cargo audit --ignore RUSTSEC-2026-0724
         working-directory: src-tauri
 
   test:
@@ -83,6 +88,18 @@ jobs:
         run: |
           mkdir -p src-tauri/binaries/llama
           : > src-tauri/binaries/llama/placeholder
+      # pdf_statement_suite spawns pdf_sidecar, which needs libpdfium.so on
+      # Linux (the repo only tracks macOS libpdfium.dylib).
+      - name: Install Linux libpdfium
+        run: |
+          PDFIUM_SHA="c6574db9540041abed514ec5ab51a764a281b9c36bee764b81397ac39ead63a8"
+          TMP="$(mktemp -d)"
+          curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8230/pdfium-linux-x64.tgz" -o "$TMP/pdfium.tgz"
+          echo "$PDFIUM_SHA  $TMP/pdfium.tgz" | sha256sum -c -
+          tar -xzf "$TMP/pdfium.tgz" -C "$TMP" lib/libpdfium.so
+          sudo install -m 755 "$TMP/lib/libpdfium.so" /usr/local/lib/libpdfium.so
+          sudo ldconfig
+          rm -rf "$TMP"
       - name: Run cargo test
         run: cargo test --all-features
         working-directory: src-tauri
