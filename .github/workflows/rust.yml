@@ -11,14 +11,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  lint:
-    # H7 fix (Doc 20 §7): rusqlite's bundled-sqlcipher feature needs macOS SDK
-    # headers to build at all — running this job on ubuntu-latest contradicted
-    # the doc's own stated rationale and risked masking macOS-only build errors.
-    name: Rust Lint (macOS)
-    runs-on: macos-latest
+  # Combined lint + unsigned Tauri build on a single macOS runner:
+  # - Acquires only ONE macOS VM per run (instead of lint acquiring one,
+  #   releasing it, waiting 13m for Linux tests, and acquiring a second).
+  # - Uses macos-15-intel to avoid GitHub's heavily congested macOS arm64
+  #   capacity pool (which cancelled jobs with 15m acquisition timeouts).
+  # - Reuses the same cargo target/ directory across clippy and tauri build.
+  macos-lint-and-build:
+    name: Rust Lint & Build (macOS)
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: 'pnpm'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -27,6 +41,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          shared-key: "macos-intel-cargo"
       # tauri.conf.json bundles binaries/llama/*, which is not in git; the
       # build script fails on an empty glob without it.
       - name: Fetch llama runtime
@@ -37,6 +52,8 @@ jobs:
       - name: Run cargo clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
         working-directory: src-tauri
+      - name: Build Tauri (debug, unsigned)
+        run: pnpm tauri build --debug --no-bundle
 
   # K4 fix: dependency-vulnerability scanning was cited as "Resolved"/Accepted
   # (Doc 39 §7, Doc 48 ADR-014) but no cargo audit step, and no Dependabot
@@ -62,11 +79,9 @@ jobs:
         working-directory: src-tauri
 
   test:
-    # Runs the full Rust test suite on ubuntu-latest so at most one macOS
-    # runner is ever requested at a time (lint runs first, build-check runs
-    # after lint + test). Shares the Linux cargo cache with ci.yml and
-    # benchmark.yml. macOS SDK/Tauri compilation is verified by `lint` and
-    # `build-check` on macos-latest.
+    # Runs the full Rust test suite on ubuntu-latest, sharing the Linux cargo
+    # cache with ci.yml and benchmark.yml. macOS SDK/Tauri compilation is
+    # verified in parallel by `macos-lint-and-build` on macos-15-intel.
     name: Rust Tests (Linux)
     runs-on: ubuntu-latest
     steps:
@@ -105,32 +120,5 @@ jobs:
         working-directory: src-tauri
 
   # H8 fix (Doc 30): signing/notarization now only ever runs from release.yml
-  # on a tagged release event — this job just verifies the app still builds
-  # on every push, with no signing secrets involved.
-  build-check:
-    name: Build Check (unsigned, macOS)
-    needs: [lint, test]
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          version: 12
-      - name: Install Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 20
-          cache: 'pnpm'
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
-      - name: Cache dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - name: Build Tauri (debug, unsigned)
-        run: pnpm tauri build --debug --no-bundle
+  # on a tagged release event; the unsigned debug build runs inside
+  # `macos-lint-and-build` above to reuse one macOS runner and target/ dir.
