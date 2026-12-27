@@ -45,8 +45,8 @@ function IpcEventBridge() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
-    onAction((notification) => {
-      const route = notification.extra?.deep_link;
+    onAction((event) => {
+      const route = event.notification?.extra?.deep_link;
       if (typeof route === 'string') {
         window.location.hash = route;
       }

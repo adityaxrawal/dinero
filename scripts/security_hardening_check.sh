@@ -45,11 +45,22 @@ else
 fi
 
 # 4. CSP must not be empty/default-permissive.
-if grep -q "connect-src 'self' ipc:" src-tauri/tauri.conf.json && \
-   ! grep -q "connect-src 'self' ipc: http://ipc.localhost;" src-tauri/tauri.conf.json; then
-  check "CSP connect-src has an explicit domain allowlist" 0
+#    Commit 2746003 (L4) removed the unused external origin so the webview
+#    only talks to itself and Tauri IPC ('self' ipc: http://ipc.localhost).
+if python3 -c '
+import json, re, sys
+cfg = json.load(open("src-tauri/tauri.conf.json"))
+csp = cfg["app"]["security"]["csp"]
+m = re.search(r"connect-src\s+([^;]+)", csp)
+if not m:
+    sys.exit(1)
+sources = m.group(1).split()
+allowed = {"'\''self'\''", "ipc:", "http://ipc.localhost"}
+sys.exit(0 if sources and all(s in allowed for s in sources) else 1)
+'; then
+  check "CSP connect-src is restricted to self and Tauri IPC" 0
 else
-  check "CSP connect-src has an explicit domain allowlist" 1
+  check "CSP connect-src is restricted to self and Tauri IPC" 1
 fi
 
 # 5. Entitlements must not include the App Sandbox (contradicts allow-jit
