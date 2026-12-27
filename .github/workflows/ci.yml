@@ -29,7 +29,11 @@ concurrency:
 jobs:
   risk-register-gate:
     name: Verify Acceptance Criteria & Risk Register
-    runs-on: macos-latest
+    # Runs on ubuntu-latest (same Linux webkit/gtk deps as benchmark.yml) so
+    # it doesn't compete for scarce macOS arm64 runners or recompile on a
+    # separate cold macOS cache. macOS compilation is still gated by
+    # rust.yml's `lint` and `build-check` jobs.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Setup Node.js
@@ -49,9 +53,18 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      # tauri.conf.json bundles binaries/llama/*, which is not in git; the
-      # build script fails on an empty glob without it.
-      - name: Fetch llama runtime
-        run: scripts/fetch-llama-runtime.sh
+          shared-key: "linux-cargo"
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      # tauri.conf.json bundles binaries/llama/*, which is gitignored and only
+      # fetched for macOS via scripts/fetch-llama-runtime.sh. Create a dummy
+      # placeholder so build.rs satisfies the resource glob on Linux (none of
+      # the risk-register tests launch llama-server).
+      - name: Satisfy llama runtime resource glob
+        run: |
+          mkdir -p src-tauri/binaries/llama
+          : > src-tauri/binaries/llama/placeholder
       - name: Run risk-register acceptance-criteria gate
         run: python3 scripts/verify_acceptance_criteria.py
