@@ -66,7 +66,7 @@ RISK_REGISTER = [
                 "cwd": SRC_TAURI,
             },
             {
-                "cmd": ["npx", "vitest", "run", "tests/data_isolation.test.ts"],
+                "cmd": ["pnpm", "exec", "vitest", "run", "tests/data_isolation.test.ts"],
                 "cwd": REPO_ROOT / "licensing-backend",
                 "optional": True,
             },
