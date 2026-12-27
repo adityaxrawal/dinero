@@ -101,7 +101,10 @@ else
   esac
   for f in "${FILES[@]}"; do
     # -L: the versioned names are symlinks in the release; ship real files.
-    cp -L "$WORK/host/llama-${TAG}/$f" "$DEST/$f"
+    # Skip arch-specific libraries absent from this archive (e.g. Metal on x64).
+    if [ -e "$WORK/host/llama-${TAG}/$f" ]; then
+      cp -L "$WORK/host/llama-${TAG}/$f" "$DEST/$f"
+    fi
   done
   chmod 755 "$DEST/llama-server"
   echo "$STAMP" > "$DEST/.version"
