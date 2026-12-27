@@ -15,15 +15,15 @@ jobs:
     name: Build, Sign, Notarize, and Publish
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v3
+        uses: pnpm/action-setup@v6
         with:
           version: 12
 
       - name: Install Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: 'pnpm'
@@ -53,11 +53,21 @@ jobs:
       - name: Verify release prerequisites and generate release metadata
         run: ./scripts/verify_release_prerequisites.sh
 
+      - name: Fetch universal llama runtime (arm64 + x86_64)
+        run: ./scripts/fetch-llama-runtime.sh --universal
+
       - name: Generate release notes
-        run: ./scripts/generate_release_notes.sh "${{ github.ref_name }}" > release-notes.md
+        id: notes
+        run: |
+          ./scripts/generate_release_notes.sh "${{ github.ref_name }}" > release-notes.md
+          {
+            echo "body<<RELEASE_NOTES_EOF"
+            cat release-notes.md
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build, Sign, and Notarize
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -69,7 +79,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Dinero ${{ github.ref_name }}"
-          releaseBodyFile: release-notes.md
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           args: --target universal-apple-darwin
 
@@ -77,7 +87,7 @@ jobs:
         run: ./scripts/notarize.sh --verify-only
 
       - name: Upload release metadata artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-metadata
           path: release-metadata.json

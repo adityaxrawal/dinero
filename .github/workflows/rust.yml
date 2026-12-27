@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ "dev" ]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     # H7 fix (Doc 20 §7): rusqlite's bundled-sqlcipher feature needs macOS SDK
@@ -14,7 +18,7 @@ jobs:
     name: Rust Lint (macOS)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -39,9 +43,11 @@ jobs:
   # config, actually existed.
   audit:
     name: Rust Dependency Audit
-    runs-on: macos-latest
+    # cargo-audit only inspects Cargo.lock against RustSec — running it on
+    # Linux avoids consuming a scarce macOS arm64 runner slot per PR.
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Install cargo-audit
@@ -54,7 +60,7 @@ jobs:
     name: Rust Tests (macOS)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Cache dependencies
@@ -77,13 +83,13 @@ jobs:
     needs: [lint, test]
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install pnpm
-        uses: pnpm/action-setup@v3
+        uses: pnpm/action-setup@v6
         with:
           version: 12
       - name: Install Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: 'pnpm'
